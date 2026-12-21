@@ -18,7 +18,7 @@ const SHELL_BUILTINS = [".", "alias", "autoload", "bg", "bind", "bindkey", "brea
 
 type FoldersReached = { folders: string[], lost: bool }
 
-type NamedFolders = { at: int, folders: string[] }
+type NamedFolders = { at: clock.Awake, folders: string[] }
 
 let namedFolders: Map<string, NamedFolders> = new Map()
 
@@ -49,7 +49,7 @@ function onGuardedWay(folder: string, mercury: string[], home: string[]): bool u
 
 function foldersNamedBy(pattern: string): string[] uses files, shell, clock, random, screen {
   const known = namedFoldersKept(pattern)
-  const now = clock.now()
+  const now = clock.awake()
   if (known != null && now - known.at < 2000) {
     return known.folders
   }

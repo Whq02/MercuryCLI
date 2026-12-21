@@ -13,7 +13,7 @@ const WATCH_REST_MS = 60000
 
 type Watched = { path: string, source: settingSources.SettingSource }
 
-type Held = { path: string, seen: string, since: int }
+type Held = { path: string, seen: string, since: clock.Awake }
 
 type Change = { generation: int, source: settingSources.SettingSource }
 
@@ -31,7 +31,7 @@ let held: Map<string, Held> = new Map()
 let listeners: Map<int, Listener> = new Map()
 let nextListener = 0
 let mdmSnapshot = ""
-let mdmPolledAt = 0
+let mdmPolledAt: clock.Awake | null = null
 let sweepTicket = 0
 let armedFor = 0
 let armed: string[] = []
@@ -76,7 +76,7 @@ function projectWatchRoots(cwd: string): string[] uses files {
   return roots
 }
 
-door function begin(targets: Watched[], dir: string | null, stamps: Map<string, string>, mdm: string, now: int): int {
+door function begin(targets: Watched[], dir: string | null, stamps: Map<string, string>, mdm: string): int {
   initialized = true
   loop += 1
   watched = targets
@@ -84,7 +84,7 @@ door function begin(targets: Watched[], dir: string | null, stamps: Map<string, 
   committed = stamps
   held = new Map()
   mdmSnapshot = mdm
-  mdmPolledAt = now
+  mdmPolledAt = clock.awake()
   return loop
 }
 
@@ -109,7 +109,7 @@ door function commit(path: string, seen: string) {
   held.delete(path)
 }
 
-door function hold(path: string, seen: string, now: int): Held {
+door function hold(path: string, seen: string, now: clock.Awake): Held {
   const had = held.get(path)
   if (had != null && had.seen == seen) {
     return had
@@ -123,8 +123,9 @@ door function release(path: string) {
   held.delete(path)
 }
 
-door function mdmDue(now: int): bool {
-  if (now - mdmPolledAt < MDM_POLL_MS) {
+door function mdmDue(now: clock.Awake): bool {
+  const polled = mdmPolledAt
+  if (polled != null && now - polled < MDM_POLL_MS) {
     return false
   }
   mdmPolledAt = now
@@ -173,7 +174,7 @@ function sweep() uses files, shell, clock {
       targets.push(path)
     }
   }
-  const now = clock.now()
+  const now = clock.awake()
   for (const path of targets) {
     const source = sourceForPath(path, known, dir)
     if (source == null) {
@@ -217,8 +218,9 @@ door function anyHeld(): bool {
   return held.size > 0
 }
 
-door function mdmWait(now: int): int {
-  return max(1, mdmPolledAt + MDM_POLL_MS - now)
+door function mdmWait(now: clock.Awake): int {
+  const polled = mdmPolledAt
+  return polled == null ? 1 : max(1, polled + MDM_POLL_MS - now)
 }
 
 door function armedFolders(id: int): string[] {
@@ -292,7 +294,7 @@ function watchLoop(id: int) uses files, shell, clock {
   rearm(id)
   while (running(id)) {
     const ticket = listenForSweep()
-    clock.wait(ticket, anyHeld() ? POLL_MS : mdmWait(clock.now()))
+    clock.wait(ticket, anyHeld() ? POLL_MS : mdmWait(clock.awake()))
     if (!running(id)) {
       return
     }
@@ -352,7 +354,7 @@ function initialize() uses files, shell, clock {
     stamps.set(path, stamp(path))
   }
   const mdm = json.stringify({ mdm: mdmSettings.getMdmSettings().settings, hkcu: mdmSettings.getHkcuSettings().settings })
-  const id = begin(targets, dir, stamps, mdm, clock.now())
+  const id = begin(targets, dir, stamps, mdm)
   settings.resetSettingsCache()
   settings.trustWatcher()
   keepWatch(id)

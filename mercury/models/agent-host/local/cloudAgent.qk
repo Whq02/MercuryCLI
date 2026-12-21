@@ -474,10 +474,7 @@ function runCloudAgent(args: string[], io: AgentIo): int uses files, shell, scre
       } catch (e: NotFound | Denied | files.Exists) {
         fail refused(`This computer could not write the runner\u{2019}s launch files in ${scratch}.`)
       }
-      const expires = dates.parse(lease.expiresAt) catch {
-        clock.now()
-      }
-      runnerSession.launchRunner(place, { program: staged.program, author: runnerSync.authorOf(repo, id), model: plan.models[0], seconds: Math.max(1, (expires - clock.now() + 999) / 1000), capabilityFile, promptFile }, stopped)
+      runnerSession.launchRunner(place, { program: staged.program, author: runnerSync.authorOf(repo, id), model: plan.models[0], capabilityFile, promptFile }, stopped)
       files.remove(capabilityFile) catch {
       }
       event(io, { runner: id, type: "started", models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, ref: pullBack.pullBackRef(id) })
@@ -513,10 +510,7 @@ function runCloudAgent(args: string[], io: AgentIo): int uses files, shell, scre
       if (limit != null) {
         event(io, { runner: id, type: "failed", words: limit.message })
       }
-      const started = dates.parse(lease.startedAt) catch {
-        clock.now()
-      }
-      const elapsedMs = clock.now() - started
+      const elapsedMs = clock.mark() - lease.began
       event(io, { runner: id, type: "finished", reason: down ? "operator" : limit != null ? "network-limit" : why ?? reason, elapsedMs, estimatedComputeUsd: lease.vendor == "box" ? 0.0 : (lease.pricePerHour ?? 0.0) * Math.min(0.0 + (lease.providerSeconds ?? 0), elapsedMs / 1000.0) / 3600.0 })
     } else {
       runnerLease.detach(id)

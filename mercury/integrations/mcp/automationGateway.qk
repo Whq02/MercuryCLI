@@ -15,9 +15,9 @@ type Gateway = { issuer: string, resource: string, resourceMetadataUrl: string, 
 
 type Grant = { client: string, client_id: string, resource: string, code: string, access: string, accessExpiresAt: int, refresh: string, refreshExpiresAt: int, retired: string[] }
 
-type Pending = { id: string, client: automationAccess.OAuthClient, redirectUri: string, state: string | null, challenge: string, approval: string, attempts: int, expiresAt: int }
+type Pending = { id: string, client: automationAccess.OAuthClient, redirectUri: string, state: string | null, challenge: string, approval: string, attempts: int, until: clock.Mark }
 
-type Issued = { client: automationAccess.OAuthClient, redirectUri: string, challenge: string, expiresAt: int }
+type Issued = { client: automationAccess.OAuthClient, redirectUri: string, challenge: string, until: clock.Mark }
 
 type Verdict = { kind: "client", client: string } | { kind: "answer", answer: listener.Answer }
 
@@ -465,15 +465,15 @@ function authorize(g: Gateway, mut waiting: Map<string, Pending>, query: Pairs):
   if (state != null && state.length > 1024) {
     return bounce(g, redirectUri, state, [["error", "invalid_request"], ["error_description", "state is too long"]])
   }
-  const now = clock.now()
+  const now = clock.mark()
   for (const id of waiting.keys()) {
     const row = waiting.get(id)
-    if (row == null || !(row.client.name == client.name || row.expiresAt <= now)) {
+    if (row == null || !(row.client.name == client.name || now >= row.until)) {
       continue
     }
     waiting.delete(id)
   }
-  const row: Pending = { id: fresh(), client, redirectUri, state, challenge, approval: approvalCode(), attempts: 0, expiresAt: now + APPROVAL_SECONDS * 1000 }
+  const row: Pending = { id: fresh(), client, redirectUri, state, challenge, approval: approvalCode(), attempts: 0, until: now + APPROVAL_SECONDS * 1000 }
   waiting.set(row.id, row)
   screen.error(`Approve ${client.name} with code ${row.approval} within ${APPROVAL_SECONDS / 60} minutes`)
   return consent(row, null)
@@ -486,7 +486,7 @@ function decide(g: Gateway, mut waiting: Map<string, Pending>, mut issued: Map<s
   }
   const id = requestUrl.value(asked, "request") ?? ""
   const found = waiting.get(id)
-  if (found == null || found.expiresAt <= clock.now()) {
+  if (found == null || clock.mark() >= found.until) {
     if (found != null) {
       waiting.delete(id)
     }
@@ -509,7 +509,7 @@ function decide(g: Gateway, mut waiting: Map<string, Pending>, mut issued: Map<s
   }
   waiting.delete(id)
   const code = fresh()
-  issued.set(digest(code), { client: row.client, redirectUri: row.redirectUri, challenge: row.challenge, expiresAt: clock.now() + CODE_SECONDS * 1000 })
+  issued.set(digest(code), { client: row.client, redirectUri: row.redirectUri, challenge: row.challenge, until: clock.mark() + CODE_SECONDS * 1000 })
   return bounce(g, row.redirectUri, row.state, [["code", code]])
 }
 
@@ -603,7 +603,7 @@ function exchange(g: Gateway, mut issued: Map<string, Issued>, mut held: Grant[]
   }
   issued.delete(hash)
   const verifier = requestUrl.value(pairs, "code_verifier") ?? ""
-  const bound = found.expiresAt > clock.now() && found.client.name == client.name && requestUrl.value(pairs, "redirect_uri") == found.redirectUri && regex.test(VERIFIER_SHAPE, verifier) && same(crypto.generateCodeChallenge(verifier), found.challenge)
+  const bound = clock.mark() < found.until && found.client.name == client.name && requestUrl.value(pairs, "redirect_uri") == found.redirectUri && regex.test(VERIFIER_SHAPE, verifier) && same(crypto.generateCodeChallenge(verifier), found.challenge)
   if (!bound) {
     return oauthError(400, "invalid_grant", "The authorization code does not match this request", [])
   }

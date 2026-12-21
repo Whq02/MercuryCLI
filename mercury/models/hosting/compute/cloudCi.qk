@@ -14,7 +14,7 @@ type StepState = { started?: bool, startedAtMs?: int, outOffset: int, errOffset:
 
 type CiRecord = { worktree: string, commit: string, mode: computeRuntime.Runtime, selected: string, cachedir: string, command: string[], setup?: string, shards: int, parallel: int, build?: StepState, setupStep?: StepState, shardSteps: Map<string, StepState> }
 
-type CiRunner = { id: string, target: hostSsh.SshTarget, workdir: string, expiresAtMs: int }
+type CiRunner = { id: string, target: hostSsh.SshTarget, workdir: string }
 
 type Sink = { runner: string, token: int, write: CiWrite }
 
@@ -36,7 +36,9 @@ const OFFSETS_SAVED_EVERY_MS = 1000
 
 let records: Map<string, CiRecord> = new Map()
 
-let savedAt: Map<string, int> = new Map()
+let savedAt: Map<string, clock.Awake> = new Map()
+
+let begun: Map<string, Map<string, clock.Mark>> = new Map()
 
 let cursors: Map<string, int> = new Map()
 
@@ -55,6 +57,7 @@ door function holdCi(id: string, record: CiRecord) { records.set(id, record) }
 door function dropCi(id: string) {
   records.delete(id)
   savedAt.delete(id)
+  begun.delete(id)
   cursors.delete(id)
   lost.delete(id)
 }
@@ -89,9 +92,18 @@ door function advanced(id: string, name: string, stream: string, bytes: int) {
   setStep(id, name, state)
 }
 
-door function saveDue(id: string, now: int): bool {
-  const last = savedAt.get(id) ?? 0
-  if (now - last < OFFSETS_SAVED_EVERY_MS) return false
+door function beginStep(id: string, name: string) {
+  let steps = begun.get(id) ?? new Map()
+  steps.set(name, clock.mark())
+  begun.set(id, steps)
+}
+
+door function stepBegan(id: string, name: string): clock.Mark | null { return begun.get(id)?.get(name) }
+
+door function saveDue(id: string): bool {
+  const now = clock.awake()
+  const last = savedAt.get(id)
+  if (last != null && now - last < OFFSETS_SAVED_EVERY_MS) return false
   savedAt.set(id, now)
   return true
 }
@@ -309,25 +321,27 @@ function written(sink: Sink, row: string) uses files, shell, screen, clock, rand
 
 function failedRow(words: string): string { return json.stringify({ type: "failed", words }) }
 
-function wallMs(startedAtMs: int | null): int uses clock { return Math.max(0, clock.now() - (startedAtMs ?? clock.now())) }
+function ageMs(at: int): int uses clock { return Math.max(0, clock.now() - at) }
 
-function finishedRow(reason: string, startedAt: string, vendor: string, pricePerHour: float | null, providerSeconds: int | null): string uses clock {
-  const started = dates.parse(startedAt) catch {
-    clock.now()
-  }
-  const elapsedMs = clock.now() - started
+function wallMs(id: string, name: string): int uses clock {
+  const began = stepBegan(id, name)
+  if (began != null) return clock.mark() - began
+  const startedAtMs = stepOf(id, name).startedAtMs
+  return startedAtMs == null ? 0 : ageMs(startedAtMs)
+}
+
+function finishedRow(reason: string, elapsedMs: int, vendor: string, pricePerHour: float | null, providerSeconds: int | null): string {
   const billed = Math.min(0.0 + (providerSeconds ?? 0), (0.0 + elapsedMs) / 1000.0)
   return json.stringify({ type: "finished", reason, elapsedMs, estimatedComputeUsd: vendor == "box" ? 0.0 : (pricePerHour ?? 0.0) * billed / 3600.0 })
 }
 
-function stepEnsureStarted(runner: CiRunner, stepName: string, inner: string, envSetup: EnvSetup | null): string uses clock {
+function stepEnsureStarted(runner: CiRunner, stepName: string, inner: string, envSetup: EnvSetup | null): string {
   const stepDir = `${runner.workdir}/step-${stepName}`
   const out = q(`${stepDir}/out`)
   const err = q(`${stepDir}/err`)
   const settle = `printf '%s\\n' "$code" > ${q(`${stepDir}/.exit.part`)} && mv -f ${q(`${stepDir}/.exit.part`)} ${q(`${stepDir}/exit`)}`
-  const expires = Math.max(1, Math.ceil((0.0 + runner.expiresAtMs - clock.now()) / 1000.0))
   const run = `${runnerWorkspace.publishRunnerGroup(runner.workdir, `group-${stepName}-run`)}; ${inner}`
-  const leader = `code=1; if (${runnerWorkspace.publishRunnerPid(runner.workdir, `group-${stepName}`)}); then code=0; timeout -k 2 ${expires} sh -ec ${q(run)} >> ${out} 2>> ${err} || code=$?; fi; ${settle}`
+  const leader = `code=1; if (${runnerWorkspace.publishRunnerPid(runner.workdir, `group-${stepName}`)}); then code=0; timeout -k 2 ${runnerWorkspace.secondsLeft(runner.workdir, 0)} sh -ec ${q(run)} >> ${out} 2>> ${err} || code=$?; fi; ${settle}`
   const folders = envSetup == null ? "" : ` && cache=${envSetup.cachedir} && home=${q(`${runner.workdir}/${envSetup.homeSubdir}`)} && mkdir -p "$cache" "$home" 2>> ${err} && export cache home`
   return `if mkdir -m 700 ${q(stepDir)} 2>/dev/null; then login=$(umask); umask 077; if : > ${out} && : > ${err}${folders}; then export MERCURY_RUNNER_ID=${runner.id}; umask "$login"; nohup setsid sh -ec ${q(leader)} </dev/null >/dev/null 2>&1 & else umask "$login"; code=1; ${settle}; fi; fi`
 }
@@ -340,7 +354,7 @@ function stillRunning(id: string): bool uses files, shell {
 }
 
 function received(id: string) uses files, shell, clock, random {
-  if (saveDue(id, clock.now())) {
+  if (saveDue(id)) {
     saveCi(id) catch {
     }
   }
@@ -403,6 +417,7 @@ function startStep(id: string, name: string): StepState uses files, shell, clock
   if (state.started != true) {
     state.started = true
     state.startedAtMs = clock.now()
+    beginStep(id, name)
     setStep(id, name, state)
     saveCi(id)
   }
@@ -424,14 +439,13 @@ function runShard(runner: CiRunner, sink: Sink, record: CiRecord, shard: int, st
     startStep(id, name)
     emit(sink, json.stringify({ type: "start", shard }))
   }
-  const state = stepOf(id, name)
   const dir = `${runner.workdir}/shard-${shard}`
   const launch = computeRuntime.launchCommand(record.mode, id, shard, record.shards, record.selected, record.command)
   const ensure = stepEnsureStarted(runner, name, `cp -a ${q(record.worktree)} ${q(dir)}; cd ${q(dir)}; unset MERCURY_RUNNER_ID; ${launch}`, { cachedir: record.cachedir, homeSubdir: `home-${shard}` })
   const code = followStep(runner, sink, name, ensure, `"shard":${shard}`, (stream, text) => emit(sink, json.stringify({ type: "log", shard, stream, text })), stopped)
   settledStep(id, name, code)
   operatorStopped(id)
-  emit(sink, json.stringify({ type: "verdict", shard, code, wallMs: wallMs(state.startedAtMs) }))
+  emit(sink, json.stringify({ type: "verdict", shard, code, wallMs: wallMs(id, name) }))
 }
 
 function shardWorker(runner: CiRunner, sink: Sink, record: CiRecord, queue: int[], stopped: () => bool): int uses files, shell, screen, network, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | runnerFollow.RunnerLost | runnerFollow.FollowBroken {
@@ -469,7 +483,7 @@ function runCiSteps(runner: CiRunner, sink: Sink, record: CiRecord, outer: () =>
     const code = followStep(runner, sink, "setup", ensure, `"step":"setup"`, (stream, text) => emit(sink, json.stringify({ type: "setup", stream, text })), stopped)
     settledStep(id, "setup", code)
     operatorStopped(id)
-    emit(sink, json.stringify({ type: "setup-verdict", code, wallMs: wallMs(stepOf(id, "setup").startedAtMs) }))
+    emit(sink, json.stringify({ type: "setup-verdict", code, wallMs: wallMs(id, "setup") }))
     if (code != 0) return 1
   }
   let inFlight: int[] = []
@@ -553,10 +567,7 @@ function leaseRun(opened: OpenedCi, sink: Sink): int uses files, shell, screen, 
   const record: CiRecord = { worktree: synced.worktree, commit: synced.commit, mode, selected, cachedir, command: parsed.command, setup: parsed.setup, shards: parsed.shards, parallel: parsed.parallel, shardSteps: new Map() }
   holdCi(id, record)
   saveCi(id)
-  const expires = dates.parse(lease.expiresAt) catch {
-    clock.now()
-  }
-  return runCiSteps({ id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, expiresAtMs: expires }, sink, record, stopped)
+  return runCiSteps({ id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir }, sink, record, stopped)
 }
 
 function failedLine(words: string): string { return `${failedRow(words)}\n` }
@@ -635,7 +646,7 @@ function runCloudCi(args: string[], io: CiIo): int uses files, shell, network, c
       forgetCloudCi(id)
       if (networkError != null) emit(sink, failedRow(networkError.message))
       const finishedReason = down ? "operator" : networkError != null ? "network-limit" : runnerLease.stopReason(id) ?? reason
-      emit(sink, finishedRow(finishedReason, lease.startedAt, lease.vendor, lease.pricePerHour, lease.providerSeconds))
+      emit(sink, finishedRow(finishedReason, clock.mark() - lease.began, lease.vendor, lease.pricePerHour, lease.providerSeconds))
     } else {
       releaseFailure = released.failure.message
     }
@@ -698,17 +709,17 @@ function attached(id: string, halted: () => bool, write: CiWrite): int uses file
   const sink: Sink = { runner: id, token: 0, write }
   const finished = (reason: string) => {
     forgetCloudCi(id)
-    emit(sink, finishedRow(reason, lease.startedAt, lease.vendor, lease.pricePerHour, lease.providerSeconds))
+    const started = dates.parse(lease.startedAt) catch {
+      clock.now()
+    }
+    emit(sink, finishedRow(reason, ageMs(started), lease.vendor, lease.pricePerHour, lease.providerSeconds))
   }
   emit(sink, attachedRow(record))
-  const expires = dates.parse(lease.expiresAt) catch {
-    clock.now()
-  }
   let code = -1
   let failure: string | null = null
   let lostWords: string | null = null
   try {
-    code = runCiSteps({ id, target: { ...target, strictHostKey: true }, workdir: lease.workdir, expiresAtMs: expires }, sink, record, halted)
+    code = runCiSteps({ id, target: { ...target, strictHostKey: true }, workdir: lease.workdir }, sink, record, halted)
   } catch (e: runnerFollow.RunnerLost) {
     failure = e.message
     lostWords = e.message

@@ -34,7 +34,7 @@ const DEFAULT_SATURN_CATCHUP_WINDOW_MS = 21600000
 const SATURN_TICK_MS = 30000
 const NEWLINES = regex.compile("[\\r\\n]+", "")
 
-let lastTickAt = 0
+let lastTick: clock.Mark | null = null
 let nextDueAt: int | null = null
 let storeStamp = ""
 let pendingFires = -1
@@ -749,15 +749,17 @@ function saturnStoreStamp(): string uses files, shell {
 }
 
 door function dueForTick(now: int, stamp: string): bool {
+  const last = lastTick
   const soonest = nextDueAt
-  const due = soonest != null && soonest > lastTickAt && soonest <= now
-  if (now - lastTickAt < SATURN_TICK_MS && !due) {
+  const mark = clock.mark()
+  if (last != null && mark - last < SATURN_TICK_MS && (soonest == null || soonest > now)) {
     return false
   }
-  lastTickAt = now
+  lastTick = mark
   if (pendingFires == 0 && stamp == storeStamp) {
     return false
   }
+  nextDueAt = null
   storeStamp = stamp
   return true
 }
@@ -768,7 +770,7 @@ door function tickSettled(pending: int, dueAt: int | null) {
 }
 
 door function replan() {
-  lastTickAt = 0
+  lastTick = null
 }
 
 door function tickFailed() {

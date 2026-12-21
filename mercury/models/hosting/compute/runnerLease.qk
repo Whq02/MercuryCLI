@@ -35,6 +35,7 @@ type RunnerLease = {
   workdir: string,
   startedAt: string,
   expiresAt: string,
+  began: clock.Mark,
   hostKeySaved?: firstContact.HostKeySaved
 }
 
@@ -52,7 +53,7 @@ type Live = {
   hold: int | null,
   created: string | null,
   actualRate: float | null,
-  chargeStart: int,
+  chargeStart: clock.Mark,
   lifetimeMs: int | null,
   client: vast.VastClient | null,
   saved: bool,
@@ -62,8 +63,8 @@ type Live = {
   why: string,
   limit: vastNetworkWatch.NetworkLimitError | null,
   scopes: int,
-  idleAt: int | null,
-  deadlineAt: int | null,
+  idleAt: clock.Mark | null,
+  deadlineAt: clock.Mark | null,
   ending: "no" | "running" | "done" | "failed",
   failure: string,
   retrying: bool
@@ -135,11 +136,12 @@ door function unhook(id: string) {
   lives.set(id, { ...held, attached: false, watching: false, idleAt: null, deadlineAt: null })
 }
 
-door function due(id: string, now: int): "gone" | "idle" | "deadline" | "" {
+door function due(id: string): "gone" | "idle" | "deadline" | "" {
   const held = lives.get(id)
   if (held == null || !held.attached) {
     return "gone"
   }
+  const now = clock.mark()
   const deadlineAt = held.deadlineAt
   if (deadlineAt != null && now >= deadlineAt) {
     return "deadline"
@@ -160,21 +162,21 @@ door function entered(id: string): "in" | "stopped" | "detached" {
   return "in"
 }
 
-door function left(id: string, now: int) {
+door function left(id: string) {
   const held = lives.get(id)
   if (held == null) {
     return
   }
   const scopes = held.scopes - 1
-  lives.set(id, { ...held, scopes, idleAt: held.attached && scopes == 0 ? now + held.idleMs : held.idleAt })
+  lives.set(id, { ...held, scopes, idleAt: held.attached && scopes == 0 ? clock.mark() + held.idleMs : held.idleAt })
 }
 
-door function armed(id: string, now: int) {
+door function armed(id: string) {
   const held = lives.get(id)
   if (held == null || !held.attached || held.scopes != 0) {
     return
   }
-  lives.set(id, { ...held, idleAt: now + held.idleMs })
+  lives.set(id, { ...held, idleAt: clock.mark() + held.idleMs })
 }
 
 door function claimed(id: string, reason: Reason): "ours" | "theirs" | "nothing" {
@@ -405,7 +407,7 @@ function settle(id: string, instance: string | null) uses files, shell, network,
   }
   const client = held.client
   const since = held.startedMs / 1000
-  const elapsed = clock.ticks() / 1000000 - held.chargeStart
+  const elapsed = clock.mark() - held.chargeStart
   const lifetime = held.lifetimeMs
   const bill: ciBudget.ReadBill | null = client != null && held.record.vendor == "vast" ? () => billed(client, machine, since) : null
   ciBudget.stopped(hold, lifetime == null ? elapsed : Math.min(lifetime, elapsed), bill, held.actualRate)
@@ -499,7 +501,7 @@ function active<T, D, F>(id: string, run: () => T uses D fails F): T uses D, clo
     fail computeTransport.ComputeFailed { message: "The runner was detached; attach to it before starting more work." }
   }
   const ran = catch run()
-  left(id, clock.now())
+  left(id)
   if (!ran.ok) {
     fail ran.failure
   }
@@ -508,11 +510,11 @@ function active<T, D, F>(id: string, run: () => T uses D fails F): T uses D, clo
 
 function watchdog(id: string, cancelled: () => bool): int uses files, shell, network, clock, random, secrets {
   while (true) {
-    const now = due(id, clock.now())
-    if (now == "gone") {
+    const over = due(id)
+    if (over == "gone") {
       return 0
     }
-    const reason: Reason | null = now == "idle" ? "idle" : now == "deadline" ? "deadline" : !cancelled() ? null : stoppedByOperator(id) ? "operator" : "cancelled"
+    const reason: Reason | null = over == "idle" ? "idle" : over == "deadline" ? "deadline" : !cancelled() ? null : stoppedByOperator(id) ? "operator" : "cancelled"
     if (reason != null) {
       release(id, reason) catch {
       }
@@ -554,7 +556,7 @@ function opening(id: string, cancelled: () => bool, pricePerHour: float, provide
   }
   const held = live(id) ?? fail computeTransport.ComputeFailed { message: `Runner ${id} is not opening.` }
   const record: RunnerRecord = { ...held.record, pricePerHour, providerSeconds, expiresAt: dates.iso(held.startedMs + 1000 * providerSeconds) }
-  keep({ ...held, record, chargeStart: clock.ticks() / 1000000, lifetimeMs: lifetime == null ? held.lifetimeMs : lifetime * 1000 })
+  keep({ ...held, record, chargeStart: clock.mark(), lifetimeMs: lifetime == null ? held.lifetimeMs : lifetime * 1000 })
   save(record)
   keep({ ...(live(id) ?? held), record, saved: true })
 }
@@ -597,7 +599,7 @@ function undone(id: string, said: string, refused: bool) uses files, shell, netw
   }
 }
 
-function settled(id: string, record: RunnerRecord, target: hostSsh.SshTarget, expires: int, cancelled: () => bool, options: OpenLeaseOptions) uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+function settled(id: string, record: RunnerRecord, target: hostSsh.SshTarget, end: clock.Mark, cancelled: () => bool, options: OpenLeaseOptions) uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
   save(record)
   watched(id, cancelled)
   if (cancelled()) {
@@ -608,7 +610,7 @@ function settled(id: string, record: RunnerRecord, target: hostSsh.SshTarget, ex
   if (record.vendor == "vast" && record.networkFree != true && limitUsd != null && instance != null) {
     networkWatched(id, rental.vastClient(), instance, options.targetLabel, limitUsd, live(id)?.startedMs ?? clock.now(), options.onWarning)
   }
-  computeTransport.remoteOnceReached(target, runnerWorkspace.openWorkspace(id, Math.max(1, (expires - clock.now() + 999) / 1000)), () => stopped(id))
+  computeTransport.remoteOnceReached(target, runnerWorkspace.openWorkspace(id, Math.max(1, (end - clock.mark() + 999) / 1000)), () => stopped(id))
   if (stopped(id)) {
     fail computeTransport.ComputeStopped { reason: stopReason(id) ?? "stopped" }
   }
@@ -618,7 +620,7 @@ function settled(id: string, record: RunnerRecord, target: hostSsh.SshTarget, ex
     keep({ ...held, record: running })
   }
   save(running)
-  armed(id, clock.now())
+  armed(id)
 }
 
 function openRunnerLease(spec: computeAdmission.RunnerSpec, cancelled: () => bool, options: OpenLeaseOptions): RunnerLease uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | vastNetworkWatch.NetworkLimitError {
@@ -630,15 +632,18 @@ function openRunnerLease(spec: computeAdmission.RunnerSpec, cancelled: () => boo
     fail computeTransport.ComputeFailed { message: `This budget is only for ${ciBudget.nameOf(budget)}. Nothing was rented.` }
   }
   const startedMs = clock.now()
+  const began = clock.mark()
   const startedAt = dates.iso(startedMs)
   const id = `run-${uuid.randomUUID()}`
   let record: RunnerRecord = { id, vendor: spec.vendor, workdir: runnerWorkspace.workspaceFor(id), startedAt, expiresAt: startedAt, kind: options.kind, status: "opening", targetLabel: options.targetLabel }
-  keep({ record, path: pathOf(id), startedMs, idleMs: spec.idleMs, hold: null, created: null, actualRate: null, chargeStart: clock.ticks() / 1000000, lifetimeMs: null, client: options.prepared?.client ?? null, saved: false, attached: true, watching: true, stopped: false, why: "", limit: null, scopes: 0, idleAt: null, deadlineAt: null, ending: "no", failure: "", retrying: false })
+  keep({ record, path: pathOf(id), startedMs, idleMs: spec.idleMs, hold: null, created: null, actualRate: null, chargeStart: began, lifetimeMs: null, client: options.prepared?.client ?? null, saved: false, attached: true, watching: true, stopped: false, why: "", limit: null, scopes: 0, idleAt: null, deadlineAt: null, ending: "no", failure: "", retrying: false })
   let hostKeySaved: firstContact.HostKeySaved | null = null
+  let lasts = 0
   if (spec.vendor == "box") {
     const box = savedRunnerBox(spec.name)
     hostKeySaved = firstContact.reachBox(options.targetLabel, box, cancelled)
-    record = { ...record, target: box, expiresAt: dates.iso(startedMs + 1000 * seconds(0.0, 0.0, spec.maxMs)) }
+    lasts = seconds(0.0, 0.0, spec.maxMs)
+    record = { ...record, target: box, expiresAt: dates.iso(startedMs + 1000 * lasts) }
   } else {
     try {
       record = rented(spec, id, cancelled, options)
@@ -654,14 +659,12 @@ function openRunnerLease(spec: computeAdmission.RunnerSpec, cancelled: () => boo
     }
   }
   const target = record.target ?? fail computeTransport.ComputeFailed { message: `Runner ${id} has no machine to reach.` }
-  const expires = dates.parse(record.expiresAt) catch {
-    startedMs
-  }
+  const end = began + 1000 * (record.providerSeconds ?? lasts)
   const held = live(id)
   if (held != null) {
-    keep({ ...held, record, deadlineAt: expires })
+    keep({ ...held, record, deadlineAt: end })
   }
-  const opened = catch settled(id, record, target, expires, cancelled, options)
+  const opened = catch settled(id, record, target, end, cancelled, options)
   if (!opened.ok) {
     const limit = networkLimit(id)
     release(id, limit == null ? "failed" : "network-limit")
@@ -670,5 +673,5 @@ function openRunnerLease(spec: computeAdmission.RunnerSpec, cancelled: () => boo
     }
     fail opened.failure
   }
-  return { id, vendor: record.vendor, target, pricePerHour: record.pricePerHour, resourceId: record.resourceId, providerSeconds: record.providerSeconds, inetUpCostPerGb: record.inetUpCostPerGb, inetDownCostPerGb: record.inetDownCostPerGb, networkFree: record.networkFree, maxNetworkUsd: record.maxNetworkUsd, workdir: record.workdir, startedAt, expiresAt: record.expiresAt, hostKeySaved }
+  return { id, vendor: record.vendor, target, pricePerHour: record.pricePerHour, resourceId: record.resourceId, providerSeconds: record.providerSeconds, inetUpCostPerGb: record.inetUpCostPerGb, inetDownCostPerGb: record.inetDownCostPerGb, networkFree: record.networkFree, maxNetworkUsd: record.maxNetworkUsd, workdir: record.workdir, startedAt, expiresAt: record.expiresAt, began, hostKeySaved }
 }

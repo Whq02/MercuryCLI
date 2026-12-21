@@ -220,6 +220,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   const handoverFrom = handoverPid("MERCURY_DAEMON_HANDOVER_FROM")
   const stamp = successorOf != null ? `successor of pid ${successorOf}` : handoverFrom != null ? `handover from pid ${handoverFrom}` : "boot"
   const startedAt = clock.now()
+  const begun = clock.mark()
   daemonRunState.makeDaemonRunState({ dir, bootBuildTree, foreground, maxInflight: MAX_INFLIGHT, persist: envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_DAEMON_PERSIST")), startedAt }, ownerWatch.parseOwnerPid())
   let lock: int | null = null
   let handoverPredecessor: int | null = null
@@ -255,7 +256,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
       daemonLogStamp.say(`[daemon] ${stamp}: ${decision.why} \u{2014} taking the plane${lock != null ? "" : "; the daemon lock is taken when its holder leaves"}`)
       break
     }
-    if (decision.road == "wait-lock" && clock.now() - startedAt < SUCCESSOR_LOCK_WAIT_MS) {
+    if (decision.road == "wait-lock" && clock.mark() - begun < SUCCESSOR_LOCK_WAIT_MS) {
       waitingFor = decision.why
       pace.beat(100, "the daemon waits for what its start decision names")
       continue
@@ -344,34 +345,36 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   shell.asked()
   let watch: ownerWatch.OwnerWatch | null = null
   clientPresence.tableOpened(startedAt)
-  let nextSessionless = startedAt + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS
-  let nextOwner = startedAt + ownerWatch.OWNER_WATCH_INTERVAL_MS
-  let nextWindows = startedAt + owner.DEAD_WINDOW_BEAT_MS
-  let nextArmed = startedAt + restart.ARMED_RESTART_BEAT_MS
+  const opened = clock.mark()
+  let nextSessionless = opened + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS
+  let nextOwner = opened + ownerWatch.OWNER_WATCH_INTERVAL_MS
+  let nextWindows = opened + owner.DEAD_WINDOW_BEAT_MS
+  let nextArmed = opened + restart.ARMED_RESTART_BEAT_MS
   let observedWrites = concourseStore.writeCount()
-  let nextReconcile = startedAt + sweep.RECONCILE_TICK_MS
-  let nextHome = startedAt
-  let nextBeats = startedAt
-  let deniedAt = 0
+  let nextReconcile = opened + sweep.RECONCILE_TICK_MS
+  let nextHome = opened
+  let nextBeats = opened
+  let denied: clock.Mark | null = null
   let previous: daemonHome.HomeObservation = "present"
   while (true) {
     const signal = shell.asked()
     if (signal != null) {
       daemonRunState.askToLeave(`SIG${signal}`, shell.here())
     }
-    const checkAt = clock.now()
+    const checkAt = clock.mark()
     const refused = daemonHome.takeRefusal()
     if (checkAt >= nextHome || (refused != "" && previous == "present")) {
       const checked = daemonHome.beat(home)
       if (checked == "absent") {
         daemonRunState.askToLeave(`home-gone: the daemon directory ${home} is gone, noticed at the daemon's beat; the world ended and nothing more is written`, shell.here())
       }
-      if (checked == "refused" && deniedAt == 0) {
-        deniedAt = checkAt
+      const since = denied
+      if (checked == "refused" && since == null) {
+        denied = checkAt
         daemonLogStamp.say(`[daemon] access to ${home} was refused; waiting for file access to return`)
-      } else if (checked == "present" && deniedAt != 0) {
-        daemonLogStamp.say(`[daemon] file access to ${home} returned after ${checkAt - deniedAt}ms of refused opens`)
-        deniedAt = 0
+      } else if (checked == "present" && since != null) {
+        daemonLogStamp.say(`[daemon] file access to ${home} returned after ${checkAt - since}ms of refused opens`)
+        denied = null
       }
       if (refused != "" && checked == "present") {
         daemonLogStamp.say(`[daemon] file access refused at ${refused}; the daemon directory is present`)
@@ -381,8 +384,8 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
     }
     const leaving = daemonRunState.asked()
     if (leaving != "") {
-      const until = clock.now() + ANSWERS_OUT_MS
-      while (daemonRunState.answeringNow() > 0 && clock.now() < until) {
+      const until = clock.mark() + ANSWERS_OUT_MS
+      while (daemonRunState.answeringNow() > 0 && clock.mark() < until) {
         clock.sleep(5)
       }
       shutdown.shutdownDaemon(leaving, dir)
@@ -394,46 +397,47 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
       continue
     }
     const lively = seatState.anyTurnOpen() || phoneDoor.standingBy() != 0 || handover.active()
-    controlServer.serveOne(lively ? ACCEPT_BEAT_MS : watch != null ? Math.max(1, Math.min(REST_BEAT_MS, nextOwner - clock.now())) : REST_BEAT_MS)
+    controlServer.serveOne(lively ? ACCEPT_BEAT_MS : watch != null ? Math.max(1, Math.min(REST_BEAT_MS, nextOwner - clock.mark())) : REST_BEAT_MS)
     const now = clock.now()
+    const mark = clock.mark()
     if (concourseStore.writeCount() != observedWrites) {
       observedWrites = concourseStore.writeCount()
       sessionStateHooks.observeSessionStates(concourseStore.readSessionWorkers())
     }
-    if (lively || now >= nextBeats) {
+    if (lively || mark >= nextBeats) {
       seatStream.flush(now)
       armSaturn.armSaturn(now)
       heal.beat(now)
       handoverBeats.beat(now)
       phoneDoor.beat(now)
-      nextBeats = now + REST_BEAT_MS
+      nextBeats = mark + REST_BEAT_MS
     }
-    if (now >= nextReconcile) {
+    if (mark >= nextReconcile) {
       sweep.reconcileTick()
-      nextReconcile = now + sweep.RECONCILE_TICK_MS
+      nextReconcile = mark + sweep.RECONCILE_TICK_MS
     }
-    if (now >= nextArmed) {
+    if (mark >= nextArmed) {
       restart.armedRestartBeat()
-      nextArmed = now + restart.ARMED_RESTART_BEAT_MS
+      nextArmed = mark + restart.ARMED_RESTART_BEAT_MS
     }
-    if (now >= nextSessionless) {
+    if (mark >= nextSessionless) {
       owner.sessionlessBeat(now)
-      nextSessionless = now + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS
+      nextSessionless = mark + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS
     }
     const owned = daemonRunState.ownerPid()
     if (owned != null && !daemonRunState.facts().persist && (watch == null || watch.ownerPid != owned)) {
       watch = ownerWatch.startOwnerWatch(owned, ownerWatch.getProcessStartToken(owned))
     }
-    if (watch != null && now >= nextOwner) {
+    if (watch != null && mark >= nextOwner) {
       const why = ownerWatch.beat(watch)
       if (why != "") {
         owner.settleAfterAWindow(watch.ownerPid, why, `daemon:${why}`, "")
       }
-      nextOwner = now + ownerWatch.OWNER_WATCH_INTERVAL_MS
+      nextOwner = mark + ownerWatch.OWNER_WATCH_INTERVAL_MS
     }
-    if (now >= nextWindows) {
+    if (mark >= nextWindows) {
       owner.settleDeadWindows()
-      nextWindows = now + owner.DEAD_WINDOW_BEAT_MS
+      nextWindows = mark + owner.DEAD_WINDOW_BEAT_MS
     }
   }
   return 0
