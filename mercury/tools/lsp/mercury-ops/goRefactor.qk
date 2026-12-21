@@ -262,10 +262,21 @@ function checkMove(mut w: lspServerManager.World, name: string, s: goSnapshot.Go
   return { errors: found, donors }
 }
 
+function declarationRange(mut w: lspServerManager.World, name: string, from: string, position: workspaceEditApply.Position): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
+  const found = confinedCodeAction.request(w, name, "textDocument/selectionRange", `{"textDocument":{"uri":${json.stringify(uriOf(from))}},"positions":[${json.stringify(position)}]}`)
+  let around: json.Value = found != null && found.kind == "list" && found.length > 0 ? found[0] : null
+  let declaration = wirecore.at(around, "range")
+  while (wirecore.at(around, "parent") != null) {
+    declaration = wirecore.at(around, "range")
+    around = wirecore.at(around, "parent")
+  }
+  return declaration
+}
+
 function moveEdit(mut w: lspServerManager.World, name: string, from: string, to: string, position: workspaceEditApply.Position, extraction: bool): json.Value uses files, shell, network, clock fails GoRefused | lspServerManager.LspError {
-  const at = `{"start":${json.stringify(position)},"end":${json.stringify(position)}}`
   if (extraction) {
-    const actions = confinedCodeAction.request(w, name, "textDocument/codeAction", `{"textDocument":{"uri":${json.stringify(uriOf(from))}},"range":${at},"context":{"diagnostics":[],"only":["refactor.extract.toNewFile"]}}`)
+    const declaration = json.stringify(declarationRange(w, name, from, position))
+    const actions = confinedCodeAction.request(w, name, "textDocument/codeAction", `{"textDocument":{"uri":${json.stringify(uriOf(from))}},"range":${declaration},"context":{"diagnostics":[],"only":["refactor.extract.toNewFile"]}}`)
     let commands: json.Value[] = []
     if (actions != null && actions.kind == "list") {
       for (const action of actions.list) {
@@ -291,7 +302,8 @@ function moveEdit(mut w: lspServerManager.World, name: string, from: string, to:
   if (!advertised) {
     fail GoRefused { message: prompts.goplsNoMoveDeclaration(prompts.GOPLS_MOVE_LATER) }
   }
-  const command = json.parse(`{"command":"gopls.move_declaration","arguments":[{"Locations":[{"uri":${json.stringify(uriOf(from))},"range":${at}}],"Destination":${json.stringify(uriOf(to))}}]}`) catch {
+  const at = json.stringify(position)
+  const command = json.parse(`{"command":"gopls.move_declaration","arguments":[{"Locations":[{"uri":${json.stringify(uriOf(from))},"range":{"start":${at},"end":${at}}}],"Destination":${json.stringify(uriOf(to))}}]}`) catch {
     fail GoRefused { message: prompts.GOPLS_NO_SINGLE_EXTRACT }
   }
   try {
