@@ -148,10 +148,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   if (COMMON_HELP_ARGS.includes(lowered)) {
     return processSlashCommand.closed("model", args, USAGE, "system", false, chatting)
   }
-  let matched = modelNameRoad.matchReachableModelName(trimmed, "ask")
-  if (matched != null && matched.kind == "none" && modelNameRoad.readUnreadLiveLists(clock.now())) {
-    matched = modelNameRoad.matchReachableModelName(trimmed, "ask")
-  }
+  const matched = modelNameRoad.settleModelName(trimmed, "ask", clock.now())
   if (matched != null && (matched.kind == "ambiguous" || matched.kind == "none")) {
     if (!mercuryModel.call(chatting, { notice: modelNameRoad.modelNameAskWords(matched), filter: trimmed })) {
       chatting.status = 1

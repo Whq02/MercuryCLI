@@ -2,8 +2,8 @@ type StartModel = { model: string, said: string, refusal: string }
 
 let question = ""
 
-function read(typed: string): StartModel uses files, shell, secrets {
-  const matched = modelNameRoad.matchReachableModelName(typed, "pass")
+function read(typed: string): StartModel uses files, shell, network, clock, random, screen, secrets {
+  const matched = modelNameRoad.settleModelName(typed, "pass", clock.now())
   if (matched != null && (matched.kind == "none" || matched.kind == "ambiguous")) {
     return { model: "", said: "", refusal: modelNameRoad.modelNameHeadlessRefusal(matched, "--model") }
   }

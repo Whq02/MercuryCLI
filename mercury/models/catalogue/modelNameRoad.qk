@@ -39,14 +39,28 @@ function isIdShapedModelWord(word: string): bool {
   return lowered.includes("-") || lowered.includes(".") || lowered.includes("/")
 }
 
-function readUnreadLiveLists(now: int): bool uses files, shell, network, secrets, clock {
-  let read = false
+function readUnreadLiveLists(now: int) uses files, shell, network, clock, random, screen, secrets {
+  mercuryModel.facts()
   for (const door of anthropicCatalogue.anthropicDoors()) {
-    if (anthropicCatalogue.getCachedAnthropicDoorCatalogue(door) == null && anthropicCatalogue.refreshAnthropicCatalogue(door, false, now)) {
-      read = true
+    if (anthropicCatalogue.getCachedAnthropicDoorCatalogue(door) == null) {
+      anthropicCatalogue.refreshAnthropicCatalogue(door, false, now)
     }
   }
-  return read
+  catalogueOnDemand.readCataloguesForOtherFamilies(null)
+}
+
+function settleModelName(typed: string, unlistedIds: "ask" | "pass", now: int): modelNameMatcher.ModelNameMatch | null uses files, shell, network, clock, random, screen, secrets {
+  const family = modelFamilies.routeOfFamilyWord(typed.trim().toLowerCase())
+  if (family != null) {
+    catalogueOnDemand.readCatalogueIfPending(family, false)
+    return null
+  }
+  const matched = matchReachableModelName(typed, unlistedIds)
+  if (matched == null || matched.kind != "none") {
+    return matched
+  }
+  readUnreadLiveLists(now)
+  return matchReachableModelName(typed, unlistedIds)
 }
 
 function matchReachableModelName(typed: string, unlistedIds: "ask" | "pass"): modelNameMatcher.ModelNameMatch | null uses shell {
