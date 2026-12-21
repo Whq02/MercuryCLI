@@ -7,8 +7,12 @@ function readMotionSetting(): string uses files, shell {
   return MOTION_SETTINGS.includes(raw) ? raw : "auto"
 }
 
+function isReduced(motion: string): bool {
+  return motion == "reduced" || motion == "off"
+}
+
 function setMotionSetting(next: string): string uses files, shell, clock {
-  globalConfig.updateGlobalConfig(config => {
+  return globalConfig.updateGlobalConfig(config => {
     let out = config
     if (next == "auto") {
       out.delete("motion")
@@ -17,7 +21,6 @@ function setMotionSetting(next: string): string uses files, shell, clock {
     }
     return out
   })
-  return next
 }
 
 function motionValueWords(setting: string): string uses files, shell {

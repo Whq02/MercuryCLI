@@ -18,13 +18,12 @@ function colorModeFromDepth(depth: style.Depth): TerminalColorMode {
 function getMercuryAppearanceSnapshot(changedAt: int = 0): MercuryAppearanceSnapshot uses files, shell {
   const stored = globalConfig.getGlobalConfig().theme
   const requestedTheme = stored == "" ? storedThemeSetting.DEFAULT_THEME_SETTING : stored
-  const reduced = wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "reducedMotion")
   return {
     requestedTheme,
     concreteTheme: systemTheme.resolveThemeSetting(requestedTheme),
     colorMode: colorModeFromDepth(colorize.depth()),
     accent: oasisBg.hexSpec(sessionAccentState.getSessionAccent().accent).toUpperCase(),
-    motion: reduced != null && reduced.kind == "bool" && reduced.bool ? "reduced" : "full",
+    motion: motionSetting.isReduced(motionSetting.readMotionSetting()) ? "reduced" : "full",
     changedAt
   }
 }

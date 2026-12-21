@@ -2,7 +2,6 @@ const VIEW = "appearance"
 const ORDER = "appearance:"
 
 let motionNote = ""
-let motionOverride: bool | null = null
 
 const ACCENT_NAMED: [string, string][] = [
   ["terra", "#DD4444"],
@@ -22,14 +21,6 @@ door function heldMotionNote(): string {
 
 door function noteMotion(text: string) {
   motionNote = text
-}
-
-door function heldMotionOverride(): bool | null {
-  return motionOverride
-}
-
-door function overrideMotion(value: bool | null) {
-  motionOverride = value
 }
 
 function viewFlag(name: string): bool uses files, shell {
@@ -90,7 +81,7 @@ function heading(text: string, t: mercuryTokens.Tokens): string {
 function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
   const t = useMercuryTokens.tokens()
   const accent = sessionAccentState.getSessionAccent().accent
-  const reduced = heldMotionOverride() ?? state.motion.reducedMotionSetting
+  const reduced = motionSetting.isReduced(state.motion.posture)
   const note = heldMotionNote()
   const system = state.system
   let rows = [heading("THEME", t)]
@@ -125,9 +116,9 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
       return { position: request.position }
   }
   if (key.name == "text" && key.text == "m" && !key.ctrl && !key.alt) {
-    const next = !(heldMotionOverride() ?? state.motion.reducedMotionSetting)
-    state.motion = { ...state.motion, reducedMotion: next || (state.motion.reducedMotion && !state.motion.reducedMotionSetting), reducedMotionSetting: next }
-    state.order = `${ORDER}motion ${next ? "reduced" : "full"}`
+    const next = motionSetting.isReduced(state.motion.posture) ? "auto" : "reduced"
+    state.motion = { ...state.motion, posture: next, reducedMotion: state.motion.reducedMotion && !state.motion.reducedMotionSetting, reducedMotionSetting: false }
+    state.order = `${ORDER}motion ${next}`
   }
   return { position: request.position }
 }
@@ -158,17 +149,14 @@ function obey(order: string): processSlashCommand.Answer uses files, shell, scre
     CliHighlightedCode.holdSyntaxOff(next)
     return "done"
   }
-  const next = order == "motion reduced"
-  const error = settings.updateSettingsForSource("userSettings", viewPatch("reducedMotion", next))
+  const next = order.slice("motion ".length)
+  const error = motionSetting.setMotionSetting(next)
   if (error != "") {
-    debugLog.logForDebugging(`appearance: reducedMotion could not be saved: ${error}`, "error")
+    debugLog.logForDebugging(`appearance: motion could not be saved: ${error}`, "error")
     noteMotion("appearance change could not be saved \u{2014} try again")
-    overrideMotion(!next)
     return "done"
   }
-  settings.resetSettingsCache()
-  overrideMotion(next)
-  noteMotion(next ? "decorative animation off, state changes stay visible; saved for later boots" : "decorative animation on; saved for later boots")
+  noteMotion(motionSetting.isReduced(next) ? "decorative animation off, state changes stay visible; saved for later boots" : "decorative animation on; saved for later boots")
   return "done"
 }
 
@@ -179,7 +167,6 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   }
   ThemePicker.open()
   noteMotion("")
-  overrideMotion(null)
   CliHighlightedCode.holdSyntaxOff(viewFlag("syntaxOff"))
   if (!chat.popup(settingsPopup.inputCard(VIEW))) {
     chat.note("/appearance opens in the chat screen.")
