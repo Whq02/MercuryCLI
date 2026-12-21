@@ -68,7 +68,7 @@ The output of this run has `"structured":{"files":["src/sum.ts"]}`. If the model
 | 2 | Incorrect command line. Mercury sent nothing to a model. |
 | 130, 143, 129 | Stopped by a signal: `SIGINT` (`ctrl+c`), `SIGTERM`, `SIGHUP`. On Windows, `Ctrl+Break` gives 149. |
 
-When Mercury refuses the command line, it prints one sentence on standard error and no JSON. When a run is not complete, the field `status` tells the reason:
+With `--format json` or `rows`, you get an outcome each time, also when Mercury does not start the run. The field `status` tells the reason:
 
 | Status | Reason |
 | --- | --- |
@@ -77,7 +77,7 @@ When Mercury refuses the command line, it prints one sentence on standard error 
 | `time_limit`, `budget_limit` | The run reached `--max-time` or `--budget`. |
 | `schema_unmet` | No correct value for `--schema` in five tries. |
 | `loop_stopped` | Three failed tool calls with the same arguments. |
-| `refused` | Unknown slash command, or one that needs the screen. |
+| `refused` | Mercury did not start: incorrect option, unknown model or session, a session that is open in a different window, or a slash command that needs the screen. |
 | `interrupted` | You or the system stopped the run. |
 
 ## A run says that nobody could answer
@@ -316,7 +316,7 @@ git diff origin/main... | mercury run "Review this change. List only defects." -
 ```
 
 - Always write `--model`. A new machine has no settings, and the default model costs more.
-- [Providers](ENGINES.md) lists the variable of each provider.
+- [Providers](PROVIDERS.md) lists the variable of each provider.
 - The folder is not trusted on a new machine. See [A run does not read `MERCURY.md`](#a-run-does-not-read-mercurymd).
 
 ### Use a container

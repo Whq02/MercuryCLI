@@ -8,7 +8,7 @@ Mercury runs on macOS, Linux and Windows. This is version 2.0.
 
 ## Start
 
-1. Install Mercury with the one line in [Install](docs/INSTALL.md). If you use Mercury 1.1, run `mercury update` instead.
+1. Install Mercury with the one line in [Install](docs/INSTALL.md).
 2. Open a terminal in your project folder and type `mercury`.
 3. The first start asks for a theme and a sign-in. Then it asks `Trust this folder?`. To start without a sign-in, press `s` at the sign-in step.
 4. On the home screen, select `New Session` and press Enter.
@@ -24,9 +24,9 @@ For one question without a screen, type `mercury run "your question"`.
 | --- | --- |
 | install, update or remove Mercury, or move from 1.1 | [Install](docs/INSTALL.md) |
 | go back to a chat, run more than one, close or delete one | [Sessions](docs/SESSIONS.md) |
-| use the chat screen and its keys, or undo a change | [The chat](docs/SESSIONS.md) |
-| sign in, use an API key or see your usage | [Providers and sign-in](docs/ENGINES.md) |
-| select a model or its effort, add an endpoint or search the web | [Models](docs/ENGINES.md) |
+| use the chat screen and its keys, or undo a change | [The chat](docs/CHAT.md) |
+| sign in, use an API key or see your usage | [Providers and sign-in](docs/PROVIDERS.md) |
+| select a model or its effort, add an endpoint or search the web | [Models](docs/MODELS.md) |
 | decide what the agent can do without a question | [Trust and permissions](docs/TRUST.md) |
 | edit a setting | [Settings](docs/SETTINGS.md), [every setting](docs/SETTINGS-REFERENCE.md) |
 | let more than one agent work | [The crew](docs/CREW.md) |

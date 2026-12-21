@@ -48,9 +48,7 @@ Mercury keeps the draft of each chat, also when you close it. A chat without a m
 
 A file that is larger than 256 KB is not sent with `@`. The row says `Dropped`, the name and the reason. Ask the agent to read the part that you need.
 
-Over SSH, Mercury cannot see the clipboard of your computer. Put the picture on the remote machine. Then paste its path.
-
-`ctrl+x f` finds a file by its name. `ctrl+x g` finds words in the files of the project. Both put the result in the composer.
+On Linux, Mercury needs `xclip` or `wl-paste` to get a picture from the clipboard. Over SSH, Mercury cannot see the clipboard of your computer. Put the picture on the remote machine. Then paste its path.
 
 ## Copy the answer
 
@@ -60,9 +58,9 @@ You can also drag the mouse over the text. Mercury copies it when you release th
 
 If you want the text selection of your terminal, type `/mouse off`. Mercury then gets no clicks and no wheel. `/mouse on` turns them on again.
 
-If nothing pastes, allow clipboard access in the settings of your terminal. On Linux you can also install `wl-copy`, `xclip` or `xsel`.
+If nothing pastes, allow clipboard access in the settings of your terminal. On Linux, you can also install `wl-copy`, `xclip` or `xsel`.
 
-`/export` copies the whole conversation or saves it in a file. `/export notes.txt` writes text and `/export notes.json` writes JSON. Mercury replaces the keys and tokens that it finds with `[redacted]`.
+`/export` copies the conversation or saves it in a file. After a compaction, it writes only the summary and what follows it. `/export notes.txt` writes text and `/export notes.json` writes JSON. Mercury replaces the keys and tokens that it finds with `[redacted]`.
 
 ## Write while the agent works
 
@@ -94,6 +92,7 @@ When the agent needs your permission, a card shows the exact command or edit. Th
 - `Enter` gives the answer of the selected row.
 - `tab` adds your words to the answer, for example what the agent must do instead.
 - `ctrl+e` shows an explanation of the command.
+- In Default, the card for an edit also has `Yes, switch to Flow`. Later edits then show no card.
 - `y` and `n` are not answers. Words that you type below the card stay in the composer as your next prompt.
 
 Mercury writes the answer `2` as a rule in `.mercury/settings.local.json` of the project. `/permissions` shows the rules.
@@ -128,7 +127,9 @@ You do not have to do anything. Before the context is full, Mercury writes a sum
 
 To make the summary yourself, for example between two tasks, type `/compact`. You can say what it must keep: `/compact keep the names of the failed tests`. `esc` cancels it.
 
-After a summary the model does not have the exact older words. Your files do not change. You can read the whole conversation with `ctrl+o`. Put a fact that must stay in `/rules`. Mercury sends your rules with every request.
+After a summary the model does not have the exact older words. Your files do not change. `ctrl+o` shows the summary and the part that stayed. The older part stays in a file on your disk. To find something in it, ask the agent to search the transcript of this chat.
+
+Put a fact that must stay in `/rules`. Mercury sends your rules with every request.
 
 For a new task, type `/clear`. It starts an empty chat in the same folder. The old chat stays in the [Session Manager](SESSIONS.md).
 
@@ -185,11 +186,10 @@ To use the cards without a mouse, press `tab` in the empty composer. Move with `
 | `/workbench` | Shows your prompts in this chat and the saved prompts of the project. In `SAVED PROMPTS`, `a` writes one and `s` puts it in the composer. |
 | `/browse` | Shows the files of the project. |
 | `/codemode` | Lets the model write one program for work that needs many tool calls. The same command turns it off. |
-| `/model`, `/effort` | See [Models](ENGINES.md). |
-| `/usage` | Shows what you used, for each provider. |
+| `/model`, `/effort` | See [Models](MODELS.md). |
+| `/usage`, `/update-notes` | Show what you used, and what is new in this version. |
 | `/appearance` | Changes the theme, the accent colour and the motion. |
 | `/critter on` | Shows a small picture that moves above the chat. `/critter` changes the picture. |
-| `/update-notes` | Shows what is new in this version. |
 
 `/help` shows all commands. `/` in the empty composer searches them.
 
@@ -208,8 +208,8 @@ Press `?` in the empty composer, or type `/keys`, to see every key. The page [Ke
 | `ctrl+r` | Search your earlier prompts. |
 | `ctrl+x y` | Copy the last answer. |
 | `ctrl+x k` | Open `/workbench`. |
-| `ctrl+x f` | Find a file. |
-| `ctrl+x g` | Search in the files. |
+| `ctrl+x f` | Find a file and put its path in the prompt. |
+| `ctrl+x g` | Search words in the files and put the match in the prompt. |
 | `ctrl+l` | Repair the screen after a display error. |
 | `ctrl+a`, `ctrl+e` | Go to the first or the last character of the line. |
 | `ctrl+w`, `ctrl+u`, `ctrl+k` | Delete the word before, all before, or all after the cursor. `ctrl+y` puts it back. |

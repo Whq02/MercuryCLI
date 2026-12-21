@@ -2,7 +2,7 @@
 
 <!-- answers: how to change the model or the default model, get deeper or faster answers (effort), add your own server, see the context window, search the web, and why a model was refused. -->
 
-Mercury runs each chat on one model of a provider that you signed in to. This page tells you how to choose the model, the effort and the default. To connect a provider, read [Providers and sign-in](ENGINES.md).
+Mercury runs each chat on one model of a provider that you signed in to. This page tells you how to choose the model, the effort and the default. To connect a provider, read [Providers and sign-in](PROVIDERS.md).
 
 ## Change the model
 
