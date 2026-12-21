@@ -476,7 +476,7 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
     if (roots.isWindows) {
       const command = nativePath(roots)
       if (folders.exists(command) && !force && !ownsNative(roots)) {
-        return stopped("native-command", `${command} is not a launcher this updater wrote; \`quicksilver install --force\` replaces it`)
+        return stopped("native-command", `${command} is not a launcher this updater wrote; \`${product.binaryName()} install --force\` replaces it`)
       }
       folders.make(roots.binDir)
       const file = `${command}.trial-${id}.exe`
@@ -566,6 +566,9 @@ function shimText(roots: LayoutRoots): string {
 
 function shimStatus(roots: LayoutRoots): "absent" | "managed" | "foreign" uses files {
   try {
+    if (files.lstat(roots.shimPath).kind != "file") {
+      return "foreign"
+    }
     return files.read(roots.shimPath).includes(SHIM_MARK) ? "managed" : "foreign"
   } catch (e: files.NotFound) {
     return folders.exists(roots.shimPath) ? "foreign" : "absent"
@@ -577,7 +580,7 @@ function shimStatus(roots: LayoutRoots): "absent" | "managed" | "foreign" uses f
 function settleShim(roots: LayoutRoots, force: bool): ShimOutcome uses files {
   const status = shimStatus(roots)
   if (status == "foreign" && !force) {
-    return { state: "refused-foreign", path: roots.shimPath, note: `${roots.shimPath} is not a launcher this updater wrote; \`quicksilver install --force\` replaces it` }
+    return { state: "refused-foreign", path: roots.shimPath, note: `${roots.shimPath} is not a launcher this updater wrote; \`${product.binaryName()} install --force\` replaces it` }
   }
   const text = shimText(roots)
   if ((filesFile.readFileSafe(roots.shimPath) ?? "") == text) {
