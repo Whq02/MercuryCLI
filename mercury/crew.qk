@@ -206,22 +206,22 @@ door function headed(name: string, now: int): helmLanesModelTypes.CrewSeat | nul
   return seat
 }
 
-function replied(crew: Crew, reply: dialog.Reply, requested: string) uses files, shell, screen, clock, random, secrets {
+function charged(name: string, reply: dialog.Reply, requested: string, gauged: bool) uses files, shell, screen, clock, random, secrets {
   const usage = reply.usage
-  if (crew.name != LEAD && dialog.inputTokens(usage) >= 0 && dialog.inputTokens(usage) + max(0, usage.output) > 0) {
+  if (name != LEAD && name != "" && dialog.inputTokens(usage) >= 0 && dialog.inputTokens(usage) + max(0, usage.output) > 0) {
     const source = crewBilling.reply(requested, reply)
-    chat.crewed(spent(crew.name, dialog.inputTokens(usage), max(0, usage.fresh), max(0, usage.output), source))
+    chat.crewed(spent(name, gauged ? dialog.inputTokens(usage) : null, max(0, usage.fresh), max(0, usage.output), source))
   }
 }
 
-door function spent(name: string, context: int, input: int, output: int, source: crewBilling.Source): helmLanesModelTypes.CrewSeat | null {
+door function spent(name: string, context: int | null, input: int, output: int, source: crewBilling.Source): helmLanesModelTypes.CrewSeat | null {
   let seat = roster.get(name)
   if (seat == null) {
     return null
   }
   let sources: crewBilling.Source[] = seat.billingSources ?? []
   crewBilling.add(sources, source)
-  seat = { ...seat, tokens: context + output, input: seat.input + input, output: seat.output + output, spent: seat.spent + source.totalTokens, costUSD: seat.costUSD + source.costUSD, unpriced: seat.unpriced + source.unpricedTurns, sentOn: source.sentOn, billingSources: sources }
+  seat = { ...seat, tokens: context == null ? seat.tokens : context + output, input: seat.input + input, output: seat.output + output, spent: seat.spent + source.totalTokens, costUSD: seat.costUSD + source.costUSD, unpriced: seat.unpriced + source.unpricedTurns, sentOn: source.sentOn, billingSources: sources }
   roster.set(name, seat)
   runnerRows.factsMoved()
   return seat
