@@ -3,7 +3,7 @@ const TS_SETTINGS = `{"format":{"tabSize":2,"indentSize":2,"convertTabsToSpaces"
 const MERCURY_WEB_SERVER_NAME = "mercury-web"
 const MERCURY_QK_SERVER_NAME = "quickls"
 
-const TS_IDLE_STOP_MS = 600000
+const IDLE_STOP_MS = 600000
 const TS_EXTENSION_TO_LANGUAGE: Map<string, string> = { ".ts": "typescript", ".tsx": "typescriptreact", ".mts": "typescript", ".cts": "typescript", ".js": "javascript", ".jsx": "javascriptreact", ".mjs": "javascript", ".cjs": "javascript" }
 const WEB_EXTENSION_TO_LANGUAGE: Map<string, string> = { ".html": "html", ".htm": "html", ".css": "css", ".scss": "scss", ".less": "less", ".json": "json", ".jsonc": "jsonc", ".yaml": "yaml", ".yml": "yaml" }
 const QK_EXTENSION_TO_LANGUAGE: Map<string, string> = { ".qk": "quicksilver" }
@@ -98,7 +98,7 @@ function builtinTsServer(cwd: string): Named[] uses files, shell {
   config.workspaceFolder = cwd
   config.startupTimeout = 30000
   config.maxRestarts = 2
-  config.idleTimeoutMs = TS_IDLE_STOP_MS
+  config.idleTimeoutMs = IDLE_STOP_MS
   config.pullIsPush = true
   config.diagnosticSource = MERCURY_TS_SERVER_NAME
   config.packs = probe.typescriptSource == "packaged" ? ["typescript"] : []
@@ -125,6 +125,7 @@ function builtinWebServer(cwd: string): Named[] uses files, shell {
   config.workspaceFolder = cwd
   config.startupTimeout = 30000
   config.maxRestarts = 2
+  config.idleTimeoutMs = IDLE_STOP_MS
   config.packs = ["node", "languageservices"]
   return [{ name: MERCURY_WEB_SERVER_NAME, config }]
 }
