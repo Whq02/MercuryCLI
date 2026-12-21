@@ -65,6 +65,19 @@ function unknown(): dialog.Usage {
   return { fresh: -1, output: -1, cached: -1, reasoning: -1, total: -1, written: -1 }
 }
 
+function statedCost(usage: json.Value): string | null {
+  for (const name of ["cost_usd", "cost", "cost_in_usd_ticks"]) {
+    const value = at(usage, name)
+    if (value == null || !(value.kind == "int" || value.kind == "decimal")) {
+      continue
+    }
+    return `{"${name == "cost_in_usd_ticks" ? "ticks" : "usd"}":${json.stringify(value)}}`
+  }
+  const micros = number(usage, "cost_microdollars")
+  if (micros >= 0) return '{"usd":' + json.stringify(micros / 1000000.0) + "}"
+  return null
+}
+
 function event(kind: string, index: int, id: string, name: string, text: string): dialog.Event {
   return { kind: kind, index: index, id: id, name: name, text: text, usage: null, fault: null }
 }

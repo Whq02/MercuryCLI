@@ -5,14 +5,13 @@ function openaiSystemText(contract: behaviourContract.BehaviourContract, model: 
     if (native && subscription) {
       return { system: { instructions: "", developer: behaviourContract.renderOpenaiInstructions(contract), developerCacheBreakpoint: false }, session: "" }
     }
-    const afterInput = gptPins.gptDisplayPin(model)?.promptCache?.instructions == "after-input" || (identity != null && (identity.major > 6 || (identity.major == 6 && identity.minor >= 2)))
-    if (native && !subscription && afterInput) {
+    if (native && !subscription && gptPins.gptAppendsInstructionsAfterInput(model)) {
       return { system: { instructions: split.turn, developer: split.session, developerCacheBreakpoint: false }, session: "" }
     }
     return { system: { instructions: behaviourContract.renderOpenaiInstructions(contract), developer: "", developerCacheBreakpoint: false }, session: "" }
   }
   const marksSharedPrefix = !subscription && native && identity != null && (identity.major > 5 || (identity.major == 5 && identity.minor >= 6))
-  const turnInInstructions = marksSharedPrefix && identity != null && (identity.major > 6 || (identity.major == 6 && identity.minor >= 2))
+  const turnInInstructions = marksSharedPrefix && gptPins.gptAppendsInstructionsAfterInput(model)
   const session = [split.session, turnInInstructions ? "" : split.turn].filter(part => part != "").join("\n\n")
   if (native && subscription) {
     return { system: { instructions: "", developer: split.shared, developerCacheBreakpoint: false }, session }
