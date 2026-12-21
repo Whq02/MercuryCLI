@@ -36,7 +36,6 @@ const REPO_ID = regex.compile("^[A-Za-z0-9][A-Za-z0-9._-]*\\/[A-Za-z0-9][A-Za-z0
 const GGUF_NAMED = regex.compile("\\.gguf$", "i")
 const GGUF_WORD = regex.compile("gguf", "i")
 const HUB_CHAT_PIPELINES = ["text-generation", "image-text-to-text", "any-to-any"]
-const ADDRESS_KINDS: compatWire.LocalServerKind[] = ["ollama", "llamacpp", "lmstudio", "vllm", "openai-compatible"]
 const SEARCH_ROW: SetupRow = { id: "hub:search", group: "hub", name: SETUP_SEARCH_WORDS, size: "", state: "", ctx: "", enter: "search", dim: false, tag: SETUP_SEARCH_WORDS, action: true, act: { kind: "search" } }
 
 function setupGroupName(group: SetupGroup): string {
@@ -341,15 +340,7 @@ function connectSetupAddress(text: string): string uses files, shell, network, c
   if (root.endsWith("/v1")) {
     root = root.slice(0, root.length - 3)
   }
-  let answered: localDiscovery.LocalServerRecord[] = []
-  for (const kind of ADDRESS_KINDS) {
-    const found = localDiscovery.probeTarget({ kind, root })
-    if (found == null || found.root != root) {
-      continue
-    }
-    answered.push(found)
-  }
-  const server = answered.find(row => row.models.length > 0) ?? (answered.length > 0 ? answered[0] : null)
+  const server = localDiscovery.probeTarget({ kind: "openai-compatible", root })
   if (server == null) {
     fail setupTypes.SetupFailed { message: `Nothing answered at ${root}: check the address and that its server is up, then type it again.` }
   }
