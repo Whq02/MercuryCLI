@@ -23,9 +23,9 @@ function credentialRefusal(target: route.Target, problem: modelaccess.Unsigned):
   if (problem.missing != true) {
     return withRetry.problem("auth", problem.why)
   }
-  const helper = target.family == "anthropic" ? providerKeyCommand.providerKeyCommandFailure("anthropic") : null
+  const helper = providerKeyCommand.providerKeyCommandFailure(target.family)
   if (helper != null) {
-    return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message: `the configured credentials.keyCommand failed (${helper.message}) \u{2014} no credential was sent; fix the helper and retry`, retryMs: -1, error: "authentication_failed" } }
+    return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message: `the configured ${providerKeyCommand.settingLabelOf(target.family)} failed (${helper.message}) \u{2014} no credential was sent; fix the helper and retry`, retryMs: -1, error: "authentication_failed" } }
   }
   const reason = "no OpenAI account source is connected \u{2014} /logins signs in to this account or attaches an API key."
   const message = target.family == "openai" ? apiErrorPrefix.API_ERROR_MESSAGE_PREFIX + ": " + reason + " Model '" + target.model + "' cannot run." : apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE
@@ -53,8 +53,8 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   let headed = crewmate == ""
   const dumpDir = dumpPrompts.wireDumpDir()
   const credentialEpoch = hosted && target.family == "anthropic" ? signInLedger.signInLedgerEpoch() : -1
-  if (target.family == "anthropic" && typed == null && secrets.env("ANTHROPIC_API_KEY") == null && providerKeyCommand.configuredProviderKeyCommand("anthropic") != null) {
-    providerKeyCommand.resolveProviderKeyCommand("anthropic")
+  if (typed == null) {
+    signin.runKeyCommand(target.family)
   }
   const first = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
     if (hosted) runnerRows.waited(clock.now())

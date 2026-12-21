@@ -31,6 +31,20 @@ door function preferred(id: string): bool {
   return selected == id
 }
 
+door function environmentKeyed(id: string): bool uses secrets {
+  try {
+    return modelaccess.variables(id).some(name => (secrets.env(name) ?? "").trim() != "")
+  } catch {
+    return false
+  }
+}
+
+function runKeyCommand(id: string) uses files, shell, clock, random, screen, secrets {
+  if (!preferred(id) && !environmentKeyed(id)) {
+    providerKeyCommand.resolveProviderKeyCommand(id)
+  }
+}
+
 door function credential(id: string): string uses secrets, files, shell fails modelaccess.Unsigned {
   if (id == "openrouter" && openrouterAccounts.envKey() == null && selected != id) {
     const minted = openrouterAccounts.mintedSecret()
@@ -50,16 +64,12 @@ door function credential(id: string): string uses secrets, files, shell fails mo
       return muse
     }
   }
-  if (id == "anthropic" && selected != id && secrets.env("ANTHROPIC_API_KEY") == null) {
-    const helper = providerKeyCommand.kept("anthropic", signInLedger.signInLedgerEpoch())?.key
-    if (helper != null) return helper
+  if (selected != id && !environmentKeyed(id)) {
+    const command = providerKeyCommand.kept(id, signInLedger.signInLedgerEpoch())?.key
+    if (command != null) return command
   }
   if (id == "anthropic" && selected != id && !credentialsAuth.environmentApiKeyHonoured()) {
     return modelaccess.credential(id, true, secureStorage.keychainHeld(id))
-  }
-  if (selected != id && compatRoadAccounts.supportsKeyCommand(id) && compatRoadAccounts.envKey(id) == null) {
-    const command = compatRoadAccounts.commandKey(id)
-    if (command != null) return command
   }
   return modelaccess.credential(id, selected == id && id != "openai", secureStorage.keychainHeld(id))
 }

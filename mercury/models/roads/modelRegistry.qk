@@ -34,6 +34,9 @@ function accountOf(family: string, slot: accountSlots.AccountSlot | null): Provi
   if (slot == null) {
     return { kind: "none", label: ABSENT_ACCOUNT_LABELS.get(family) ?? `no ${routeLaw.providerDisplayName(family)} account detected` }
   }
+  if (slot.id == accountSlots.keyCommandId(family)) {
+    return { kind: "api-key", label: slot.identity }
+  }
   if (family == "anthropic") {
     const plan = accountSlots.claudePlan()
     return { kind: slot.kind, label: slot.kind == "api-key" ? "Anthropic API key" : `Claude subscription${plan == "" ? "" : ` (${plan})`}` }

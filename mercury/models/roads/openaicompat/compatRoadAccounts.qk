@@ -41,14 +41,16 @@ door function keyed(lane: string): bool uses secrets, files, shell {
 }
 
 door function accountLabel(lane: string): string uses secrets {
-  const line = route.lane(lane)
-  for (const name of line?.envKeys ?? []) {
+  for (const name of modelaccess.variables(lane)) {
     if (secrets.env(name) == null) {
       continue
     }
     return `${name} (env)`
   }
-  return line?.storedLabel ?? lane
+  if (commandKey(lane) != null) {
+    return `credentials.keyCommands.${lane}`
+  }
+  return route.lane(lane)?.storedLabel ?? `${routeLaw.providerDisplayName(lane)} API key (stored, auth-scoped)`
 }
 
 type ResolvedKey = { key: string, source: "env" | "command" | "stored" }

@@ -90,6 +90,29 @@ function slotsOfStore(family: string, id: string, plan: string): AccountSlot[] u
   return out
 }
 
+function keyCommandId(family: string): string {
+  return `${family}:key-command`
+}
+
+function withKeyCommand(family: string, slots: AccountSlot[]): AccountSlot[] uses files, shell {
+  if (family == "local" || family == "openai-compat") {
+    return slots
+  }
+  let setting = ""
+  try {
+    if (providerKeyCommand.configuredProviderKeyCommand(family) == null) {
+      return slots
+    }
+    setting = providerKeyCommand.settingLabelOf(family)
+  } catch (e: files.Denied) {
+    return slots
+  }
+  const rows = slots.map(slot => slot.active && slot.kind == "api-key" && !slot.envPinned ? { ...slot, active: false, stateNote: `shadowed \u{2014} ${setting} wins` } : slot)
+  const ahead = rows.find(slot => slot.signedIn && slot.active)
+  const command: AccountSlot = { family, id: keyCommandId(family), name: "api-key", kind: "api-key", kindLabel: `API key${itemGap.GAP}command`, identity: setting, active: ahead == null, envPinned: false, signedIn: true, stateNote: ahead == null ? null : `shadowed \u{2014} ${ahead.identity} wins`, removal: { kind: "noted", route: "settings", note: `this key comes from a command: remove ${setting} from settings.json` } }
+  return [...rows, command]
+}
+
 const GEMINI_SIGNIN_EXPIRED_NOTE = "sign-in expired \u{2014} /logins gemini signs in again"
 
 function slotLabel(parts: (string | null)[]): string {
@@ -189,6 +212,7 @@ door function readAccounts(claudePlan: string, claudeEmail: string) uses files, 
     } else if (family == "local") {
       slots = accountSlotsLocal.localSlots(slots)
     }
+    slots = withKeyCommand(family, slots)
     const active = sendingSlot(slots)
     let identity: string | null = null
     if (active != null && active.kind != "api-key" && active.identity.includes("@")) {
