@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-cd "${0%/*}"
+case $0 in */*) cd "${0%/*}" ;; esac
 d=.mercury
 mkdir -p "$d/bin"
 
