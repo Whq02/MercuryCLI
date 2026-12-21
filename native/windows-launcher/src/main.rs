@@ -19,6 +19,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 include!(concat!(env!("OUT_DIR"), "/policy.rs"));
 
 const VERSION_ASKS: &[&str] = &["--version", "-v", "-V", "version"];
+const NEW_MERCURY_NOTE: &str = "new-mercury.json";
+const NOTED_COMMAND: &str = "\"command\"";
 
 fn nonempty_env(key: &str) -> Option<OsString> {
     env::var_os(key).filter(|v| !v.is_empty())
@@ -94,8 +96,11 @@ fn read_payload(dir: &Path) -> Payload {
     }
 }
 
-fn version_ask(args: &[OsString]) -> bool {
+fn answers_version(args: &[OsString]) -> bool {
     matches!(args, [only] if VERSION_ASKS.iter().any(|ask| only == OsStr::new(ask)))
+        && !config_home()
+            .and_then(|home| std::fs::read_to_string(home.join(NEW_MERCURY_NOTE)).ok())
+            .is_some_and(|note| note.contains(NOTED_COMMAND))
 }
 
 fn takeover(args: &[OsString]) -> bool {

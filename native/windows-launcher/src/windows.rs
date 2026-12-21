@@ -6,8 +6,8 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 use super::{
-    child, config_home, mint_launch_id, nonempty_env, prepare_cache, probe, read_payload,
-    supported_version, takeover, version_ask, Rung, NODE_MINIMUM, NODE_RANGE,
+    answers_version, child, config_home, mint_launch_id, nonempty_env, prepare_cache, probe,
+    read_payload, supported_version, takeover, Rung, NODE_MINIMUM, NODE_RANGE,
 };
 
 const STABLE_FOLDER: [&str; 2] = ["Mercury", "bin"];
@@ -256,7 +256,7 @@ pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result
         return Err("mercury: mercury.mjs is missing beside this launcher\n".into());
     }
     if let (Some(_), Some(product)) = (recorded, &payload.version) {
-        if version_ask(args) {
+        if answers_version(args) {
             println!("Mercury {product}");
             return Ok(0);
         }

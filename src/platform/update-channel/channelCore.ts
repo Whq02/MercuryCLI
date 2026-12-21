@@ -43,6 +43,7 @@ export interface ChannelRelease {
   isDraft: boolean
   assetNames: string[]
   assetUrls?: Record<string, string>
+  assetSizes?: Record<string, number>
 }
 
 interface RawRelease {
@@ -58,16 +59,19 @@ export function projectReleases(raw: unknown): ChannelRelease[] | null {
     if (typeof item !== 'object' || item === null) continue
     const assetNames: string[] = []
     const assetUrls: Record<string, string> = {}
-    for (const asset of Array.isArray(item.assets) ? (item.assets as Array<{ name?: unknown; browser_download_url?: unknown }>) : []) {
+    const assetSizes: Record<string, number> = {}
+    for (const asset of Array.isArray(item.assets) ? (item.assets as Array<{ name?: unknown; browser_download_url?: unknown; size?: unknown }>) : []) {
       if (typeof asset !== 'object' || asset === null || typeof asset.name !== 'string' || asset.name.length === 0) continue
       assetNames.push(asset.name)
       if (typeof asset.browser_download_url === 'string' && asset.browser_download_url.length > 0) assetUrls[asset.name] = asset.browser_download_url
+      if (typeof asset.size === 'number' && asset.size > 0) assetSizes[asset.name] = asset.size
     }
     releases.push({
       tagName: typeof item.tag_name === 'string' ? item.tag_name : '',
       isDraft: item.draft === true,
       assetNames,
       ...(Object.keys(assetUrls).length > 0 ? { assetUrls } : {}),
+      ...(Object.keys(assetSizes).length > 0 ? { assetSizes } : {}),
     })
   }
   return releases

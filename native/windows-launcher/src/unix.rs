@@ -7,8 +7,8 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 
 use super::{
-    child, config_home, frame, mint_launch_id, nonempty_env, prepare_cache, probe, read_payload,
-    supported_version, takeover, version_ask, Rung, BANNER_TONES, BUNDLE_MISSING, NODE_MISSING,
+    answers_version, child, config_home, frame, mint_launch_id, nonempty_env, prepare_cache, probe,
+    read_payload, supported_version, takeover, Rung, BANNER_TONES, BUNDLE_MISSING, NODE_MISSING,
     NODE_UNSUPPORTED,
 };
 
@@ -221,7 +221,7 @@ pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result
     }
     let bundle = bundle_as_called(bundle);
     if let (Some(_), Some(product)) = (&recorded, &payload.version) {
-        if version_ask(args) {
+        if answers_version(args) {
             println!("Mercury {product}");
             return Ok(0);
         }

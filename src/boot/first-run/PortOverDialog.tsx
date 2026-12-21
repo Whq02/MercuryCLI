@@ -2,74 +2,143 @@ import React from 'react'
 import { Box, Text } from '../../screen/themedRenderer.js'
 import { Select } from '../../screen/select/index.js'
 import { SpinnerGlyph } from '../../screen/spinner/SpinnerGlyph.js'
+import { ProgressBar } from '../../screen/theme/ProgressBar.js'
 import { useAnimationFrame } from '../../screen/renderer/bindings/use-animation-frame.js'
 import { PermissionDialog } from '../../permissions/cards/PermissionDialog.js'
 import { useFirstRunCardsCentred } from './MercurySetupFrame.js'
 import { errorMessage } from '../../platform/errors/errors.js'
-import { newLineAtStart, portOver } from '../../platform/update-channel/portOver.js'
+import { answerNo, movedWords, newMercuryAtStart, portOver, type PortOverOutcome } from '../../platform/update-channel/portOver.js'
 
-type Stage = { kind: 'looking' } | { kind: 'porting'; step: string; line: string } | { kind: 'stopped'; words: string[] }
+type Choice = 'yes' | 'later' | 'no'
 
-function PortingLine({ step, line }: { step: string; line: string }): React.ReactNode {
+type Download = { got: number; of: number | null }
+
+type Stage =
+  | { kind: 'looking' }
+  | { kind: 'asking'; version: string }
+  | { kind: 'moving'; step: string; line: string; download: Download | null }
+  | { kind: 'stopped'; words: string[] }
+
+const BAR_CELLS = 30
+const BYTES_IN_MB = 1_000_000
+
+function sentence(words: string): string {
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+function stoppedWords(outcome: Exclude<PortOverOutcome, { state: 'ported' }>): string[] {
+  const stays = `Mercury ${MACRO.VERSION} stays as it was`
+  return outcome.state === 'refused' ? [`The move stopped at ${outcome.stage}: ${outcome.reason}`, `${sentence(outcome.holds)}. The next start asks again.`] : [sentence(outcome.note), `${stays}. The next start asks again.`]
+}
+
+function DownloadBar({ got, of }: Download): React.ReactNode {
+  const megabytes = (bytes: number): string => String(Math.round(bytes / BYTES_IN_MB))
+  if (of === null) return <Text dimColor>{megabytes(got)} MB</Text>
+  return (
+    <Box gap={2}>
+      <ProgressBar ratio={got / of} width={BAR_CELLS} />
+      <Text>{Math.floor((got / of) * 100)}%</Text>
+      <Text dimColor>
+        {megabytes(got)} of {megabytes(of)} MB
+      </Text>
+    </Box>
+  )
+}
+
+function MovingLines({ step, line, download }: { step: string; line: string; download: Download | null }): React.ReactNode {
   const [ref, time] = useAnimationFrame(120)
   return (
     <Box flexDirection="column">
       <Box ref={ref} gap={1}>
         <SpinnerGlyph frame={Math.floor(time / 120)} time={time} messageColor="systemSpinner" />
-        <Text>{step}</Text>
+        <Text>{sentence(step)}</Text>
       </Box>
-      {line === '' ? null : <Text dimColor wrap="truncate-end">{line}</Text>}
+      {download === null ? null : <DownloadBar got={download.got} of={download.of} />}
+      {line === '' ? null : (
+        <Text dimColor wrap="truncate-end">
+          {line}
+        </Text>
+      )}
     </Box>
   )
 }
 
-export function PortOverDialog({ onDone }: { onDone: (command: string | null) => void }): React.ReactNode {
+export function PortOverDialog({ onDone }: { onDone: (moved: string | null) => void }): React.ReactNode {
   const tone = useFirstRunCardsCentred() ? 'cardBrown' : 'warning'
   const [stage, setStage] = React.useState<Stage>({ kind: 'looking' })
 
   React.useEffect(() => {
-    const stopped = (words: string[]): void => setStage({ kind: 'stopped', words })
-    newLineAtStart()
-      .then(listed => {
-        if (!listed) return onDone(null)
-        setStage({ kind: 'porting', step: 'reading the release list', line: '' })
-        return portOver({
-          step: words => setStage(now => (now.kind === 'porting' ? { kind: 'porting', step: words, line: '' } : now)),
-          output: line => setStage(now => (now.kind === 'porting' ? { ...now, line } : now)),
-        }).then(outcome => {
-          if (outcome.state === 'ported') return onDone(outcome.command)
-          if (outcome.state === 'refused') return stopped([`The move stopped at ${outcome.stage}: ${outcome.reason}`, outcome.remedy])
-          return onDone(null)
-        })
-      })
-      .catch(error => stopped([`The move stopped: ${errorMessage(error)}`]))
+    newMercuryAtStart().then(
+      version => (version === null ? onDone(null) : setStage({ kind: 'asking', version })),
+      () => onDone(null),
+    )
   }, [])
+
+
+  const choose = (choice: Choice): void => {
+    if (choice === 'no') answerNo()
+    if (choice !== 'yes') {
+      onDone(null)
+      return
+    }
+    setStage({ kind: 'moving', step: 'reading the release list', line: '', download: null })
+    portOver({
+      step: words => setStage(now => (now.kind === 'moving' ? { kind: 'moving', step: words, line: '', download: null } : now)),
+      output: line => setStage(now => (now.kind === 'moving' ? { ...now, line } : now)),
+      progress: (got, of) => setStage(now => (now.kind === 'moving' ? { ...now, download: { got, of } } : now)),
+    }).then(
+      outcome => (outcome.state === 'ported' ? onDone(movedWords(outcome)) : setStage({ kind: 'stopped', words: stoppedWords(outcome) })),
+      error => setStage({ kind: 'stopped', words: [`The move stopped: ${errorMessage(error)}`, 'The next start asks again.'] }),
+    )
+  }
 
   if (stage.kind === 'looking') return null
 
-  if (stage.kind === 'porting') {
+  if (stage.kind === 'moving') {
     return (
       <PermissionDialog title="Moving to the new Mercury" color={tone} titleColor={tone}>
+        <Box paddingTop={1}>
+          <MovingLines step={stage.step} line={stage.line} download={stage.download} />
+        </Box>
+      </PermissionDialog>
+    )
+  }
+
+  if (stage.kind === 'stopped') {
+    return (
+      <PermissionDialog title="The move stopped" color={tone} titleColor={tone}>
         <Box flexDirection="column" gap={1} paddingTop={1}>
-          <Text>Mercury {MACRO.VERSION} is the last version of this line. The new Mercury takes over your settings and sign-ins when it starts.</Text>
-          <PortingLine step={stage.step} line={stage.line} />
+          <Box flexDirection="column">
+            {stage.words.map(words => (
+              <Text key={words}>{words}</Text>
+            ))}
+          </Box>
+          <Select
+            options={[{ label: `Continue on ${MACRO.VERSION}`, value: 'continue' }]}
+            onChange={() => onDone(null)}
+            onCancel={() => onDone(null)}
+            scrollMovesFocus={false}
+          />
         </Box>
       </PermissionDialog>
     )
   }
 
   return (
-    <PermissionDialog title="Moving to the new Mercury" color={tone} titleColor={tone}>
+    <PermissionDialog title="Move to the new Mercury?" color={tone} titleColor={tone}>
       <Box flexDirection="column" gap={1} paddingTop={1}>
-        <Box flexDirection="column">
-          {stage.words.map(words => (
-            <Text key={words}>{words}</Text>
-          ))}
-        </Box>
-        <Select
-          options={[{ label: `Continue on ${MACRO.VERSION}`, value: 'continue' }]}
-          onChange={() => onDone(null)}
-          onCancel={() => onDone(null)}
+        <Text>
+          Mercury {MACRO.VERSION} is the last version of this line. The new Mercury ({stage.version}) takes over your settings and sign-ins when it starts.
+        </Text>
+        <Select<Choice>
+          options={[
+            { label: 'Yes', value: 'yes', description: `Download Mercury ${stage.version} and install it. This window then closes.` },
+            { label: 'Later', value: 'later', description: 'Ask again at the next start.' },
+            { label: 'No (the next mercury update moves you over)', value: 'no', description: `Stay on Mercury ${MACRO.VERSION}. This question does not come again.` },
+          ]}
+          defaultFocusValue="yes"
+          onChange={choose}
+          onCancel={() => choose('later')}
           scrollMovesFocus={false}
         />
       </Box>

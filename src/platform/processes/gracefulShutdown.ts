@@ -104,10 +104,10 @@ function runResumeHint(): void {
 
 let failsafeTimer: NodeJS.Timeout | undefined
 
-let handover: (() => number) | null = null
+let lastWords: string | null = null
 
-export function handOverAtExit(run: () => number): void {
-  handover = run
+export function sayAtExit(words: string): void {
+  lastWords = words
 }
 
 function forceExit(exitCode: number): void {
@@ -122,11 +122,9 @@ function forceExit(exitCode: number): void {
       passedOver(error)
     }
   }
-  const run = handover
-  handover = null
-  if (run !== null) {
+  if (lastWords !== null) {
     try {
-      exitCode = run()
+      writeSync(1, lastWords)
     } catch (error) {
       passedOver(error)
     }

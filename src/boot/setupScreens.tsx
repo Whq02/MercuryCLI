@@ -11,7 +11,7 @@ import { ExitChordNotice } from '../screen/composer/ExitChordNotice.js'
 import { ExitChordHeldAbove, useExitChordHold } from '../screen/keys/useExitChord.js'
 import { Onboarding } from './first-run/Onboarding.js'
 import { PortOverDialog } from './first-run/PortOverDialog.js'
-import { portsOver, startNewMercury } from '../platform/update-channel/portOver.js'
+import { portsOver } from '../platform/update-channel/portOver.js'
 import { TrustDialog } from '../screen/trust-dialog/TrustDialog.js'
 import { MercurySetupFrame, type SetupRailStep } from './first-run/MercurySetupFrame.js'
 import { ApproveApiKey } from '../models/sign-in/flow-cards/ApproveApiKey.js'
@@ -50,7 +50,7 @@ import {
 } from '../platform/settings/settings.js'
 import { flagEnv } from '../platform/substrate/flagRegistry.js'
 import { isEnvTruthy } from '../platform/environment/envUtils.js'
-import { gracefulShutdown, gracefulShutdownSync, handOverAtExit } from '../platform/processes/gracefulShutdown.js'
+import { gracefulShutdown, gracefulShutdownSync, sayAtExit } from '../platform/processes/gracefulShutdown.js'
 import { profileCheckpoint } from './startupProfiler.js'
 import { registerBackgroundNode } from './launchGraph.js'
 import { logError } from '../platform/logs/errorLog.js'
@@ -156,12 +156,12 @@ export async function showSetupScreens(
   if (flagEnv('MERCURY_DEMO')) return false
 
   if (portsOver()) {
-    const command = await showSetupDialog<string | null>(root, done => <PortOverDialog onDone={done} />)
-    if (command !== null) {
+    const moved = await showSetupDialog<string | null>(root, done => <PortOverDialog onDone={done} />)
+    if (moved !== null) {
       const ours = await root
       releaseLauncherAltHoldNow()
       ours.unmount()
-      handOverAtExit(() => startNewMercury(command))
+      sayAtExit(moved)
       await gracefulShutdown(0)
       return new Promise<never>(() => {})
     }

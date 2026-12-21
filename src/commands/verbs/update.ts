@@ -230,7 +230,7 @@ async function followNewLine(options: UpdateCliOptions): Promise<never> {
   if (options.json) return outcome.state === 'refused' ? failJson({ mode: 'update', ...outcome }) : emitJson({ mode: 'update', ...outcome })
   switch (outcome.state) {
     case 'ported':
-      return cliOk(`moved over: ${outcome.from} → ${outcome.to}\n  the new Mercury takes over your settings and sign-ins when it starts: run \`mercury\``)
+      return cliOk([`moved over: ${outcome.from} → ${outcome.to}`, ...outcome.unfinished.map(words => `  ${words}`), '  the new Mercury takes over your settings and sign-ins when it starts: run `mercury`'].join('\n'))
     case 'not-yet':
     case 'by-hand':
       return cliOk(outcome.note)

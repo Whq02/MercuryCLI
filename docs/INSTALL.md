@@ -71,12 +71,20 @@ there, call `~/.local/bin/mercury` by its full path.
 ### Updates
 
 Mercury 1.1.11 is the last version of this line. It moves this install to the
-new Mercury. `mercury update` does it for every installation method. An install
-made by the install scripts also moves by itself at the next start of `mercury`.
-The move ends the old background daemon, and the new Mercury takes over your
-settings, your sign-ins and the phone's door when it starts.
+new Mercury, with every installation method. Once the new Mercury is published,
+each start of `mercury` in a terminal asks "Move to the new Mercury?". Yes
+downloads the new Mercury, installs it and closes the window. Later asks again
+at the next start. No stays on 1.1.11 and does not ask again. `mercury update`
+moves without asking, also after No. A command with no person at it
+(`mercury run`, `-p`, a script) never asks and never moves. The move ends the
+old background daemon, and the new Mercury takes over your settings, your
+sign-ins and the phone's door when it starts.
 
-Use `mercury update` with any installation method.
+After the move the `mercury` command starts the new Mercury. The npm launcher
+and a Homebrew install stay where they are and start the new Mercury too;
+remove them with `npm uninstall -g mercury-tech-cli` or
+`brew uninstall mercury` when you like. Nix owns a Nix install: update the
+flake input or the profile to the new Mercury.
 
 On 1.0.0-rc.1 or 1.0.0? Run the installer once (`curl -fsSL https://mercury-cli.ai/install | sh`
 on macOS and Linux, where `https://mercury-cli.ai/install.sh` serves the same script;
@@ -84,29 +92,18 @@ on Windows, `irm https://mercury-cli.ai/install.ps1 | iex`); your settings and s
 stay. Every `mercury update` refusal also ends with the reinstall command for your
 installation method.
 
-For an installation made with the shell or PowerShell installer, or with
-`mercury install`, it updates Mercury in place. `--check` checks for updates,
-`--status` reports update status, and `--rollback` returns to the previous
-version, which stays on disk. Versions older than that are removed when an
-update completes, and the update names them.
-
-For Homebrew, it asks before running `brew upgrade Whq02/mercury/mercury`.
-The default answer is no; enter `y` to approve. Mercury streams the command's
-output and checks the installed version afterwards. Use `--yes` to skip the
-prompt in scripts.
+`--check` says whether the new Mercury is published, `--status` reports
+update status, and `--rollback` returns to the previous version of this line,
+which stays on disk.
 
 The npm launcher uses the same release layout as the installers and delegates
-each run to the installed release. `mercury update` therefore updates an npm
-installation in place through Mercury's own update channel.
+each run to the installed command.
 `npm i -g mercury-tech-cli@latest` installs and activates the package's release
 when it is newer than the installed release; it does not downgrade a newer
 installation unless you set `MERCURYCLI_PIN=1`. This also applies when using mise.
 
-`--check` reads the same releases for every installation method and tells
-you how to update yours. When an update is available, the home screen shows
-`vX.Y.Z available · mercury update` once in its bottom-right corner, and the
-chat shows the same notice until you update. Set `MERCURY_UPDATE_NOTICE=0` to
-hide both.
+Set `MERCURY_UPDATE_NOTICE=0` and Mercury does not look for the new Mercury
+at a start; `mercury update` still moves.
 
 Install and update requests read the repository's newest-release page, its
 public release list and the archives anonymously. You can run them without an account or token. If an anonymous
