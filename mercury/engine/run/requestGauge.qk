@@ -22,6 +22,7 @@ type Anchored = { index: int, anchor: dialog.RequestGaugeAnchor }
 type Lead = { turns: int, mid: shash256.Mid, digest: string, weight: roughTokenEstimation.MessageWeight }
 
 const DIGESTS_HELD = 16
+const FEED_PIECE = 1048576
 
 let bindings: Map<string, Binding> = new Map()
 
@@ -145,7 +146,13 @@ function measureLead(turns: dialog.Turn[], kept: bool = true): Lead {
     return lead
   }
   const start = lead == null ? 0 : lead.turns
-  const mid = shash256.absorb(lead == null ? shash256.fresh() : lead.mid, turnsFeed(turns, start).bytes())
+  let mid = lead == null ? shash256.fresh() : lead.mid
+  for (let at = start; at < turns.length; at += 1) {
+    const feed = turnFeed(turns[at])
+    for (let from = 0; from < feed.length; from += FEED_PIECE) {
+      mid = shash256.absorb(mid, feed.slice(from, from + FEED_PIECE).bytes())
+    }
+  }
   const digest = hexOf(shash256.finish(mid))
   const head: Lead = { turns: turns.length, mid, digest, weight: roughTokenEstimation.extendedWeight(turns, start, lead?.weight ?? null) }
   if (kept) {
@@ -158,16 +165,12 @@ function requestGaugeDigest(turns: dialog.Turn[], kept: bool = true): string {
   return measureLead(turns, kept).digest
 }
 
-function turnsFeed(turns: dialog.Turn[], from: int): string {
-  let feed = ""
-  for (let at = from; at < turns.length; at += 1) {
-    let parts: string[] = []
-    for (const part of turns[at].parts) {
-      parts.push(partJson(part))
-    }
-    feed += `${turns[at].role == "assistant" ? "assistant" : "user"}\u{0}[${parts.join(",")}]\u{1}`
+function turnFeed(turn: dialog.Turn): string {
+  let parts: string[] = []
+  for (const part of turn.parts) {
+    parts.push(partJson(part))
   }
-  return feed
+  return `${turn.role == "assistant" ? "assistant" : "user"}\u{0}[${parts.join(",")}]\u{1}`
 }
 
 function anchorOf(value: json.Value): dialog.RequestGaugeAnchor | null {
