@@ -14,6 +14,8 @@ const REREAD_MS = 3000
 
 const BOUND_MS = 45000
 
+const LEAVE_MS = 60000
+
 const OFFER_RE = regex.compile("^(?:[1-9][0-9]*)?$", "")
 
 type Launch = { runner: string, tail: string, ended: bool, read: bool }
@@ -480,8 +482,35 @@ function startCard(repo: string, args: string[]): string[] uses files, shell, ne
   return card.length > 0 ? card : ["", lines.join(itemGap.GAP)]
 }
 
+function leave() uses files, shell, network, clock, random, secrets, screen {
+  const runs = ownStop.going()
+  if (runs == 0) {
+    return
+  }
+  screen.print(cloudWords.stopping(runs))
+  ownStop.askStop()
+  const until = clock.now() + LEAVE_MS
+  while (ownStop.going() > 0 && clock.now() < until) {
+    pace.beat(100, "the runners this window started have no wake of their own")
+  }
+  if (ownStop.going() > 0) {
+    screen.print(cloudWords.STILL_STOPPING)
+  }
+}
+
+function followed(run: () => int uses files, shell, network, clock, random, secrets, screen): int uses files, shell, network, clock, random, secrets, screen {
+  if (ownStop.began()) {
+    cleanupRegistry.registerCleanup(leave)
+  }
+  try {
+    return run()
+  } finally {
+    ownStop.over()
+  }
+}
+
 function startCi(args: string[], io: grant.CiIo): int uses files, shell, network, clock, random, secrets, screen {
-  return cloudVerb.cloudCommand(args, { ...cloudVerb.options(), cwd: io.cwd, mode: "auto", stopped: io.stopped, write: io.write, print: io.print })
+  return followed(() => cloudVerb.cloudCommand(args, { ...cloudVerb.options(), cwd: io.cwd, mode: "auto", stopped: () => io.stopped() || ownStop.stopAsked(), write: io.write, print: io.print }))
 }
 
 function giveBudget(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, session: string, current: int | null): Next uses files, shell, network, clock, random, screen, secrets {
@@ -762,7 +791,7 @@ door function takeLaunch(run: int): Launch | null {
 function agentRun(run: int, args: string[], repo: string, ask: llmHost.LlmHostAsk) uses files, shell, network, clock, random, secrets, screen {
   let lines: string[] = []
   let card: string[] = []
-  cloudVerb.cloudCommand(args, { ...cloudVerb.options(), cwd: repo, mode: "ask", out: lineSink(lines), tell: (words: string) => {
+  followed(() => cloudVerb.cloudCommand(args, { ...cloudVerb.options(), cwd: repo, mode: "ask", out: lineSink(lines), tell: (words: string) => {
     card = words.split("\n")
   }, confirm: (asked: string) => ask({ step: "rent-confirm", title: "Start this agent", found: card[0] ?? "", lines: card.slice(1), willRun: asked, rows: [{ value: "start", label: "Start the agent" }, { value: "cancel", label: "Cancel" }] }) == "start", write: (line: string) => {
     const read = json.parse(line) catch { return }
@@ -770,7 +799,7 @@ function agentRun(run: int, args: string[], repo: string, ask: llmHost.LlmHostAs
     if (wirecore.text(read, "type") == "lease" && runner != "") {
       agentLeased(run, runner)
     }
-  } })
+  } }))
   const runner = agentFinished(run, lines.slice(-3).join(itemGap.GAP))
   if (runner != "") {
     focusedConnector.sendNotice(systemNotice.reminder(cloudWords.agentEnded(runner, lines.at(-1) ?? "no closing line")), clock.now())
@@ -899,7 +928,9 @@ function openBox(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, name: strin
   const picked = ask({ step: "cloud-box", title: "box:" + name, found: `${hostBoxes.boxTargetSummary(box)}${itemGap.GAP}a machine you already run`, willRun: "Mercury rents nothing there and never powers it off.", rows: [{ value: "check", label: "Check it answers and has what a runner needs" }, { value: "forget", label: "Forget this computer" }, { value: "back", label: "Back" }] })
   if (picked == "check") {
     emit({ title: "box:" + name, words: "Checking\u{2026}" })
-    return ready({ target: "box:" + name }, 3600).words
+    const words = ready({ target: "box:" + name }, 3600).words
+    emit({ title: "box:" + name, words })
+    return words
   }
   if (picked != "forget" || !yes(ask, `Forget box:${name}? Only its saved address is removed, here and in /llmhost. The machine is untouched.`, `Yes${itemGap.GAP}forget it`)) {
     return ""

@@ -1210,6 +1210,9 @@ door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], 
   if (app == null) {
     return
   }
+  if (app.state.history.length != history.length) {
+    app.state.tokenWarning = TokenWarning.ofConversation(history, app.state.model)
+  }
   app.state.history = history
   const open = app.state.composer.surface
   if (open != null && open.kind == "rewind") {

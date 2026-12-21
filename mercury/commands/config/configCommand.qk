@@ -1,6 +1,6 @@
 function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, screen, shell, clock, random, secrets, memory{
-  const model = chatting.target.model
   const route = chatting.target.family
+  const model = route == "local" ? chatting.selector : chatting.target.model
   const past = transcriptReader.past(chatting.kept.record)
   return {
     model,

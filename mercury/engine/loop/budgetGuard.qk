@@ -24,8 +24,8 @@ door function reach(status: LimitStatus, sentence: string, detail: string[] = []
   reached = { status, sentence, detail }
 }
 
-door function begin() {
-  reached = null
+door function begin(standing: Reached | null) {
+  reached = standing
 }
 
 door function reachedLimit(): Reached | null {
@@ -64,6 +64,11 @@ function overdue(now: int): Reached | null {
   const due = run.deadline
   const span = run.maxTimeMs
   return due != null && span != null && now >= due ? { status: "time_limit", sentence: timeLimitSentence(span) } : null
+}
+
+function msToDeadline(now: int): int {
+  const due = runLimits().deadline
+  return due == null || due <= now ? clock.NO_DEADLINE : due - now
 }
 
 function closing(lead: bool, seatMaxTurns: int | null, turnCount: int, now: int, spentUsd: float): Closing | null {

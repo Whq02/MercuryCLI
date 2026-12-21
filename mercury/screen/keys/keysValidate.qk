@@ -91,6 +91,8 @@ function validateBlock(block: json.Value, index: int): KeybindingWarning[] {
       } else if (context != null && context != "Chat" && context != "Global") {
         warnings.push({ type: "invalid_action", severity: "warning", key: keystroke, context, action: action.string, message: `Command binding "${action.string}" is declared in the ${context} context but commands only run from the chat input (a Chat or Global binding)`, suggestion: "Move it into a \"Chat\" or \"Global\" block" })
       }
+    } else if (actionGraph.metaOf(action.string) == null) {
+      warnings.push({ type: "invalid_action", severity: "error", key: keystroke, context, action: action.string, message: `Unknown action "${action.string}" for "${keystroke}"`, suggestion: "/keys lists the actions" })
     }
   }
   return warnings

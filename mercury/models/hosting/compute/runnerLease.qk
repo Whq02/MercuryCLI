@@ -75,6 +75,8 @@ const GLANCE_MS = 200
 
 const CLOSE_BOX_MS = 30000
 
+const NO_RUNNER = "No runner has that id. mercury cloud ls lists them."
+
 growing with runnerLeases let lives: Map<string, Live> = new Map()
 
 let watches: Map<int, bool> = new Map()
@@ -230,7 +232,7 @@ function directory(): string uses files, shell {
 
 function pathOf(id: string): string uses files, shell fails computeTransport.ComputeFailed {
   if (!regex.test(RUNNER_ID, id)) {
-    fail computeTransport.ComputeFailed { message: "Give the runner id from cloud ls." }
+    fail computeTransport.ComputeFailed { message: NO_RUNNER }
   }
   return hostStore.joined(directory(), `${id}.json`)
 }
@@ -244,7 +246,7 @@ function save(record: RunnerRecord) uses files, shell, clock, random fails compu
 function readRunnerRecord(id: string): RunnerRecord uses files, shell fails computeTransport.ComputeFailed {
   const path = pathOf(id)
   const text = files.read(path) catch {
-    files.NotFound => fail computeTransport.ComputeFailed { message: `ENOENT: no such file or directory, open '${path}'` }
+    files.NotFound => fail computeTransport.ComputeFailed { message: NO_RUNNER }
     files.Denied => fail computeTransport.ComputeFailed { message: `EACCES: permission denied, open '${path}'` }
   }
   const record: RunnerRecord = json.parse(text) catch {

@@ -922,7 +922,7 @@ function appendRows(given: dialog.Turn[], prior: string, rows: Map<string, json.
     const afterNotices = role == "user" && last >= 0 && prompt(row) && turns[last].parts.every(part => part.kind == "text" && part.virtual == true && part.level != null)
     if (last >= 0 && turns[last].role == role && (role == "user" || (id != "" && id == lastId)) && !afterNotices) {
       turns[last].parts = turns[last].parts.concat(parts)
-      if (turns[last].id == null && prompt(row)) {
+      if (prompt(row) && (turns[last].id == null || (commandLed(turns[last]) && !commandWords(transcriptsFold.promptText(row) ?? "")))) {
         turns[last].id = rowGraph.uuidOf(row)
         if (at != null) {
           turns[last].at = at
@@ -1144,6 +1144,15 @@ function rekeyed(turn: dialog.Turn, salt: string): dialog.Turn {
     out.row = derived(row, salt)
   }
   return out
+}
+
+function commandWords(text: string): bool {
+  const said = text.trimStart()
+  return operatorTurns.isCommandEcho(said) || messageTags.TERMINAL_OUTPUT_TAGS.some(tag => said.startsWith(`<${tag}>`))
+}
+
+function commandLed(turn: dialog.Turn): bool {
+  return turn.parts.some(part => part.kind == "text" && part.row != null && part.row == turn.id && commandWords(part.text))
 }
 
 function prompt(row: Map<string, json.Value>): bool {

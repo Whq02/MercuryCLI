@@ -153,7 +153,7 @@ function group(re: regex.Regex, text: string, k: int): string | null {
 }
 
 function stdoutStream(): CloudStream uses screen {
-  return { isTTY: screen.isTerminal(), columns: screen.columns(), write: (words: string) => { screen.write(words) }, cursorTo: (_col: int) => { screen.write("\r") }, clearLine: () => { screen.write("\u{1b}[2K") } }
+  return { isTTY: screen.isTerminal(), columns: screen.columns(), write: (words: string) => { ownStop.tell(words) }, cursorTo: (_col: int) => { ownStop.tell("\r") }, clearLine: () => { ownStop.tell("\u{1b}[2K") } }
 }
 
 function stderrTell(words: string) uses screen {
@@ -378,9 +378,6 @@ function presentSharedError(action: string, target: string, id: string, vendor: 
 }
 
 function presentCommandUsage(action: string | null, text: string): string[] | null {
-  if (text == "Give the runner id from cloud ls.") {
-    return ["No runner has that id. mercury cloud ls lists them."]
-  }
   if (action != null && action != "" && action != "--help" && action != "-h" && (text == CLOUD_HELP_TEXT || text.startsWith("Usage: mercury cloud ci "))) {
     return [USAGE_LINES.get(action) ?? "Usage: mercury cloud <command>", "mercury cloud --help lists every command"]
   }

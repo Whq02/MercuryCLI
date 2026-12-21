@@ -59,8 +59,12 @@ function factsFor(t: tool.Tool, given: json.Value, seat: string): FileFacts | nu
   return FilesystemPermissionRequest.filesystemFacts(t, given, seat)
 }
 
-function factsForName(name: string, given: json.Value, sqliteDeletion?: SqliteDeletePermissionRequest.Preview): FileFacts | null uses files, shell {
+function factsForName(name: string, given: json.Value, sqliteDeletion?: SqliteDeletePermissionRequest.Preview): FileFacts | null uses files, shell, clock, random, screen {
   switch (name) {
+    case "Read", "Glob", "Grep": {
+      const known = tools.records([name])
+      return known.length == 0 ? null : FilesystemPermissionRequest.filesystemFacts(known[0], given, "")
+    }
     case "Write":
       return FileWritePermissionRequest.writeFacts(given, sqliteDeletion)
     case "Edit":

@@ -113,7 +113,7 @@ function claimedOf(h: rosterTypes.WorkerHandle | null): string | null {
   if (ll == null) {
     return null
   }
-  const claimed = ll.claimedSession
+  const claimed = ll.claimedSession ?? ll.spec.session
   if (claimed != null) {
     return claimed
   }

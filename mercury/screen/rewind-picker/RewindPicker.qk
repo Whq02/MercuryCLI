@@ -30,7 +30,7 @@ const COMPLETE_TAG_MARKERS = ["<local-command-stdout>", "<local-command-stderr>"
 const CREWMATE_PREFIX = "<crewmate-message"
 
 function selectableUserMessagesFilter(turn: dialog.Turn): bool {
-  if (turn.role != "user" || turn.parts.length == 0 || turn.parts.some(part => part.kind == "result")) {
+  if (turn.role != "user" || turn.parts.length == 0 || ladder.isFoldCapsule(turn) || turn.parts.some(part => part.kind == "result")) {
     return false
   }
   const first = turn.parts[0]

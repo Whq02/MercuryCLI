@@ -4,8 +4,12 @@ const IOKIT = "/System/Library/Frameworks/IOKit.framework/IOKit"
 const X11 = "libX11.so.6"
 const XSS = "libXss.so.1"
 
+const ANSWER_MS = 1500
+
 let active: Monitor | null = null
 let posting = false
+let questions = 0
+let answeredAt: int | null = null
 
 door function held(): Monitor | null {
   return active
@@ -30,6 +34,18 @@ door function busy(): bool {
 
 door function postingInput(value: bool) {
   posting = value
+}
+
+door function asking(step: int, now: int) {
+  questions += step
+  if (step < 0) {
+    answeredAt = now
+  }
+}
+
+door function answers(now: int, acting: bool): bool {
+  const last = answeredAt
+  return questions > 0 && !acting || last != null && now - last < ANSWER_MS
 }
 
 door function hardware(_proxy: int, kind: int, event: int, context: int): int uses shell {
@@ -210,6 +226,10 @@ function check(): bool uses files, shell, clock {
   const windows = meter.system == "windows"
   const exact = windows || meter.system == "xinput" || meter.system == "macos"
   if (sample == null || (exact ? sample == meter.sample : sample <= meter.sample + 2)) {
+    return false
+  }
+  if (answers(clock.now(), desktopClaim.claimState().actInFlight)) {
+    sampleSeen(meter, sample)
     return false
   }
   const since = desktopClaim.claimState().claimedSince

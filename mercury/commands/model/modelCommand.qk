@@ -119,7 +119,9 @@ function applyChoice(choice: Direct, mut chatting: chat.Chatting): processSlashC
   const args = choice.args
   if (session != "") {
     const words = seated(session, choice, chatting.effort)
-    return words == "" ? "done" : processSlashCommand.closed("model", args, `${said}${words}`, "user", false, chatting)
+    const answer: processSlashCommand.Answer = words == "" ? "done" : processSlashCommand.closed("model", args, `${said}${words}`, "user", false, chatting)
+    useAuthWallHold.afterDoor("model")
+    return answer
   }
   const result = settled(current(chatting), next, chatting.effort)
   if (result.changed) {

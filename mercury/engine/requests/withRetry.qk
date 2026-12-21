@@ -531,7 +531,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     if (fault == null && servedAfter != null && waitedFor != null && servedAfter.waitsMs.length > 0) {
       return busyRetry.recovered(reply, servedAfter, waitedFor, retryRoad.busyProvider(target), clock.now())
     }
-    if (fault == null || fault.kind == "time_limit" || reply.parts.length > 0 || stopped(request)) {
+    if (fault == null || reply.parts.length > 0 || stopped(request)) {
       return reply
     }
     if (request.querySource == "overload_probe") {

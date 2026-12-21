@@ -607,6 +607,17 @@ function stillOwned(record: concourseRecord.ConcourseWorkerRecordV1, attached: c
   return current.endedAt == null && current.focusedAt == record.focusedAt && current.focusedBy == record.focusedBy && terminal != null && terminal.identity == attached.identity && terminal.tty == attached.tty && ownerWatch.isProcessAlive(pid)
 }
 
+function ownXTerminal(window: int): desktopDriver.DesktopApplication | null uses files, shell, clock {
+  let ask = hostAsk("ownTerminal")
+  ask.front = window
+  const answer = hostCall(ask, nativeHost.ownerTimeout())
+  const found = answer.kind == "answered" ? terminalWindow(answer.text) : null
+  if (found == null || window > 0 && found.windowId != `${window}`) {
+    return null
+  }
+  return application(found)
+}
+
 function nativeOwnTerminalApplication(front: desktopDriver.DesktopApplication | null): desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication | null> uses files, shell, clock, screen, random {
   const refused = closedError()
   if (refused != null) {
@@ -628,16 +639,8 @@ function nativeOwnTerminalApplication(front: desktopDriver.DesktopApplication | 
     ownerApp = attached
     ownerPid = pid
   } else if (files.system() == "linux") {
-    const window = parseInt(shell.env("WINDOWID") ?? "")
-    if (window != null && window > 0) {
-      let ask = hostAsk("ownTerminal")
-      ask.front = window
-      const answer = hostCall(ask, nativeHost.ownerTimeout())
-      const found = answer.kind == "answered" ? terminalWindow(answer.text) : null
-      if (found != null && found.windowId == `${window}`) {
-        terminal = application(found)
-      }
-    }
+    const window = parseInt(shell.env("WINDOWID") ?? "") ?? 0
+    terminal = (window > 0 ? ownXTerminal(window) : null) ?? ownXTerminal(0)
   } else {
     try {
       const raw = nativeHost.backendOwnTerminal("", "", null)

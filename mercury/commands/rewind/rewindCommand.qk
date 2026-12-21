@@ -70,11 +70,11 @@ function branch(messageId: string, rerun: bool) uses files, shell, network, cloc
   const receipt = `Branch created: ${id.slice(0, 8)} (fork ${manifest.forkOrdinal}) \u{2014} `
   if (!rerun) {
     chat.rewindDone(false)
-    chat.toast({ key: "branch-created", text: `${receipt}quicksilver --resume ${id}; this session is untouched`, priority: "immediate", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now())
+    chat.toast({ key: "branch-created", text: `${receipt}${product.binaryName()} --resume ${id}; this session is untouched`, priority: "immediate", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now())
     return
   }
   if (transcriptReader.read(result.branchTranscriptPath) == null) {
-    chat.rewindFailed(`branch created but not loadable \u{2014} quicksilver --resume ${id}`)
+    chat.rewindFailed(`branch created but not loadable \u{2014} ${product.binaryName()} --resume ${id}`)
     return
   }
   const opened = hopIntoSession.focusResumedSession(id, result.branchTranscriptPath, { title: null, permissionMode: chat.readAppState(state => state.permissionMode), model: null, effort: null, restart: false })

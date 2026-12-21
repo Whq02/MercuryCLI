@@ -296,6 +296,16 @@ door function interrupt(words: string | null): bool {
   return true
 }
 
+function timeUp(now: int) uses shell {
+  const late = budgetGuard.overdue(now)
+  const turn = state()
+  if (late == null || !turn.inFlight || turn.interrupted) return
+  budgetGuard.reach(late.status, late.sentence)
+  interrupt(late.sentence)
+  shellTaskState.interruptLead()
+  kernelManager.interruptLead()
+}
+
 door function expire(words: string) {
   if (!live.inFlight || live.interrupted) return
   live.interrupted = true

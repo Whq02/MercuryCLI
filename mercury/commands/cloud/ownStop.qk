@@ -1,6 +1,16 @@
 const GLANCE_MS = 200
 
+const TELL_MS = 10
+
 let asked = false
+
+let untold = ""
+
+let telling = false
+
+let runs = 0
+
+let registered = false
 
 door function stopAsked(): bool {
   return asked
@@ -8,6 +18,65 @@ door function stopAsked(): bool {
 
 door function askStop() {
   asked = true
+}
+
+door function tell(text: string) {
+  untold += text
+}
+
+door function taken(): string {
+  telling = untold != ""
+  const text = untold
+  untold = ""
+  return text
+}
+
+door function toldAll(): bool {
+  return untold == "" && !telling
+}
+
+function written(text: string): bool uses screen {
+  screen.write(text)
+  return true
+}
+
+function tellOn() uses screen, clock {
+  while (true) {
+    const text = taken()
+    if (text == "") {
+      pace.beat(TELL_MS, "the lines of a run come from many jobs")
+      continue
+    }
+    const told = catch await spawn written(text)
+    if (!told.ok) {
+      askStop()
+    }
+  }
+}
+
+door function startTelling(): int uses screen, clock {
+  return jobs.kept(spawn tellOn())
+}
+
+function endTelling() uses clock {
+  while (!toldAll()) {
+    pace.beat(TELL_MS, "the last lines are written by another job")
+  }
+}
+
+door function began(): bool {
+  runs += 1
+  const first = !registered
+  registered = true
+  return first
+}
+
+door function over() {
+  runs -= 1
+}
+
+door function going(): int {
+  return runs
 }
 
 function hear() uses shell, clock {

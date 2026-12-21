@@ -335,6 +335,10 @@ function press(c: useComposerState.Composer, key: keys.Key, facts: useComposerSt
   if (chord.action == "app:redraw") {
     return { composer: c, act: "redraw", text: "" }
   }
+  const cancels = !covered(c) && chord.action == "chat:cancel"
+  if (cancels) {
+    key = PopupGutter.OUTSIDE_PRESS
+  }
   if (!covered(c) && (chord.action == "chat:undo" || chord.action == "chat:redo")) {
     return rewound(c, chord.action == "chat:undo", facts.now)
   }
@@ -346,7 +350,7 @@ function press(c: useComposerState.Composer, key: keys.Key, facts: useComposerSt
     case "detail":
       return { composer: c, act: "order", text: `${BackgroundTasksDialog.ORDER}${runsCommand.SUMMARY}` }
   }
-  const out = chord.kind == "action" ? acted(c, chord.action, facts) : keyed(c, key, chord.action, facts, columns, rows)
+  const out = chord.kind == "action" && !cancels ? acted(c, chord.action, facts) : keyed(c, key, chord.action, facts, columns, rows)
   if (out.act == "submit" && out.composer.input.text != c.input.text) {
     return { ...out, composer: { ...out.composer, buffer: useInputUndo.clearBuffer() } }
   }

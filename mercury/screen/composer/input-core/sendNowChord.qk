@@ -1,5 +1,5 @@
 const SEND_NOW_WINDOW_MS = 2000
-const SEND_NOW_HINT = "ctrl+s s sends now"
+const SEND_NOW_HINT = "ctrl+s ctrl+s sends now"
 
 type SendNowFactsV1 = { inFlight: bool, toolsInFlight: int, queuedSends: int }
 
