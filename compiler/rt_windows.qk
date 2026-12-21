@@ -79,6 +79,10 @@ function unreserve(base: block, size: number): int {
   return syscall(VIRTUAL_FREE, base, 0, 0x8000, 0, 0, 0) != 0 ? 0 : -1
 }
 
+function censusPath(h: block, into: block, room: number): int {
+  return rt_winstore.censusPath(h, into, room)
+}
+
 function asked(h: block): int {
   return rt_winstore.asked(h)
 }

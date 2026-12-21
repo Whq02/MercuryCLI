@@ -15,7 +15,7 @@ const CARVE_HOME = layout.SITE + 24
 const RESTING_SMALL = layout.SITE + 32
 const RESTING_LARGE = layout.SITE + 40
 const HANDOFF = layout.SITE + 56
-const START = HANDOFF + 8
+const START = layout.CENSUS + 8
 const CARVED = 0x400000
 const NEXT_SMALL = 0
 const NEXT_LARGE = 8
@@ -367,6 +367,7 @@ function region(h: block, total: number): int {
     const base = fresh(total)
     store(h + layout.SPENT, load(h + layout.SPENT) + total)
     store(base, total | MAPPED)
+    if (load(h + layout.CENSUS) != rt_segment.OFF) rt_segment.made(h, base, total)
     return base + 8
   }
   const size = fit(h, total, SLAB)
@@ -429,6 +430,7 @@ function file(h: block, ptr: block): int {
   store(h + layout.FREED, load(h + layout.FREED) + total)
   if (born == MAPPED) {
     const base = ptr - 8
+    if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.gone(h, base, total)
     if (total > PARK && load(h + rt_job.STATE) != 0) {
       let more = 1
       while (more != 0 && load(h + HANDOFF) != 0) {

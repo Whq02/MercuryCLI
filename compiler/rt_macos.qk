@@ -32,6 +32,10 @@ function unreserve(base: block, size: number): int {
   return syscall(73, base, size, 0, 0, 0, 0)
 }
 
+function censusPath(h: block, into: block, room: number): int {
+  return rt_posixstore.censusPath(h, into, room)
+}
+
 function asked(h: block): int {
   return rt_posixstore.asked(h)
 }

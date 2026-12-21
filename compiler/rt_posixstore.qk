@@ -77,6 +77,19 @@ function asked(h: block): int {
   return entry == 0 ? 0 : entry + 19
 }
 
+function censusPath(h: block, into: block, room: number): int {
+  const entry = current(h, literal("QK_CENSUS") + layout.TEXT, 9, false)
+  if (entry == 0) {
+    return 0
+  }
+  let size = 0
+  while (size < room && load8(entry + 10 + size) != 0) {
+    store8(into + size, load8(entry + 10 + size))
+    size += 1
+  }
+  return size < room ? size : 0
+}
+
 function lookup(h: block, name: block, size: number, folded: bool): int {
   const entry = kept(h, name, size, folded)
   return entry == 0 ? current(h, name, size, folded) : entry
