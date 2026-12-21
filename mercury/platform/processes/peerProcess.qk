@@ -126,7 +126,7 @@ function startedOnDarwin(pids: int[]): Started uses files, shell {
     const m = regex.find(STARTED, line, 0)
     if (m == null) continue
     const pid = int(regex.group(m, line, 1) ?? "") ?? 0
-    const at = processSweep.parseProcessStartToken(regex.group(m, line, 2) ?? "")
+    const at = processSweep.parseProcessStartToken(regex.group(m, line, 2) ?? "", localtime.utc())
     if (pids.includes(pid) && at != null) {
       processes.push({ pid, startedAtMs: at })
     }
