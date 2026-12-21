@@ -4,7 +4,7 @@ type CrewSeat = {
   pause?: crewmatePause.Pause,
   unread?: int,
   name: string, model: string, effort: string, state: "running" | "idle" | "stopped" | "ended" | "failed", doing: string, tokens: int, tools: int, task: string, last: string, began: int, since: int, ended: int,
-  selector: string, input: int, output: int, spent: int, costUSD: float, unpriced: int, phase: crewmateWait.CrewmateWaitV1 | null, reason: string, wait: string, next: string, description: string, cleared: bool, recent?: renderToolActivity.ToolActivity[], lastDoing?: string, toolUseId?: string
+  selector: string, input: int, output: int, spent: int, costUSD: float, unpriced: int, phase: crewmateWait.CrewmateWaitV1 | null, reason: string, wait: string, next: string, description: string, recent?: renderToolActivity.ToolActivity[], lastDoing?: string, toolUseId?: string
 }
 
 type RunKind = "shell" | "monitor" | "run"

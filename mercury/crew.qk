@@ -688,7 +688,7 @@ function brief(text: string): string {
 door function enrol(name: string, model: string, effort: string, selector: string, description: string, task: string, now: int): helmLanesModelTypes.CrewSeat {
   roster.delete(name)
   runnerRows.factsMoved()
-  const seat: helmLanesModelTypes.CrewSeat = { name, model, effort, state: "running", doing: THINKING, tokens: 0, tools: 0, task, last: "", began: now, since: now, ended: 0, selector, input: 0, output: 0, spent: 0, costUSD: 0.0, unpriced: 0, phase: null, reason: "", wait: "", next: "", description, cleared: false }
+  const seat: helmLanesModelTypes.CrewSeat = { name, model, effort, state: "running", doing: THINKING, tokens: 0, tools: 0, task, last: "", began: now, since: now, ended: 0, selector, input: 0, output: 0, spent: 0, costUSD: 0.0, unpriced: 0, phase: null, reason: "", wait: "", next: "", description }
   roster.set(name, seat)
   runnerRows.factsMoved()
   return seat
@@ -718,18 +718,6 @@ door function worked(name: string, doing: string, counted: bool, now: int, did: 
   return seat
 }
 
-door function cleared(name: string): helmLanesModelTypes.CrewSeat[] {
-  const seat = roster.get(name)
-  if (seat != null && agents.has(name)) {
-    roster.set(name, { ...seat, cleared: seat.state != "running" })
-    runnerRows.factsMoved()
-  } else {
-    roster.delete(name)
-    runnerRows.factsMoved()
-  }
-  return roster.values()
-}
-
 door function seatFacts(name: string): helmLanesModelTypes.CrewSeat | null {
   return roster.get(name)
 }
@@ -743,9 +731,7 @@ function obey(order: string) uses files, shell, screen, network, clock, random, 
   const cut = rest.indexOf("\n")
   const name = cut < 0 ? rest : rest.slice(0, cut)
   const text = cut < 0 ? "" : rest.slice(cut + 1)
-  if (order.startsWith("clear ")) {
-    chat.rostered(cleared(name))
-  } else if (order.startsWith("stop ")) {
+  if (order.startsWith("stop ")) {
     if (held(name)) {
       chat.crewed(change(name, { reason: crewFacts.CREW_STOPPED_FROM_VIEW_WORDS }))
     }
@@ -869,7 +855,7 @@ door function change(name: string, to: Change): helmLanesModelTypes.CrewSeat | n
     ...seat, pause: to.state == null ? seat.pause : to.pause, state: to.state ?? seat.state, doing: to.doing ?? seat.doing, tokens: to.tokens ?? seat.tokens, last: to.last ?? seat.last, since: to.since ?? seat.since, ended: to.ended ?? seat.ended,
     input: to.input ?? seat.input, output: to.output ?? seat.output, spent: to.spent ?? seat.spent, phase: to.state == "running" ? null : seat.phase, reason: to.reason ?? seat.reason,
     wait: to.wait ?? seat.wait, model: to.model ?? seat.model, effort: to.effort ?? seat.effort, selector: to.selector ?? seat.selector, next: to.next ?? seat.next,
-    cleared: seat.cleared && to.state != "running", recent: to.state == "running" ? [] : seat.recent
+    recent: to.state == "running" ? [] : seat.recent
   }
   roster.set(name, seat)
   runnerRows.factsMoved()
