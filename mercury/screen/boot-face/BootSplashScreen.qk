@@ -188,7 +188,7 @@ function paint(mut f: Face, now: int) uses screen, files, shell, clock {
   const read = click.read(lines)
   f.pickerZones = read.zones
   const next = compositor.frame(read.rows, columns, rows, -1, 0, f.ground, f.depth)
-  const changed = compositor.draw(f.previous, next)
+  const changed = terminalBidiFrame.drawn(f.previous, next)
   if (changed != "") {
     drawPace.write(changed)
   }

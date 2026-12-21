@@ -112,7 +112,7 @@ function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock
     const measured = widthProbe.readTerminalWidthMeasurements()
     const before = terminalBidiFrame.terminalBidiFrame(s.previous)
     const after = terminalBidiFrame.terminalBidiFrame(shown.frame)
-    changed = shrinkErase(s.previous, shown.frame) + terminalBidiFrame.unorderedByTerminal(capabilities.syncDeliveryNow() ? compositor.draw(before, after, measured) : compositor.compose(before, after, measured), shown.frame)
+    changed = shrinkErase(s.previous, shown.frame) + terminalBidiFrame.unorderedByTerminal(capabilities.syncDeliveryNow() ? compositor.draw(before, after, measured) : compositor.compose(before, after, measured), s.previous, shown.frame)
   }
   const diffed = clock.ticks()
   const initial = s.previous.width == 0

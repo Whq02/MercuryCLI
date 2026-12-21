@@ -169,7 +169,7 @@ function paint(mut r: Resume, nowMs: int) uses files, shell, screen {
   }
   const read = click.read(lines.slice(0, termRows))
   const next = compositor.frame(read.rows, cols, termRows, -1, 0, r.ground, r.depth)
-  const changed = compositor.draw(r.previous, next)
+  const changed = terminalBidiFrame.drawn(r.previous, next)
   if (changed != "") {
     screen.write(changed)
   }

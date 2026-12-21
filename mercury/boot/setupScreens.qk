@@ -183,7 +183,7 @@ function paintCard(card: string[], previous: compositor.Frame): compositor.Frame
   }
   const depth = colorize.depth()
   const next = compositor.frame(lines, columns, rows, -1, 0, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth), depth)
-  const changed = compositor.draw(previous, next)
+  const changed = terminalBidiFrame.drawn(previous, next)
   if (changed != "") {
     screen.write(changed)
   }

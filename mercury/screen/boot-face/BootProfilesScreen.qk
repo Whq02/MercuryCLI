@@ -269,7 +269,7 @@ function paint(mut p: Profiles, now: int) uses files, shell, screen {
     lines[rows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
   }
   const next = compositor.frame(lines, columns, rows, -1, 0, p.ground, p.depth)
-  const changed = compositor.draw(p.previous, next)
+  const changed = terminalBidiFrame.drawn(p.previous, next)
   if (changed != "") {
     screen.write(changed)
   }
