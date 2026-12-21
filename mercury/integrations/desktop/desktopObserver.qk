@@ -147,8 +147,10 @@ door function macChanged(_observer: int, _element: int, _name: int, counter: int
   return 0
 }
 
-door function linuxChanged(event: int, counter: int): int uses shell {
-  system.setWord(counter, 8, system.word(counter, 8) + 1)
+door function linuxChanged(event: int, watch: int): int uses shell {
+  if (atspiDesktop.watched(event, watch)) {
+    system.setWord(watch, 8, system.word(watch, 8) + 1)
+  }
   atspiDesktop.releaseEvent(event) catch {}
   return 0
 }
@@ -158,7 +160,7 @@ door function attach(pid: int, window: int): Watch | null uses files, shell, clo
     const epoch = system.event()
     return watchWindows(pid, window, epoch.callback, epoch.counter)
   }
-  const counter = system.memory(8)
+  const counter = system.memory(atspiDesktop.WATCH_BYTES)
   try {
     if (nativeHost.onMac()) {
       const mac = watchMac(pid, system.callback(macChanged), counter)
