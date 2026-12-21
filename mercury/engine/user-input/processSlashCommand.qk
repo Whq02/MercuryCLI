@@ -182,6 +182,11 @@ function processSlashCommand(input: string, mut chatting: chat.Chatting): Answer
 
 function call(command: commands.Command, args: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, network, clock, random, secrets, memory {
   chatting.status = 0
+  const focused = focusedConnector.focusedSessionModelFacts()?.effective
+  if (focused != null && focused != chatting.selector) {
+    chatting.target = route.pick(focused) ?? chatting.target
+    chatting.selector = focused
+  }
   const seat = chat.addressed()
   if (seat != "" && args.trim() != "" && (command.name == "model" || command.name == "effort")) {
     chat.note(command.name == "model" ? crewmateCommands.setModel(seat, args.trim()) : crewmateCommands.setEffort(seat, args.trim()))
