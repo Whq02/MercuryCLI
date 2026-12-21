@@ -20,7 +20,7 @@ type Agent = { id: string, name: string, description: string, agentType: string,
 type Outcome = { billingSources?: crewBilling.Source[], status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, costUSD: float, unpriced: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
 type Launch = { text: string, modelText?: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
 type Note = { notice: systemNotice.Notice, at: int }
-type From = "operator" | "main"
+type From = "operator" | "main" | "mercury"
 
 type SeatTurn = { kind: "message", text: string, from: From } | { kind: "wake", notices: systemNotice.Notice[] }
 
