@@ -2,67 +2,358 @@ type Edge = { kind: "month" | "julian" | "day", month: int, week: int, day: int,
 
 type Rule = { std: int, dst: int, daylight: bool, start: Edge, end: Edge, stdName: string, dstName: string }
 
-type Zone = { times: int[], offsets: int[], first: int, rule: Rule | null, names: string[], firstName: string, name: string }
+type Zone = { times: int[], offsets: int[], first: int, rule: Rule | null, names: string[], firstName: string, name: string, past?: Zone }
 
 type Counts = { isut: int, isstd: int, leap: int, time: int, type: int, char: int }
 
 type Reading = { value: int, at: int, ok: bool }
 
 const HOUR = 3600
+const LOOK_NS = 1000000000
+const MACHINE = "/etc/localtime"
+const FOLDERS = ["/usr/share/zoneinfo", "/usr/lib/zoneinfo", "/usr/share/lib/zoneinfo", "/etc/zoneinfo"]
+const PACKED = carried("vendor/zoneinfo/zones.zst")
+const DYNAMIC_ZONE_BYTES = 432
+const YEAR_ZONE_BYTES = 172
+const FIRST_YEAR = 2020
+const LAST_YEAR = 2037
+const FIRST_MS = 1577836800000
+const NATION = 16
+const ISO_LETTERS = 4
+
+type Held = { mark: string, zone: Zone }
+
+let held: Held | null = null
+let looked = 0
 
 function utc(): Zone {
   return { times: [], offsets: [], first: 0, rule: null, names: [], firstName: "UTC", name: "UTC" }
 }
 
-function load(): Zone uses files, shell {
-  const given = shell.env("TZ")
-  if (given == null) {
-    return called(read("/etc/localtime"), placed("/etc/localtime"))
+door function load(): Zone uses files, shell {
+  const kept = held
+  if (kept != null && clock.ticks() - looked < LOOK_NS) {
+    return kept.zone
   }
-  const name = given.startsWith(":") ? given.slice(1) : given
+  looked = clock.ticks()
+  const given = shell.env("TZ")
+  const windows = given == null && files.system() == "windows"
+  const mark = windows ? windowsZone() : marked(given)
+  if (kept != null && kept.mark == mark) {
+    return kept.zone
+  }
+  const zone = windows ? fromWindows(mark) : machine(given)
+  held = { mark, zone }
+  return zone
+}
+
+function bareName(given: string): string {
+  return given.startsWith(":") ? given.slice(1) : given
+}
+
+function marked(given: string | null): string uses files, shell {
+  const name = given == null ? MACHINE : bareName(given)
+  const paths = name.startsWith("/") ? [name] : folders().map(folder => `${folder}/${name}`)
+  for (const path of paths) {
+    const real = files.realpath(path) catch {
+      continue
+    }
+    const facts = files.stat(real) catch {
+      continue
+    }
+    return `${name} ${real} ${facts.device} ${facts.inode} ${facts.modified}`
+  }
+  return name
+}
+
+function machine(given: string | null): Zone uses files, shell {
+  if (given == null) {
+    return filed(MACHINE)
+  }
+  const name = bareName(given)
   if (name == "") {
     return utc()
   }
   if (name.startsWith("/")) {
-    return called(read(name), placed(name))
+    return filed(name)
   }
-  const rule = posix(name)
-  if (rule != null) {
-    return { times: [], offsets: [], first: rule.std, rule, names: [], firstName: rule.stdName, name: "" }
-  }
-  return zone(name)
+  return zone(name) ?? ruledZone(name) ?? utc()
 }
 
-function zone(name: string): Zone uses files {
-  return called(read(`/usr/share/zoneinfo/${name}`), name)
+function ruledZone(text: string): Zone | null {
+  const rule = posix(text)
+  if (rule == null) {
+    return null
+  }
+  return { times: [], offsets: [], first: rule.std, rule, names: [], firstName: rule.stdName, name: !rule.daylight && rule.std == 0 ? "UTC" : "" }
 }
 
-function called(z: Zone, name: string): Zone {
-  return z.name != "" ? z : { times: z.times, offsets: z.offsets, first: z.first, rule: z.rule, names: z.names, firstName: z.firstName, name }
+function folders(): string[] uses shell {
+  const own = shell.env("TZDIR") ?? ""
+  return own == "" ? FOLDERS : [own, ...FOLDERS]
 }
 
-function placed(path: string): string uses files {
-  const real = files.realpath(path) catch (e: FileError) {
-    return ""
+function zone(name: string): Zone | null uses files, shell {
+  if (name == "" || name.startsWith("/") || name.split("/").includes("..")) {
+    return null
   }
-  const at = real.indexOf("zoneinfo/")
-  if (at >= 0) {
-    return real.slice(at + 9, real.length)
+  for (const folder of folders()) {
+    const data = files.read(`${folder}/${name}`) catch {
+      continue
+    }
+    if (data.startsWith("TZif")) {
+      return { ...parse(data), name }
+    }
   }
-  const listed = files.read("/etc/timezone") catch (e: FileError) {
-    return ""
-  }
-  return listed.trim()
+  return carriedZone(name)
 }
 
-function read(path: string): Zone uses files {
+function filed(path: string): Zone uses files {
   const data = files.read(path) catch {
     return utc()
   }
-  return parse(data)
+  if (!data.startsWith("TZif")) {
+    return utc()
+  }
+  const z = parse(data)
+  const named = placed(path)
+  return { ...z, name: named == "" ? twin(z) : named }
+}
+
+function placed(path: string): string uses files {
+  const real = files.realpath(path) catch {
+    return ""
+  }
+  const at = real.lastIndexOf("/zoneinfo")
+  if (at < 0) {
+    return path == MACHINE ? listed() : ""
+  }
+  const name = real.slice(real.indexOf("/", at + 1) + 1)
+  return name.startsWith("posix/") ? name.slice(6) : name
+}
+
+function listed(): string uses files {
+  const text = files.read("/etc/timezone") catch {
+    return ""
+  }
+  const name = text.trim()
+  return carriedZone(name) == null ? "" : name
+}
+
+type Database = { rows: string[], windows: string[], zones: string }
+
+function database(): Database {
+  const text = zstd.decompress(PACKED) catch {
+    return { rows: [], windows: [], zones: "" }
+  }
+  const one = text.indexOf("\n\n")
+  const two = text.indexOf("\n\n", one + 2)
+  return { rows: text.slice(0, one).split("\n").slice(1), windows: text.slice(one + 2, two).split("\n"), zones: text.slice(two + 2) }
+}
+
+function carriedZone(name: string): Zone | null {
+  return listedZone(database(), name)
+}
+
+function listedZone(data: Database, name: string): Zone | null {
+  let at = 0
+  for (const row of data.rows) {
+    const fields = row.split(" ")
+    const size = int(fields[0]) ?? 0
+    if (fields.includes(name, 1)) {
+      return { ...parse(data.zones.slice(at, at + size)), name }
+    }
+    at += size
+  }
+  return null
+}
+
+function twin(z: Zone): string {
+  const data = database()
+  let at = 0
+  for (const row of data.rows) {
+    const fields = row.split(" ")
+    const size = int(fields[0]) ?? 0
+    if (sameClock(z, parse(data.zones.slice(at, at + size)))) {
+      return fields[1]
+    }
+    at += size
+  }
+  return ""
+}
+
+function sameClock(a: Zone, b: Zone): bool {
+  for (const t of [0, ...a.times, ...b.times, 4102444800, 4117996800]) {
+    if (t < 0) {
+      continue
+    }
+    for (const ms of [t * 1000 - 1000, t * 1000]) {
+      if (offset(a, ms) != offset(b, ms) || abbreviation(a, ms) != abbreviation(b, ms)) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+door function windowsZone(): string uses shell {
+  try {
+    const read = system.find(system.open("kernel32.dll"), "GetDynamicTimeZoneInformation")
+    const into = system.memory(DYNAMIC_ZONE_BYTES)
+    const got = system.call(read, "p>u", [into])
+    const facts = got == 0xffffffff ? "" : system.read(into, DYNAMIC_ZONE_BYTES)
+    system.release(into)
+    return facts
+  } catch (e: system.Missing) {
+    return ""
+  }
+}
+
+door function windowsRegion(): string uses shell {
+  try {
+    const kernel = system.open("kernel32.dll")
+    const place = system.call(system.find(kernel, "GetUserGeoID"), "p>i", [NATION])
+    const into = system.memory(16)
+    const size = system.call(system.find(kernel, "GetGeoInfoW"), "ppppp>i", [place, ISO_LETTERS, into, 8, 0])
+    const letters = size == 3 ? String.fromCharCode(...[system.word(into, 1), system.word(into + 2, 1)]) : ""
+    system.release(into)
+    return letters
+  } catch (e: system.Missing) {
+    return ""
+  }
+}
+
+door function windowsYears(facts: string): Rule[] uses shell {
+  let found: Rule[] = []
+  try {
+    const read = system.find(system.open("kernel32.dll"), "GetTimeZoneInformationForYear")
+    const given = system.memory(DYNAMIC_ZONE_BYTES)
+    const into = system.memory(YEAR_ZONE_BYTES)
+    system.write(given, facts)
+    for (let year = FIRST_YEAR; year <= LAST_YEAR; year += 1) {
+      const got = system.call(read, "ppp>i", [year, given, into])
+      found.push(yearRule(got == 0 ? facts : system.read(into, YEAR_ZONE_BYTES), year))
+    }
+    system.release(into)
+    system.release(given)
+    return found
+  } catch (e: system.Missing) {
+    return []
+  }
+}
+
+function little(data: string, at: int, size: int): int {
+  let value = 0
+  for (let i = size - 1; i >= 0; i -= 1) {
+    value = (value << 8) | data.charCodeAt(at + i)
+  }
+  return size == 4 && value >= 0x80000000 ? value - 0x100000000 : value
+}
+
+function yearRule(facts: string, year: int): Rule {
+  const bias = little(facts, 0, 4)
+  const end = windowsEdge(facts, 68, year)
+  const start = windowsEdge(facts, 152, year)
+  const std = (0 - bias - (end == null ? 0 : little(facts, 84, 4))) * 60
+  if (start == null || end == null) {
+    const plain: Edge = { kind: "day", month: 0, week: 0, day: 0, time: 0 }
+    return { std, dst: std, daylight: false, start: plain, end: plain, stdName: "", dstName: "" }
+  }
+  return { std, dst: (0 - bias - little(facts, 168, 4)) * 60, daylight: true, start, end, stdName: "", dstName: "" }
+}
+
+function windowsEdge(facts: string, at: int, year: int): Edge | null {
+  const month = little(facts, at + 2, 2)
+  if (month < 1 || month > 12) {
+    return null
+  }
+  const time = ((little(facts, at + 8, 2) * 60 + little(facts, at + 10, 2)) * 60) + little(facts, at + 12, 2) + (little(facts, at + 14, 2) > 0 ? 1 : 0)
+  const day = little(facts, at + 6, 2)
+  if (little(facts, at, 2) == 0) {
+    return { kind: "month", month, week: day, day: little(facts, at + 4, 2), time }
+  }
+  return { kind: "day", month: 0, week: 0, day: (dates.stamp(year, month, day, 0, 0) - dates.stamp(year, 1, 1, 0, 0)) / 86400000, time }
+}
+
+function fromWindows(facts: string): Zone uses shell {
+  if (facts == "") {
+    return utc()
+  }
+  const years = facts.charCodeAt(428) != 0 ? [] : windowsYears(facts)
+  if (years.length == 0) {
+    const all = yearRule(facts, FIRST_YEAR).std
+    const hours = all / HOUR
+    return { times: [], offsets: [], first: all, rule: null, names: [], firstName: "", name: all == 0 ? "UTC" : all % HOUR == 0 ? `Etc/GMT${hours > 0 ? "-" : "+"}${Math.abs(hours)}` : "" }
+  }
+  const data = database()
+  const name = windowsName(data, facts)
+  const known = listedZone(data, name)
+  const called = (t: int): string => known == null ? "" : abbreviation(known, t * 1000)
+  let times: int[] = []
+  let offsets: int[] = []
+  const first = opening(years[0])
+  let current = first
+  let last = years[years.length - 1]
+  last.stdName = called(dates.stamp(LAST_YEAR, 1, 1, 0, 0) / 1000)
+  for (let i = 0; i < years.length; i += 1) {
+    const rule = years[i]
+    const year = FIRST_YEAR + i
+    const opens = dates.stamp(year, 1, 1, 0, 0) / 1000 - current
+    if (opening(rule) != current) {
+      times.push(opens)
+      offsets.push(opening(rule))
+    }
+    current = opening(rule)
+    if (!rule.daylight) {
+      continue
+    }
+    const starts = edgeAt(year, rule.start) + rule.start.time - rule.std
+    const ends = edgeAt(year, rule.end) + rule.end.time - rule.dst
+    times.push(starts < ends ? starts : ends, starts < ends ? ends : starts)
+    offsets.push(starts < ends ? rule.dst : rule.std, starts < ends ? rule.std : rule.dst)
+    current = starts < ends ? rule.std : rule.dst
+    last.stdName = called(starts - 1)
+    last.dstName = called(starts)
+  }
+  return { times, offsets, first, rule: last, names: times.map(called), firstName: called(FIRST_MS / 1000), name, past: known }
+}
+
+function opening(rule: Rule): int {
+  if (!rule.daylight) {
+    return rule.std
+  }
+  return edgeAt(FIRST_YEAR, rule.start) < edgeAt(FIRST_YEAR, rule.end) ? rule.std : rule.dst
+}
+
+function windowsName(data: Database, facts: string): string uses shell {
+  let key = ""
+  for (let at = 172; at + 1 < 428 && little(facts, at, 2) != 0; at += 2) {
+    key += facts[at]
+  }
+  const row = key == "" ? null : data.windows.find(line => line.startsWith(`${key}\t`))
+  if (row == null) {
+    return ""
+  }
+  const fields = row.split("\t")
+  const region = windowsRegion()
+  const own = region == "" ? null : fields.find(field => field.startsWith(`${region}=`))
+  return own == null ? fields[1] : own.slice(3)
+}
+
+function title(z: Zone, ms: int): string {
+  if (z.name != "") {
+    return z.name
+  }
+  const minutes = offset(z, ms) / 60
+  const size = Math.abs(minutes)
+  return `UTC${minutes < 0 ? "-" : "+"}${numerals.two(size / 60)}:${numerals.two(size % 60)}`
 }
 
 function offset(z: Zone, ms: int): int {
+  const past = z.past
+  if (past != null && ms < FIRST_MS) {
+    return offset(past, ms)
+  }
   const t = ms >= 0 ? ms / 1000 : 0 - ((999 - ms) / 1000)
   const rule = z.rule
   if (z.times.length == 0 || t < z.times[0]) {
@@ -85,6 +376,10 @@ function offset(z: Zone, ms: int): int {
 }
 
 function abbreviation(z: Zone, ms: int): string {
+  const past = z.past
+  if (past != null && ms < FIRST_MS) {
+    return abbreviation(past, ms)
+  }
   const t = ms >= 0 ? ms / 1000 : 0 - ((999 - ms) / 1000)
   const rule = z.rule
   if (z.times.length == 0 || t < z.times[0]) {

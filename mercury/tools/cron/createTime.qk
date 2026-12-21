@@ -57,7 +57,7 @@ function parts(ms: int): Parts uses files, shell {
   if (wall == null) {
     return { weekday: "", day: "", month: "", year: "", hour: "", minute: "", zone: "" }
   }
-  return { weekday: WEEKDAYS[dates.weekday(wallMs)], day: `${wall.day}`, month: MONTHS[wall.month - 1], year: `${wall.year}`, hour: numerals.two(wall.hour), minute: numerals.two(wall.minute), zone: zoneWords(cron.timeZone(), ms) }
+  return { weekday: WEEKDAYS[dates.weekday(wallMs)], day: `${wall.day}`, month: MONTHS[wall.month - 1], year: `${wall.year}`, hour: numerals.two(wall.hour), minute: numerals.two(wall.minute), zone: zoneWords(cron.timeZone(ms), ms) }
 }
 
 function createLocalTime(ms: int): string uses files, shell {
@@ -260,7 +260,7 @@ function resolveCreateTime(input: WhenInput, now: int): CreateTime uses files, s
       const local = cron.localInstant(y, mo - 1, d, h, mi, s, 0)
       const back = dates.civil(cron.localWall(local))
       if (back == null || back.year != y || back.month != mo || back.day != d || back.hour != h || back.minute != mi) {
-        return refused(cronResult.cronAtSkipped(at, cron.timeZone()))
+        return refused(cronResult.cronAtSkipped(at, cron.timeZone(now)))
       }
       atMs = cron.nextLocalInstant(local, now)
     }

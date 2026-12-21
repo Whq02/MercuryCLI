@@ -23,7 +23,7 @@ function nextWakeInstantMs(delaySeconds: int, nowMs: int): int {
 }
 
 function buildOneShotCron(fireAtMs: int): string uses files, shell {
-  const zone = cron.here()
+  const zone = localtime.load()
   const at = dates.civil(localtime.local(zone, fireAtMs))
   return at == null ? "" : `${at.minute} ${at.hour} ${at.day} ${at.month} *`
 }

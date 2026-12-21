@@ -16,5 +16,5 @@ function daemonStatusLine(): string uses files, shell, network, clock, random, s
 }
 
 function prompt(args: string): string uses files, shell, network, clock, random, screen {
-  return prompts.scheduleSkillPrompt(daemonStatusLine(), filesCwd.getCwd(""), cron.timeZone(), args.trim())
+  return prompts.scheduleSkillPrompt(daemonStatusLine(), filesCwd.getCwd(""), cron.timeZone(clock.now()), args.trim())
 }

@@ -472,41 +472,6 @@ function resolveNavigatorPlatform(cleanUa: string): string uses files {
   return cleanUa.includes("aarch64") || files.target().endsWith("arm64") ? "Linux aarch64" : "Linux x86_64"
 }
 
-function resolveHostTimeZone(): string uses files, shell {
-  const tz = shell.env("TZ")
-  if (tz != null && tz != "") {
-    const named = tz.startsWith(":") ? tz.slice(1) : tz
-    const zone = zoneName(named)
-    if (zone != "") {
-      return zone
-    }
-  }
-  if (files.system() == "windows") {
-    return ""
-  }
-  try {
-    const link = shell.run("readlink /etc/localtime", { timeout: 2000, env: shell.environ() })
-    return zoneName(link.stdout.trim())
-  } catch (e: shell.TimedOut) {
-    return ""
-  }
-}
-
-function zoneName(text: string): string {
-  const marker = "zoneinfo/"
-  const at = text.lastIndexOf(marker)
-  const name = at >= 0 ? text.slice(at + marker.length) : text
-  if (name == "" || name.startsWith("/") || name.includes("..")) {
-    return ""
-  }
-  for (const c of name.bytes()) {
-    if (!(c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 47 || c == 95 || c == 45 || c == 43)) {
-      return ""
-    }
-  }
-  return name
-}
-
 function stealthSource(languages: string[]): string {
   let quoted: string[] = []
   for (const language of languages) {

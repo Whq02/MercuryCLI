@@ -75,7 +75,7 @@ function nextLocalOccurrence(spelling: string, fromMs: int, hour: int, minute: i
     return nextLocalOccurrence(spelling, fromMs, hour, minute, 1)
   }
   if (skipped) {
-    return no(`'${spelling}' does not exist in ${cron.timeZone()}: the clocks skip that time that night. Pass a time outside the skipped hour, or 'in 20m'.`)
+    return no(`'${spelling}' does not exist in ${cron.timeZone(fromMs)}: the clocks skip that time that night. Pass a time outside the skipped hour, or 'in 20m'.`)
   }
   return ok({ kind: "at", atMs: at, spelling })
 }

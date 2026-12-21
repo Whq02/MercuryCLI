@@ -183,7 +183,7 @@ function attachBrowserSession(mut w: sessionShapes.World, endpoint: AttachEndpoi
       id, wire, seq: 1, child: -1, connected: true, gone: false, attached: { endpoint: endpoint.address, product: "", opened: [], adopted: 0, opensBehind: files.system() == "macos" },
       resolution: { state: "ok", source: "attached", family: "", label: endpoint.address, executablePath: "", buildId: "" }, sandboxDowngraded: false, profileOrigin: null, profileDir: null,
       tempDir: "", logFile: "", headless: false, proxy: -1, networkRefusal: { count: 0, last: null },
-      baseline: { identity: null, languages: hostLang.languages, timeZone: stealth.resolveHostTimeZone(), locale: null, headers: null, touch: false }, pages: [], front: "", watched: false,
+      baseline: { identity: null, languages: hostLang.languages, timeZone: localtime.load().name, locale: null, headers: null, touch: false }, pages: [], front: "", watched: false,
       birthsAsked: false, downloads: null, arriving: [], unwanted: [], launchArrivals: null, creating: 0, product: "", userAgent: "", waits: [], frameTrees: [], claiming: [],
       grantHolders: [], rememberedAuth: []
     })

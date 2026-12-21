@@ -24,15 +24,6 @@ const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "
 
 const UNEVEN_STEP = regex.compile("^(?:\\*/(\\d+)\\s+\\*|\\d+\\s+\\*/(\\d+))\\s+\\*\\s+\\*\\s+\\*$", "")
 
-let zone: localtime.Zone | null = null
-
-door function here(): localtime.Zone uses files, shell {
-  if (zone == null) {
-    zone = localtime.load()
-  }
-  return zone
-}
-
 function parseIntStrict(text: string): int | null {
   if (text.length == 0) {
     return null
@@ -207,48 +198,19 @@ function wallDate(z: localtime.Zone, year: int, month: int, day: int, hour: int,
 }
 
 function localInstant(year: int, month: int, day: int, hour: int, minute: int, second: int, milli: int): int uses files, shell {
-  return wallDate(here(), year, month, day, hour, minute, second, milli)
+  return wallDate(localtime.load(), year, month, day, hour, minute, second, milli)
 }
 
 function localWall(at: int): int uses files, shell {
-  return localtime.local(here(), at)
+  return localtime.local(localtime.load(), at)
 }
 
-let zoneName = ""
-
-door function timeZone(): string uses files, shell {
-  if (zoneName == "") {
-    zoneName = namedZone()
-  }
-  return zoneName
-}
-
-function namedZone(): string uses files, shell {
-  const given = shell.env("TZ")
-  if (given != null) {
-    const name = given.startsWith(":") ? given.slice(1) : given
-    return name == "" ? "UTC" : afterZoneinfo(name)
-  }
-  if (files.system() == "windows") {
-    return "UTC"
-  }
-  try {
-    const link = shell.run("readlink /etc/localtime", { timeout: 2000, env: shell.environ() })
-    const named = afterZoneinfo(link.stdout.trim())
-    return named == "" ? "UTC" : named
-  } catch (e: shell.TimedOut) {
-    return "UTC"
-  }
-}
-
-function afterZoneinfo(path: string): string {
-  const marker = "zoneinfo/"
-  const at = path.lastIndexOf(marker)
-  return at >= 0 ? path.slice(at + marker.length) : path
+function timeZone(at: int): string uses files, shell {
+  return localtime.title(localtime.load(), at)
 }
 
 function nextLocalInstant(local: int, now: int): int uses files, shell {
-  const z = here()
+  const z = localtime.load()
   const first = local
   if (first >= now) {
     return first
@@ -287,7 +249,7 @@ function wallClockMatches(fields: CronFields, wallMs: int): bool {
 }
 
 function computeNextCronRun(fields: CronFields, from: int): int | null uses files, shell {
-  return nextRun(here(), fields, from)
+  return nextRun(localtime.load(), fields, from)
 }
 
 function nextRun(z: localtime.Zone, fields: CronFields, from: int): int | null {

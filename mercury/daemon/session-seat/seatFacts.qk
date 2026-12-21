@@ -399,7 +399,7 @@ function answerSeatScheduleEdit(short: string, params: json.Value): json.Value u
   if (family != null) {
     answer.set("family", jsonvalue.text(family))
   }
-  answer.set("time_zone", jsonvalue.text(cron.timeZone()))
+  answer.set("time_zone", jsonvalue.text(cron.timeZone(clock.now())))
   const preflight = out.preflight
   if (preflight != null) {
     answer.set("preflight", preflightJson(preflight))

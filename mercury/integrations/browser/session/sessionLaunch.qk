@@ -393,7 +393,7 @@ function placeTab(mut w: sessionShapes.World, tab: string, opts: sessionShapes.E
       const chosen = resolution ?? { state: "ok", source: "", family: "", label: "", executablePath: "", buildId: "" }
       proxy = metadataProxy.startMetadataProxy()
       const hostLang = stealth.resolveHostLanguages()
-      const hostTimeZone = stealth.resolveHostTimeZone()
+      const hostTimeZone = localtime.load().name
       let profileDir: string | null = null
       if (profileOrigin != null) {
         profileDir = browserProfileDirForOrigin(w, profileOrigin)
