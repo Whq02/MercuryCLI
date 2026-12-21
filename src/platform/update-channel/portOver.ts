@@ -368,11 +368,11 @@ async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSin
       output === 'inherit'
         ? output
         : line => {
-            if (line.trim() !== '') said = line.trim()
+            if (/^\S/.test(line)) said = line.trim()
             output(line)
           },
     )
-    const itsWords = output === 'inherit' ? '; its own words are above' : said === '' ? '' : ` and said last: ${said}`
+    const itsWords = output === 'inherit' ? '; its own words are above' : said === '' ? '' : ` and said: ${said}`
     const complaint = installed.error !== undefined ? `its \`mercury install\` could not run (${installed.error})` : installed.code !== 0 ? `its \`mercury install\` exited ${installed.code}${itsWords}` : null
     const command = newStableCommand(roots.isWindows)
     const answered = existsSync(command) ? await versionAnswer(command) : null
