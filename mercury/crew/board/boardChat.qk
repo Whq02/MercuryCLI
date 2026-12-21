@@ -28,7 +28,7 @@ function chatRows(lines: crew.Line[], seats: string[], descriptions: Map<string,
       id: `${i}`, at: line.at, name, colorName: name, slot: chatSeatSlot(seats, name),
       kind: line.via == crew.VIA_REPLY ? "notice" : line.via == crew.VIA_MESSAGE ? "message" : line.kind,
       text: line.via == crew.VIA_REPLY ? noticeRows.crewmateSummary(descriptions.get(line.from) ?? line.from, noticeRows.taskStatusOf(line.kind), line.text) : line.text,
-      thread: `${i}`, reply: false, traffic: line.via != "", crowded: (minutes.get(minuteOf(line.at)) ?? 0) > 1
+      thread: line.thread ?? `${i}`, reply: line.reply == true, traffic: line.via != "", crowded: (minutes.get(minuteOf(line.at)) ?? 0) > 1
     }
     const cloud = line.cloud
     if (cloud != null) {

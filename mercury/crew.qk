@@ -9,7 +9,7 @@ const VIA_LAUNCH = "launch"
 const VIA_REPLY = "reply"
 const VIA_MESSAGE = "message"
 
-type Line = { eventId?: string, posting?: bool, filtered?: bool, from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string, owner?: bool, kept?: bool, waiting?: string, agent?: string }
+type Line = { eventId?: string, posting?: bool, filtered?: bool, from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string, owner?: bool, kept?: bool, waiting?: string, agent?: string, thread?: string, reply?: bool }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
 type Change = { pause?: crewmatePause.Pause, state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[], shelf?: string }
@@ -1444,6 +1444,12 @@ function appendBoardLines(previous: Line[], events: boardStore.Event[], chat: bo
     let line: Line = { eventId: event.eventId, filtered, from: event.authorName, to: party.addressees(event), kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: parked ? VIA_REPLY : event.post.lifecycle.kind == "joined" ? VIA_LAUNCH : "", agent: event.agent }
     if (!filtered && !event.mirror && event.agent != LEAD && event.post.lifecycle.kind == "" && (event.authorRole == "peer" || event.authorRole == "cloud")) {
       line.posting = true
+    }
+    if (event.threadId != "") {
+      line.thread = event.threadId
+    }
+    if (event.post.replyTo != "" || event.post.threadId != "" || event.post.corrects != "") {
+      line.reply = true
     }
     if (event.authorRole == "cloud") {
       line.cloud = event.target ?? ""
