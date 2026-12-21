@@ -153,7 +153,7 @@ function gitignoredPathSet(candidates: string[], cwd: string): string[] uses fil
     const batch = unique.slice(i, i + CHECK_IGNORE_BATCH)
     i += CHECK_IGNORE_BATCH
     try {
-      const out = shell.run(["git", "check-ignore", "--", ...batch], { cwd, timeout: CHECK_IGNORE_TIMEOUT_MS, env: shell.environ() })
+      const out = shell.run([gitExe.gitExe(), ...spawnArgs.gitArgs(["check-ignore", "--", ...batch], cwd)], { cwd, timeout: CHECK_IGNORE_TIMEOUT_MS, env: plainWords.env(shell.environ(), files.system()) })
       if (out.code == 0 && out.stdout != "") {
         for (const raw of out.stdout.split("\n")) {
           const line = raw.trim()
