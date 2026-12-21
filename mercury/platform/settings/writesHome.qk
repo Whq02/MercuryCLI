@@ -18,7 +18,8 @@ function protect(home: string) uses files fails NotFound | Denied {
   try {
     files.privateDir(home)
   } catch (e: Denied) {
-    if ((e.code != "ELOOP" && e.code != "ENOTDIR") || files.lstat(home).kind != "link" || !folders.folder(home)) {
+    const linked = (e.code == "ELOOP" || e.code == "ENOTDIR") && files.lstat(home).kind == "link"
+    if ((!linked && e.code != "EPERM") || !folders.folder(home)) {
       fail e
     }
   }
@@ -60,10 +61,7 @@ function settleWritableHome(shared: bool): string | null uses files, shell, rand
       if (probeHome(named)) {
         return null
       }
-    } catch (e: NotFound | Denied) {
-      if (e.kind == "Denied" && e.code == "EPERM") {
-        return `Mercury cannot use ${named}: the folder belongs to another user.`
-      }
+    } catch {
     }
   }
   const temporary = paths.join(style, filesPath.tmpdir(), `${TEMPORARY_PREFIX}${shell.self()}-${durablePublish.hex8()}`)
