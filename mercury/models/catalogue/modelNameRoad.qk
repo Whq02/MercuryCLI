@@ -60,6 +60,10 @@ function settleModelName(typed: string, unlistedIds: "ask" | "pass", now: int): 
     return matched
   }
   readUnreadLiveLists(now)
+  const road = routeOf(matched.typed)
+  if (road != "" && isIdShapedModelWord(matched.typed) && !catalogueOnDemand.readCatalogueForRefusal(road, now)) {
+    return null
+  }
   return matchReachableModelName(typed, unlistedIds)
 }
 

@@ -126,7 +126,7 @@ function resolveBare(family: bareFamilyWords.BareFamilyWord, id: string): Dispat
   if (held != null) {
     return { model: held }
   }
-  const fresh = listRead(provider, clock.now())
+  const fresh = catalogueOnDemand.readCatalogueForRefusal(provider, clock.now())
   const read = fresh ? listedBare(provider, bare) : null
   if (read != null) {
     return { model: read }
@@ -141,10 +141,6 @@ function resolveBare(family: bareFamilyWords.BareFamilyWord, id: string): Dispat
     return { model: known.id, note: `${words} — ${known.displayName} (${known.id}) runs as this build knows it; the provider's own answer decides. mercury://models shows the live list, mercury://models/known what this build knows.` }
   }
   return { model: bare, note: `${words} — '${bare}' is sent as named; the provider's own answer decides. mercury://models shows the live list.` }
-}
-
-function listRead(provider: string, now: int): bool uses files, shell, network, clock, random, screen, secrets {
-  return compatChatCallModel.road(provider) == null || compatRoadCatalogue.readForRefusal(provider, now) != null
 }
 
 function offeredBare(provider: string): string[] uses files, shell, clock, random, screen, secrets {
@@ -230,7 +226,7 @@ function named(id: string): Dispatch fails crewmateModelWord.ModelWordRefused {
 }
 
 function qualifiedDispatch(provider: string, id: string): Dispatch uses files, shell, network, clock, random, screen, secrets fails crewmateModelWord.ModelWordRefused {
-  if (id != provider && !qualifiedIds(provider).some(row => row.toLowerCase() == id.toLowerCase()) && !listRead(provider, clock.now())) {
+  if (id != provider && !qualifiedIds(provider).some(row => row.toLowerCase() == id.toLowerCase()) && !catalogueOnDemand.readCatalogueForRefusal(provider, clock.now())) {
     return named(id)
   }
   const ids = qualifiedIds(provider)

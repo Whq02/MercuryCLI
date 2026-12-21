@@ -116,3 +116,10 @@ function readCataloguesForOtherFamilies(home: string | null): string[] uses file
   }
   return read
 }
+
+function readCatalogueForRefusal(family: string, now: int): bool uses files, shell, network, clock, secrets {
+  if (compatChatCallModel.road(family) == null || !compatChatCallModel.credentialed(family)) {
+    return true
+  }
+  return compatRoadCatalogue.readForRefusal(family, now) != null
+}
