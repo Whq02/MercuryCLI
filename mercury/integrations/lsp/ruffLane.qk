@@ -17,14 +17,14 @@ function versionAtLeast(v: string, floor: int[]): bool {
   return true
 }
 
-door function readVersion(bin: string): string uses shell {
+door function readVersion(bin: string): string uses files, shell {
   const held = versions.get(bin)
   if (held != null) {
     return held
   }
   let answer = ""
   try {
-    const out = shell.run(`${shellQuote.quote([bin])} --version </dev/null`, { timeout: VERSION_TIMEOUT_MS, env: hostEnv.hostEnv("window") })
+    const out = shell.run(spawnPlan.commandLineOf([bin, "--version"]), { timeout: VERSION_TIMEOUT_MS, env: hostEnv.hostEnv("window") })
     let version = out.stdout.trim()
     if (version.startsWith("ruff")) {
       version = version.slice(4).trimStart()

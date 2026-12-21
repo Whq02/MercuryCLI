@@ -190,7 +190,7 @@ function probeInterpreter(command: string): InterpreterProbe uses files, shell {
   }
   try {
     const args = [program, "-c", INTERPRETER_PROBE_SCRIPT]
-    const out = behindShim ? shell.run(shellQuote.quote(args), { timeout: PROBE_TIMEOUT_MS, env }) : shell.run(args, { timeout: PROBE_TIMEOUT_MS, env })
+    const out = behindShim ? shell.run(spawnPlan.commandLineOf(args), { timeout: PROBE_TIMEOUT_MS, env }) : shell.run(args, { timeout: PROBE_TIMEOUT_MS, env })
     return parseInterpreterProbe(command, behindShim, out.code == 0, out.stdout, out.stderr, out.code)
   } catch (e: shell.TimedOut) {
     return { ok: false, detail: `${command}: spawnSync ${command} ETIMEDOUT` }
