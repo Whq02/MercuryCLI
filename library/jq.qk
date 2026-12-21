@@ -612,7 +612,7 @@ function strptime(mut job: Job, buffer: int, format: int, tm: int): int {
   if (get("H") != "") {
     date.hour = int(get("H")) ?? 0
   } else if (get("I") != "") {
-    date.hour = (int(get("I")) ?? 0) + (get("p").toUpperCase().startsWith("P") ? 12 : 0)
+    date.hour = (int(get("I")) ?? 0) % 12 + (get("p").toUpperCase().startsWith("P") ? 12 : 0)
   }
   if (get("Y") != "") {
     date.year = int(get("Y")) ?? 0
@@ -657,8 +657,7 @@ function strptime(mut job: Job, buffer: int, format: int, tm: int): int {
     }
   }
   const wall = made(date.year, date.month, date.day, date.hour, date.min, date.sec)
-  const ms = wall == null ? null : fromLocal(job, wall)
-  const full = ms == null ? null : stamped(ms + east(job, ms) * 1000)
+  const full = wall == null ? null : stamped(wall)
   put(job, tm, 0, full == null ? 0 : full.second)
   put(job, tm, 4, full == null ? 0 : full.minute)
   put(job, tm, 8, full == null ? 0 : full.hour)
