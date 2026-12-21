@@ -219,10 +219,6 @@ function projectQuery(params: json.Value, context: permissions.ToolPermissionCon
   }
   switch (wirecore.text(params, "op")) {
     case "sessions": return sessions(cwd)
-    case "rows": {
-      projectSession(wirecore.text(params, "session_id"), "session_id")
-      fail wireErrors.internal("not built yet: a saved session's rows wait for sessions/transcripts/transcriptReader (readTranscriptChainSince)")
-    }
     case "send": return sent(cwd, params)
     case "recall": return recalled(params)
     case "resources": return resources()

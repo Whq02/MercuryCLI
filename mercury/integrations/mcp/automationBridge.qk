@@ -583,21 +583,17 @@ function query(o: Options, reach: automationAccess.Reach, input: Map<string, jso
       return jsonvalue.map(out)
     }
   }
-  if (op == "rows" && sid != "") {
-    if (!canRead(o, reach, sid)) {
+  if (op == "rows") {
+    if (sid == "" || !canRead(o, reach, sid)) {
       fail automationAccess.Refusal { message: "Permission denied: this session is outside the client\u{2019}s reach" }
     }
     const held = liveOf(sid)
-    if (held != null) {
-      const rows = rowsOf(held.key)
-      let out: Map<string, json.Value> = new Map()
-      out.set("session_id", jsonvalue.text(sid))
-      for (const [k, v] of boundedRows(rows, number(input, "limit", 50), number(input, "before", rows.length))) {
-        out.set(k, v)
-      }
-      out.set("source", jsonvalue.text("stream"))
-      return jsonvalue.map(out)
-    }
+    if (held == null) fail failedOf("The session is not live.")
+    const rows = rowsOf(held.key)
+    let out = boundedRows(rows, number(input, "limit", 50), number(input, "before", rows.length))
+    out.set("session_id", jsonvalue.text(sid))
+    out.set("source", jsonvalue.text("stream"))
+    return jsonvalue.map(out)
   }
   const ref = text(input, "ref")
   if (op == "resource" && ref.startsWith("mercury://transcript/")) {
@@ -607,26 +603,6 @@ function query(o: Options, reach: automationAccess.Reach, input: Map<string, jso
     }
   }
   const result = request(reader(o, reach), "project/query", jsonvalue.map(input))
-  const rows = wirecore.at(result, "rows")
-  if (op == "rows" && rows != null && rows.kind == "list" && (result != null && result.kind == "map")) {
-    const page = boundedRows(rows.list, number(input, "limit", 50), rows.list.length)
-    let out = result.map
-    for (const [k, v] of page) {
-      if (k != "total" && k != "next_before") {
-        out.set(k, v)
-      }
-    }
-    const given = wirecore.at(result, "next_before")
-    const base = given != null && given.kind == "int" ? given.int : 0
-    const next = page.get("next_before")
-    if (next != null && next.kind == "int") {
-      out.set("next_before", { kind: "int", int: base + next.int })
-    } else if (given == null) {
-      out.delete("next_before")
-    }
-    out.set("source", jsonvalue.text("transcript"))
-    return jsonvalue.map(out)
-  }
   const listed = wirecore.at(result, "sessions")
   if (op == "sessions" && listed != null && listed.kind == "list") {
     let kept: json.Value[] = []

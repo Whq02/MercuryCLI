@@ -133,13 +133,3 @@ function artifact(params: json.Value): json.Value uses files, shell fails acpCon
   const answer: Rendered = { id: state.id, kind: state.kind, status, latestVersion: state.latestVersion, comments: state.comments, rendered: lines.join("\n") }
   return valueOf(json.stringify(answer))
 }
-
-function answer(method: string, params: json.Value): json.Value uses files, shell, clock, random, screen fails acpConnection.RequestError {
-  switch (method) {
-    case "_mercury/workbench": return workbench()
-    case "_mercury/artifacts": return artifacts()
-    case "_mercury/run": return run(params)
-    case "_mercury/artifact": return artifact(params)
-  }
-  fail failed(`not built yet \u{2014} ${method} waits for crew/crewmates/projection (resolveCrewSnapshot) and crew/crewmates/graph (assembleSessionGraph)`)
-}

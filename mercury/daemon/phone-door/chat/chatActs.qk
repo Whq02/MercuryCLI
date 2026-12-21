@@ -66,7 +66,7 @@ function callDaemon(profile: int, op: string, raw: Map<string, json.Value>): Rep
   try {
     line = controlOps.answer(op, raw, null)
   } catch (e: controlOps.NotYet) {
-    return { ok: false, code: "EUNKNOWN", error: `daemon error \u{2014} ${e.asked} is not built yet`, fields: new Map() }
+    return { ok: false, code: "EUNKNOWN", error: `daemon error \u{2014} ${e.asked} is unavailable`, fields: new Map() }
   }
   const read = json.parse(line) catch {
     return { ok: false, code: "EUNKNOWN", error: "bad json", fields: new Map() }

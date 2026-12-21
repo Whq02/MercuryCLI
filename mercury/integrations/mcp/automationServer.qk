@@ -22,7 +22,7 @@ function toolSpecs(): ToolSpec[] {
     },
     {
       name: "mercury_session_rows",
-      description: "Read the last rows of a session within this client\u{2019}s reach; before pages backwards.",
+      description: "Read the last rows of a live session within this client’s reach. Use before for earlier rows.",
       schema: `${SCHEMA_HEAD}{"session_id":${UUID_PROPERTY},"limit":{"type":"integer","minimum":1,"maximum":200},"before":{"type":"integer","minimum":0,"maximum":9007199254740991}},"required":["session_id"],"additionalProperties":false}`,
       annotations: "{\"readOnlyHint\":true}",
       fields: [{ name: "session_id", kind: "uuid", min: -1, max: -1, required: true }, { name: "limit", kind: "int", min: 1, max: 200, required: false }, { name: "before", kind: "int", min: 0, max: -1, required: false }],

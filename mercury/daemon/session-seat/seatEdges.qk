@@ -6,7 +6,7 @@ function forwardParkedModel(rec: concourseRecord.ConcourseWorkerRecordV1, model:
   try {
     seatModel.forwardModel(rec, model, true, true, null, null)
   } catch (e: seatModel.NotYet) {
-    daemonLogStamp.say(`[daemon] ${rec.runnerId}: the parked model ${model} was not applied: ${e.asked} is not built yet`)
+    daemonLogStamp.say(`[daemon] ${rec.runnerId}: the parked model ${model} was not applied: ${e.asked} is unavailable`)
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     daemonLogStamp.say(`[daemon] ${rec.runnerId}: the parked model ${model} was not applied: ${e.words}`)
   }

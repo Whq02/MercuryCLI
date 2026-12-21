@@ -42,7 +42,7 @@ function client(vendor: hostVendors.HostVendorId): hostVendors.HostVendor uses f
   } catch (e: hostStore.HostFailed) {
     fail failed(e.message)
   } catch (e: hostVendors.NotYet) {
-    fail failed(prompts.notBuiltYet(e.asked))
+    fail failed(e.message)
   }
 }
 
@@ -92,7 +92,7 @@ function quoteHost(vendorName: string, raw: json.Value): json.Value uses files, 
   try {
     offer = hostVendors.watchOffer(host, recipe, 9007199254740991.0)
   } catch (e: hostVendors.NotYet) {
-    fail failed(prompts.notBuiltYet(e.asked))
+    fail failed(e.message)
   } catch (e) {
     fail failed(`${e}`)
   }
@@ -113,7 +113,7 @@ function quoteHost(vendorName: string, raw: json.Value): json.Value uses files, 
   out.set("offer", asJson(json.stringify(offer)))
   out.set("storage", hostVendors.vendorStorage(vendor))
   const keyNotice = hostVendors.vendorKeyNotice(vendor) catch (e: hostVendors.NotYet) {
-    fail failed(prompts.notBuiltYet(e.asked))
+    fail failed(e.message)
   }
   out.set("keyNotice", keyNotice)
   return { kind: "map", map: out }
@@ -168,7 +168,7 @@ function rented(path: string, owner: string): json.Value uses files, shell, netw
   try {
     pod = hostVendors.create(host, quote.offer, key.publicKey, owner, null)
   } catch (e: hostVendors.NotYet) {
-    fail failed(prompts.notBuiltYet(e.asked))
+    fail failed(e.message)
   } catch (e) {
     fail failed(`${e}`)
   }
@@ -191,7 +191,7 @@ function getHost(id: string, owner: string): json.Value uses files, shell, netwo
   try {
     pod = hostVendors.get(host, record.id)
   } catch (e: hostVendors.NotYet) {
-    fail failed(prompts.notBuiltYet(e.asked))
+    fail failed(e.message)
   } catch (e) {
     fail failed(`${e}`)
   }

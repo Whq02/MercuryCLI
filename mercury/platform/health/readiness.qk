@@ -34,10 +34,6 @@ function timed(r: ReadinessRecord, t0: int): ReadinessRecord uses clock {
   return { ...r, latencyMs: clock.now() - t0 }
 }
 
-function waiting(id: string, kind: ReadinessKind, label: string, file: string): ReadinessRecord uses clock {
-  return record(id, kind, label, "unavailable", `not built yet \u{2014} waits for ${file}`, "readiness")
-}
-
 function guardedSection(sectionId: string, kind: ReadinessKind, label: string, build: () => ReadinessRecord[] uses files, shell, clock, random, screen, secrets, network) : ReadinessRecord[] uses files, shell, clock, random, screen, secrets, network {
   try {
     return build()
@@ -328,7 +324,7 @@ function idePlaneRecord(): ReadinessRecord uses files, shell, clock, random, scr
 }
 
 function engineRecords(): ReadinessRecord[] uses files, shell, clock, random, screen {
-  return [idePlaneRecord(), waiting("engine:backends", "engine", "primary backends", "models/roads/primaryBackend.ts")]
+  return [idePlaneRecord()]
 }
 
 function extensionRecords(): ReadinessRecord[] uses files, shell, clock, random, secrets {

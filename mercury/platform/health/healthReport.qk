@@ -42,14 +42,6 @@ function browserReadiness(): CheckResult uses files, shell {
   return { status: facts.ready ? "ok" : "info", evidence: facts.line, detail: facts.detail }
 }
 
-function waitsFor(id: string, label: string, file: string): CheckSpec {
-  return { id, label, run: () => waiting(file) }
-}
-
-function waiting(file: string): CheckResult fails Waits {
-  fail Waits { file }
-}
-
 function healthCertEnabled(): bool uses shell {
   return flagRegistry.flagEnabled("MERCURY_HEALTH_CERT")
 }
@@ -89,7 +81,7 @@ function probe(spec: CheckSpec): CheckResult uses files, clock, shell, screen, r
   try {
     result = spec.run()
   } catch (e: Waits) {
-    result = { status: "unknown", evidence: `not built yet \u{2014} waits for ${e.file}` }
+    result = { status: "unknown", evidence: e.file }
   } catch (e: Error) {
     result = { status: "unknown", evidence: `probe threw: ${e.message != "" ? e.message.slice(0, 140) : "error"} \u{2014} no evidence either way` }
   } catch {

@@ -1,4 +1,4 @@
-failure NotYet { asked: string, message: string }
+failure NotYet { message: string }
 
 type HostVendorId = "runpod" | "vast" | "lambda" | "huggingface" | "hyperstack" | "verda" | "digitalocean" | "modal"
 
@@ -54,12 +54,8 @@ function vendorKeyNotice(vendor: HostVendorId): string fails NotYet {
   return KEY_NOTICES.get(vendor) ?? fail notYet(vendor)
 }
 
-function vendorFile(vendor: HostVendorId): string {
-  return vendor == "runpod" ? "src/models/hosting/runpod.ts" : `src/models/hosting/vendors/${vendor}.ts`
-}
-
 function notYet(vendor: HostVendorId): NotYet {
-  return { asked: vendorFile(vendor), message: `${vendorLabel(vendor)} is not built yet \u{2014} waits for ${vendorFile(vendor)}` }
+  return { message: `This operation is unavailable for ${vendorLabel(vendor)}.` }
 }
 
 door function storedKey(vendor: HostVendorId): string | null uses secrets, files, shell {
