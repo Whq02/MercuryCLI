@@ -118,13 +118,13 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
   useFinishMarks.marked("", now)
   chat.hold(true)
   const landing = SurfaceRouter(start)
+  if (landing.kind == "quit") {
+    chat.hold(false)
+    chat.pass(null, clock.now())
+    return false
+  }
   chat.regained()
   match (landing.kind) {
-    "quit" => {
-      chat.hold(false)
-      chat.pass(null, clock.now())
-      return false
-    },
     "open" => {
       if (landing.dir != "" && landing.dir != processState.getOriginalCwd()) {
         harnessGround.applyHarnessGround(landing.dir)

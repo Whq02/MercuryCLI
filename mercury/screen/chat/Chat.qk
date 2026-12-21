@@ -389,7 +389,7 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
     }
     const route = chat.routed()
     if (route != "") {
-      wait = SurfaceRouter.overChat(route, clock.now()) ? 0 : -1
+      wait = overChat(route) ? 0 : -1
       continue
     }
     terminalQuerier.applyGroundReply()
@@ -513,6 +513,18 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
   }
   useFinishMarks.left(clock.now())
   return 0
+}
+
+function overChat(route: string): bool uses files, shell, screen, network, clock, random, secrets {
+  const over = spawn SurfaceRouter.overChat(route, clock.now())
+  try {
+    return await over
+  } catch (e: Fault) {
+    chat.hold(false)
+    crashReport.persistCrashReport(e.what, e.at, "surface", route)
+    chat.warned(`the screen stopped: ${ErrorOverview.summarize(e.what)} at ${e.at}`, clock.now())
+    return true
+  }
 }
 
 function crewOrder(order: string) uses files, shell, screen, network, clock, random, secrets {
