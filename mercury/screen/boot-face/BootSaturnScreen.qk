@@ -1,4 +1,5 @@
 const DETAIL_W = 38
+const LONGEST_WHEN = 39
 const SATURN_WORKSPACE_CUSTOM_ROW = "custom path\u{2026}"
 const SATURN_OPENING_NONE_ROW = "born-waiting \u{2014} no mission"
 const SATURN_OPENING_AUDIT_ROW = "audit"
@@ -110,7 +111,7 @@ function saturnEntryOf(row: SaturnScreenRowV1, nowMs: int): splashCore.BootMenuE
   const words = saturn.saturnStandingWords(standing, nowMs)
   const group = row.box ? "box" : row.sessionId
   const title = row.box ? "box (machine)" : `${row.sessionTitle}${row.parked ? `${itemGap.GAP}parked` : ""}`
-  return entryIn(`${row.facts.id}  ${clampText(row.facts.when, 34)}`, group, title, `${row.facts.kind}${itemGap.GAP}${words}`, words, standing.held == 0 && !standing.paused && standing.nextFireMs != null, false)
+  return entryIn(`${row.facts.id}  ${clampText(row.facts.when, LONGEST_WHEN)}`, group, title, `${row.facts.kind}${itemGap.GAP}${words}`, words, standing.held == 0 && !standing.paused && standing.nextFireMs != null, false)
 }
 
 function wrapped(mut lines: string[], text: string) {
