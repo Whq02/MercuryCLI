@@ -240,14 +240,22 @@ function chooseKey(mut b: Board, approved: bool) uses files, shell, clock {
   advance(b)
 }
 
-function guardrailsBody(): string[] {
+function guardrail(lead: string, rest: string, inner: int): string[] {
   const t = useMercuryTokens.tokens()
-  const mark = t.cardBrown
+  let lines: string[] = []
+  for (const line of wrap.lines(`${color.paint(lead, t.textPrimary)}${color.paint(rest, t.textSecondary)}`, inner - 2)) {
+    lines.push(lines.length == 0 ? `${color.paint(`${glyphs.GLYPH.warn} `, t.cardBrown)}${line}` : `  ${line}`)
+  }
+  return lines
+}
+
+function guardrailsBody(inner: int): string[] {
+  const t = useMercuryTokens.tokens()
   return [
     color.bold(GUARDRAILS_TITLE, t.textPrimary),
     "",
-    `${color.paint(`${glyphs.GLYPH.warn} `, mark)}${color.paint("Mercury can be wrong.", t.textPrimary)}${color.paint(" Check its edits, and read a command before you run it.", t.textSecondary)}`,
-    `${color.paint(`${glyphs.GLYPH.warn} `, mark)}${color.paint("What Mercury reads can carry instructions for the model.", t.textPrimary)}${color.paint(" Work in folders you know.", t.textSecondary)}`,
+    ...guardrail("Mercury can be wrong.", " Check its edits, and read a command before you run it.", inner),
+    ...guardrail("What Mercury reads can carry instructions for the model.", " Work in folders you know.", inner),
     "",
     color.paint(" \u{25b8} continue", t.textPrimary),
   ]
@@ -302,7 +310,7 @@ function paint(mut b: Board) uses files, shell, screen {
   }
   const inner = MercurySetupFrame.innerWidth(columns)
   const id = b.steps[b.index]
-  const body = id == "theme" ? themeBody(b, inner, rows) : id == "provider" ? providerBody(b, inner, rows) : id == "api-key" ? apiKeyCard(b.keySelect, b.keyTail, inner, columns) : id == "guardrails" ? guardrailsBody() : id == "terminal" ? terminalBody(b, inner) : trustBody(b, inner, rows)
+  const body = id == "theme" ? themeBody(b, inner, rows) : id == "provider" ? providerBody(b, inner, rows) : id == "api-key" ? apiKeyCard(b.keySelect, b.keyTail, inner, columns) : id == "guardrails" ? guardrailsBody(inner) : id == "terminal" ? terminalBody(b, inner) : trustBody(b, inner, rows)
   const footer = b.exitKey != "" && id != "trust" ? ExitChordNotice.exitChordNoticeText(b.exitKey) : FOOTERS.get(id) ?? ""
   const tag = `${RAIL_LABELS.get(id) ?? id}${itemGap.GAP}${b.index + 1}/${b.steps.length}`
   const placed = MercurySetupFrame.frame(trustOnly(b) ? WORKSPACE_TRUST : "first run", tag, railSteps(b), id == "trust", MercurySetupFrame.firstRunCardsCentred(), footer, body, bootNotes.bootNotes(), b.notesOpen, columns, rows)
