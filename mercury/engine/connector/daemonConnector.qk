@@ -1212,7 +1212,13 @@ function swarmBoard(id: string): json.Value {
 }
 
 function workRoster(id: string): connectorTypes.WorkRosterV1 {
-  return seatOf(id)?.work?.work ?? noSessionConnector.EMPTY_WORK
+  const seat = seatOf(id)
+  if (seat == null) {
+    return noSessionConnector.EMPTY_WORK
+  }
+  const asks = seat.asks.entries
+  const work = seat.work.work
+  return asks.length == 0 ? work : { ...work, rows: work.rows.map(row => ({ ...row, pendingAsks: asks.filter(ask => ask.agentId == row.id).length })) }
 }
 
 function checkpointFacts(id: string): connectorTypes.CheckpointFactsV1 uses files, shell {
