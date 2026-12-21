@@ -1,6 +1,6 @@
 type GgufCacheType = "f16" | "q8_0" | "q4_0"
 
-type GgufMachine = { limitBytes: int, source: string, system?: bool, card?: string, wholeBytes?: int }
+type GgufMachine = { limitBytes: int, source: string, system?: bool, card?: string, wholeBytes?: int, ramBytes?: int }
 
 type GgufRoom = { projector?: "cpu", ubatch?: int, depth?: int }
 
@@ -220,7 +220,7 @@ function readGgufMachine(): GgufMachine uses files, shell, clock {
   const machine = localFitMachine.readLocalMachineHardware(null)
   const gpu = machine.gpu
   if (gpu != null) {
-    return gpu.kind == "discrete" ? { limitBytes: gpu.usableBytes, source: gpu.source, system: true, card: gpu.name, wholeBytes: gpu.totalBytes - gpu.reserveBytes } : { limitBytes: gpu.usableBytes, source: gpu.source }
+    return gpu.kind == "discrete" ? { limitBytes: gpu.usableBytes, source: gpu.source, system: true, card: gpu.name, wholeBytes: gpu.totalBytes - gpu.reserveBytes, ramBytes: machine.ramBytes } : { limitBytes: gpu.usableBytes, source: gpu.source }
   }
   if (machine.platform != "darwin") {
     return { limitBytes: machine.ramBytes, source: "total memory", system: true }

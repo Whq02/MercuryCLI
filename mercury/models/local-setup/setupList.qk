@@ -115,7 +115,7 @@ function ggufRow(id: string, group: SetupGroup, model: ggufModels.GgufModel, act
   }
   const name = ggufModels.ggufRowName(model.recipe)
   const sized = ggufModels.ggufFitWords(model)
-  const limit = setup.engines.length == 0 ? setup.limitBytes : llamaEngine.llamaSizeLimit(setup.machine, llamaEngine.llamaEngineFor(setup.engines, headers).known?.engine ?? null, headers)
+  const limit = setup.engines.length == 0 || headers.length == 0 ? setup.limitBytes : llamaEngine.llamaSizeLimit(setup.machine, llamaEngine.llamaEngineFor(setup.engines, headers).known?.engine ?? null, headers)
   const tooLarge = sized == null && limit != null ? ggufModels.ggufTooLargeWords(model.recipe, limit, setup.wholeBytes) : null
   const state = model.error ?? sized ?? tooLarge ?? ggufModels.ggufEstimateWords(model, setup.limitBytes) ?? (setup.fetches && llamaEngine.llamaPinLoads(headers) ? SETUP_NO_ENGINE_WORDS : SETUP_UNSIZED_WORDS)
   const fits = model.error == null && tooLarge == null && (sized == null || ggufModels.ggufChoices(model).length > 0)

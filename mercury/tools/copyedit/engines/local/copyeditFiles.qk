@@ -15,21 +15,13 @@ function copyeditBank(): string uses files, shell {
   return hostBank.bankFolder() ?? paths.join(filesPath.style(), filesPath.homedir(), "mercury-model-bank")
 }
 
-function partsOf(row: copyeditEngine.CopyeditEngineRow, folder: string): string[] uses files, shell {
-  const target = copyeditFilePath(row, folder)
-  const part = target + bankPull.PART_SUFFIX
-  let found: string[] = present(part) ? [part] : []
+function leftovers(row: copyeditEngine.CopyeditEngineRow, folder: string): string[] uses files, shell {
   const style = filesPath.style()
-  const cache = paths.join(style, paths.dirname(style, target), ".cache/huggingface/download")
+  const cache = paths.join(style, paths.dirname(style, copyeditFilePath(row, folder)), ".cache/huggingface/download")
   const entries = files.list(cache) catch {
-    return found
+    return []
   }
-  for (const entry of entries) {
-    if (entry.name.endsWith(bankPull.PART_SUFFIX) && entry.name.includes(`.${row.sha256}.`)) {
-      found.push(paths.join(style, cache, entry.name))
-    }
-  }
-  return found
+  return entries.filter(entry => entry.name.endsWith(bankPull.PART_SUFFIX) && entry.name.includes(`.${row.sha256}.`)).map(entry => paths.join(style, cache, entry.name))
 }
 
 function removeStaleParts(parts: string[], now: int) uses files {
@@ -211,7 +203,7 @@ function misplacedWords(path: string, row: copyeditEngine.CopyeditEngineRow): st
 function installCopyeditFile(row: copyeditEngine.CopyeditEngineRow, progress: hostBank.BankProgress, stopped: () => bool) uses files, shell, network, clock, random fails CopyeditFileUnread | CopyeditInstallFailed {
   const bank = copyeditBank()
   for (const each of copyeditTable.copyeditRows()) {
-    removeStaleParts(partsOf(each, bank), clock.now())
+    removeStaleParts(leftovers(each, bank), clock.now())
   }
   const place = locateCopyeditFile(row)
   if (place.state == "ready") {
@@ -235,7 +227,7 @@ function installCopyeditFile(row: copyeditEngine.CopyeditEngineRow, progress: ho
     return
   }
   const free = freeBytesFor(place.folder)
-  if (free != null && (free ?? 0) < row.bytes) {
+  if (free != null && (free ?? 0) < row.bytes - bankPull.pulledBytes(recipe, place.folder)) {
     fail CopyeditInstallFailed { message: `${row.label} is ${hostBank.bytesWords(row.bytes)} and ${place.folder} has ${hostBank.bytesWords(free ?? 0)} free: free some space, then pick the engine again.`, stopped: false }
   }
   try {

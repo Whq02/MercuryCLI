@@ -243,7 +243,7 @@ function llamaDevice(machine: ggufFit.GgufMachine, engine: LlamaEngine | null): 
     return null
   }
   const card = engine.card
-  return card == null ? machine : { limitBytes: card.usableBytes, source: `${card.name}'s memory`, wholeBytes: card.totalBytes - localEngineProjection.llamaCardKeptBytes(card.totalBytes) }
+  return card == null ? { limitBytes: machine.ramBytes ?? machine.limitBytes, source: "total memory", system: true } : { limitBytes: card.usableBytes, source: `${card.name}'s memory`, wholeBytes: card.totalBytes - localEngineProjection.llamaCardKeptBytes(card.totalBytes) }
 }
 
 function llamaSizeLimit(machine: ggufFit.GgufMachine, engine: LlamaEngine | null, headers: ggufHeader.GgufHeader[]): int | null {
@@ -296,7 +296,13 @@ function llamaCardBuild(engine: LlamaEngine): localEngineIdentity.LlamaReleaseAs
     return null
   }
   const asset = localEngineLlama.pickLlamaRelease()
-  return asset != null && asset.device != "cpu" ? asset : null
+  const device = asset?.device
+  return device != null && device != "cpu" && !llamaLaidFor(engine, device) ? asset : null
+}
+
+function llamaLaidFor(engine: LlamaEngine, device: localEngineIdentity.LlamaDevice): bool uses files {
+  const library = files.system() == "windows" ? `ggml-${device}.dll` : `libggml-${device}.so`
+  return engine.where == "mercury" && folders.exists(paths.join(filesPath.style(), paths.dirname(filesPath.style(), engine.path), library))
 }
 
 function llamaFetchChoice(asset: localEngineIdentity.LlamaReleaseAsset): LlamaFetchChoice uses files, shell {
