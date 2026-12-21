@@ -263,6 +263,7 @@ function raw(h: block, leave: text): int {
     rt_os.signalled(h)
     store(state + WATCHING, 1)
   }
+  rt_os.interactive(h)
   return 1
 }
 

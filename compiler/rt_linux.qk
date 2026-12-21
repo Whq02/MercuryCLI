@@ -2127,6 +2127,10 @@ function signal(h: block, pid: handle, number: int): int {
   return syscall(KILL, pid, number, 0, 0, 0, 0) == 0 ? 1 : 0
 }
 
+function interactive(h: block): int {
+  return 0
+}
+
 function signalled(h: block): int {
   const cell = stackBytes(136)
   let fd = load(h + layout.ASKED) - 1

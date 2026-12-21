@@ -1529,6 +1529,20 @@ function symbol(h: block, library: int, name: block): int {
   return table == 0 ? 0 : rt_native.direct(h, load(table + 8), library, name, 0)
 }
 
+const TIMESHARE = 1
+const APP_IN_FRONT = 47
+
+function interactive(h: block): int {
+  const self = symbol(h, -2, literal("pthread_self") + layout.TEXT)
+  const raise = symbol(h, -2, literal("pthread_setschedparam") + layout.TEXT)
+  if (self == 0 || raise == 0) {
+    return 0
+  }
+  const priority = stackBytes(8)
+  store(priority, APP_IN_FRONT)
+  return rt_native.direct(h, raise, rt_native.direct(h, self, 0, 0, 0), TIMESHARE, priority)
+}
+
 function shaStart(h: block, state: block): bool {
   const init = symbol(h, -2, literal("CC_SHA256_Init") + layout.TEXT)
   const update = symbol(h, -2, literal("CC_SHA256_Update") + layout.TEXT)

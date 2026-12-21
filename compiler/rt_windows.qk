@@ -3039,6 +3039,10 @@ function signal(h: block, pid: handle, number: int): int {
   return ended == 0 ? 0 : 1
 }
 
+function interactive(h: block): int {
+  return 0
+}
+
 const SET_CONSOLE_CTRL_HANDLER = 163
 
 function signalled(h: block): int {
