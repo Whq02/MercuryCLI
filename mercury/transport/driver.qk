@@ -4,7 +4,7 @@ const RELAY_GLANCE_MS = 100
 const TOTAL_TIMEOUT_MS = 50 * 60000
 const REQUEST_TIMED_OUT = "Request timed out."
 
-type Http = { tls: secureio.Connection | null, loop: loophttp.Connection | null, deadline: clock.Mark | null, localRoad?: bool }
+type Http = { tls: secureio.Connection | null, loop: loophttp.Connection | null, deadline: clock.Mark | null }
 type Probe = { http: Http, body: string[], retried: bool, slotsStatus: int | null }
 type LivenessReading = { state: string, answered: bool, words: string }
 type SelfHosted = {
@@ -107,7 +107,7 @@ function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream u
   return {
     done: false,
     target: target,
-    http: { tls: null, loop: null, deadline: null, localRoad: target.family == "local" },
+    http: { tls: null, loop: null, deadline: null },
     silence: null,
     socket: null,
     head: false,
@@ -318,7 +318,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     }
     s.socket = socket
   } else if (local) {
-    s.http.loop = loophttp.reach(target.host, target.port, "POST", target.path, wired, payload, limitMs, target.family == "local" && loophttp.localDirect(target.host, target.port))
+    s.http.loop = loophttp.reach(target.host, target.port, "POST", target.path, wired, payload, limitMs)
   } else {
     let joined = headers
     for (const name of wired.keys()) {
@@ -387,9 +387,9 @@ function post(mut http: Http, at: route.Origin, headers: Map<string, string>, pa
 function sendAs(mut s: Http, at: route.Origin, method: string, headers: Map<string, string>, payload: string, limitMs: int) uses clock, network {
   const asked = network.uncoded(headers)
   if (at.plain) {
-    s.loop = loophttp.reach(at.host, at.port, method, at.path, asked, payload, limitMs, s.localRoad == true && loophttp.localDirect(at.host, at.port))
+    s.loop = loophttp.reach(at.host, at.port, method, at.path, asked, payload, limitMs)
   } else {
-    s.tls = secureio.requestAt(at.host, at.port, method, at.path, asked, payload, limitMs, s.localRoad == true && loophttp.localDirect(at.host, at.port))
+    s.tls = secureio.requestAt(at.host, at.port, method, at.path, asked, payload, limitMs)
   }
 }
 
@@ -1082,7 +1082,7 @@ function answers(live: Liveness): bool uses clock, network {
     return false
   }
   if (at.plain) {
-    let c = loophttp.reach(at.host, at.port, "GET", at.path, live.headers, "", live.probeMs, loophttp.localDirect(at.host, at.port))
+    let c = loophttp.reach(at.host, at.port, "GET", at.path, live.headers, "", live.probeMs)
     while (!c.done && c.http.code == 0) {
       loophttp.next(c)
     }
@@ -1090,7 +1090,7 @@ function answers(live: Liveness): bool uses clock, network {
     loophttp.close(c)
     return code > 0
   }
-  let t = secureio.requestAt(at.host, at.port, "GET", at.path, live.headers, "", live.probeMs, loophttp.localDirect(at.host, at.port))
+  let t = secureio.requestAt(at.host, at.port, "GET", at.path, live.headers, "", live.probeMs)
   while (!t.done && t.http.code == 0) {
     secureio.next(t)
   }

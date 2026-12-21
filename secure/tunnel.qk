@@ -84,10 +84,11 @@ function status(reply: int[]): int {
 }
 
 function way(host: string, port: int): Way | null uses network {
-  const url = network.proxy()
-  if (url == "" || bypassed(host.toLowerCase(), port, network.unproxied())) {
+  const given = network.proxy()
+  if (given == "" || bypassed(host.toLowerCase(), port, network.unproxied())) {
     return null
   }
+  const url = given.includes("://") ? given : `http://${given}`
   const secure = url.toLowerCase().startsWith("https://")
   if (!secure && !url.toLowerCase().startsWith("http://")) {
     return { host: "", port: 0, auth: "", secure: false }
@@ -103,7 +104,7 @@ function way(host: string, port: int): Way | null uses network {
   const name = at < 0 ? rest : rest.slice(at + 1, rest.length)
   const colon = name.lastIndexOf(":")
   const digits = colon < 0 ? "" : name.slice(colon + 1, name.length)
-  const given = parseInt(digits, 10) ?? 0
+  const stated = parseInt(digits, 10) ?? 0
   let auth = ""
   if (at >= 0) {
     const user = rest.slice(0, at)
@@ -112,7 +113,43 @@ function way(host: string, port: int): Way | null uses network {
     const pass = split < 0 ? "" : user.slice(split + 1, user.length)
     auth = wirebase64.encode(`${plain(who)}:${plain(pass)}`.bytes())
   }
-  return { host: (colon < 0 ? name : name.slice(0, colon)).toLowerCase(), port: colon < 0 ? (secure ? 443 : 80) : given, auth, secure }
+  const via = (colon < 0 ? name : name.slice(0, colon)).toLowerCase()
+  if (loopback(host) && !loopback(via)) {
+    return null
+  }
+  return { host: via, port: colon < 0 ? (secure ? 443 : 80) : stated, auth, secure }
+}
+
+function unbracketed(name: string): string {
+  return name.startsWith("[") && name.endsWith("]") ? name.slice(1, name.length - 1) : name
+}
+
+function quad(text: string): int | null {
+  const parts = text.split(".")
+  if (parts.length != 4) {
+    return null
+  }
+  let value = 0
+  for (const part of parts) {
+    if (part.length < 1 || part.length > 3 || part.split("").some(ch => ch < "0" || ch > "9")) {
+      return null
+    }
+    const byte = parseInt(part, 10) ?? 256
+    if (byte > 255) {
+      return null
+    }
+    value = value * 256 + byte
+  }
+  return value
+}
+
+function loopback(name: string): bool {
+  const host = unbracketed(name.toLowerCase())
+  if (host == "localhost" || host == "::1") {
+    return true
+  }
+  const address = quad(host)
+  return address != null && (address >> 24) == 127
 }
 
 function plain(text: string): string {
@@ -154,16 +191,27 @@ function bypassed(host: string, port: int, list: string): bool {
   if (entries.length == 1 && entries[0] == "*") {
     return true
   }
+  const name = unbracketed(host)
+  const address = quad(name)
   for (const entry of entries) {
-    if (entry.includes(":")) {
-      if (entry == `${host}:${port}`) {
+    const slash = entry.indexOf("/")
+    if (slash > 0) {
+      const base = quad(entry.slice(0, slash))
+      const bits = parseInt(entry.slice(slash + 1, entry.length), 10) ?? -1
+      if (address != null && base != null && bits >= 0 && bits <= 32 && (address >> (32 - bits)) == (base >> (32 - bits))) {
         return true
       }
-    } else if (entry.startsWith(".")) {
-      if (host == entry.slice(1, entry.length) || host.endsWith(entry)) {
-        return true
-      }
-    } else if (host == entry) {
+      continue
+    }
+    const close = entry.indexOf("]")
+    const colon = entry.lastIndexOf(":")
+    const ported = entry.startsWith("[") ? close > 0 && colon == close + 1 : colon > 0 && entry.indexOf(":") == colon
+    if (ported && parseInt(entry.slice(colon + 1, entry.length), 10) != port) {
+      continue
+    }
+    const named = unbracketed(ported ? entry.slice(0, colon) : entry)
+    const stem = named.startsWith("*.") ? named.slice(2, named.length) : named.startsWith(".") ? named.slice(1, named.length) : named
+    if (stem != "" && (name == stem || name.endsWith(`.${stem}`))) {
       return true
     }
   }
