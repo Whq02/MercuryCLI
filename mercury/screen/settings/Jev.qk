@@ -34,6 +34,10 @@ door function keep(next: Card) {
   card = next
 }
 
+door function receipted(words: string, refused: bool, closing: bool) {
+  card = { ...card, receipt: { words, refused }, entry: closing ? null : card.entry }
+}
+
 function refresh() uses files, shell, secrets {
   const settings = jevSetting.readJevSettings()
   const key = jevKey.jevKeyRead(settings.road)
@@ -400,29 +404,29 @@ function clicked(mut state: AppStateStore.AppState, rest: string) {
   }
 }
 
-function settled(c: Card, words: string) uses files, shell, secrets {
-  keep({ ...c, receipt: { words, refused: false } })
+function settled(words: string, closing: bool = false) uses files, shell, secrets {
+  receipted(words, false, closing)
   refresh()
 }
 
-function refused(c: Card, words: string) uses files, shell, secrets {
-  keep({ ...c, receipt: { words, refused: true } })
+function refused(words: string, closing: bool = false) uses files, shell, secrets {
+  receipted(words, true, closing)
   refresh()
 }
 
-function routerKeyReceipt(c: Card) uses files, shell, secrets {
-  settled(c, "Manage the OpenRouter sign-in or pasted key at /logins; no key written here")
+function routerKeyReceipt() uses files, shell, secrets {
+  settled("Manage the OpenRouter sign-in or pasted key at /logins; no key written here")
 }
 
-function flipped(c: Card, id: string) uses files, shell, clock, secrets {
+function flipped(id: string) uses files, shell, clock, secrets {
   const settings = jevSetting.readJevSettings()
   if (id == "switch") {
-    settled(c, jevSetting.jevReceiptWords(jevSetting.setJevEnabled(!settings.enabled, null)))
+    settled(jevSetting.jevReceiptWords(jevSetting.setJevEnabled(!settings.enabled, null)))
   } else if (id == "road") {
     const next = jevSetting.setJevRoad(settings.road == "official" ? "openrouter" : "official")
-    settled(c, `${jevContract.jevRoadWords(next.road)} selected \u{2014} ${next.enabled ? "on" : "off"}; its own key, spend and allowance; no fallback`)
+    settled(`${jevContract.jevRoadWords(next.road)} selected \u{2014} ${next.enabled ? "on" : "off"}; its own key, spend and allowance; no fallback`)
   } else if (id == "subagents") {
-    settled(c, `crewmates ${rowValue(jevSetting.setJevSubagents(!settings.subagents), 3)}`)
+    settled(`crewmates ${rowValue(jevSetting.setJevSubagents(!settings.subagents), 3)}`)
   }
 }
 
@@ -430,11 +434,11 @@ function activate() uses files, shell, clock, secrets {
   const c = held()
   const id = JEV_ROWS[c.selected] ?? "switch"
   if (id == "key" && jevSetting.readJevSettings().road == "openrouter") {
-    routerKeyReceipt(c)
+    routerKeyReceipt()
   } else if (id == "key" || id == "allowance" || id == "pace" || id == "ceiling") {
-    keep({ ...c, entry: { kind: id, value: "" } })
+    keep({ ...held(), entry: { kind: id, value: "" } })
   } else {
-    flipped(c, id)
+    flipped(id)
   }
 }
 
@@ -444,19 +448,19 @@ function step(direction: int) uses files, shell, clock, secrets {
   const settings = jevSetting.readJevSettings()
   try {
     if (id == "key" && settings.road == "openrouter") {
-      routerKeyReceipt(c)
+      routerKeyReceipt()
     } else if (id == "allowance") {
-      settled(c, jevSetting.jevSettingLines(jevSetting.setJevAllowanceUsd(nextRung(JEV_ALLOWANCE_RUNGS, settings.allowanceUsd, direction), ""))[0] ?? "")
+      settled(jevSetting.jevSettingLines(jevSetting.setJevAllowanceUsd(nextRung(JEV_ALLOWANCE_RUNGS, settings.allowanceUsd, direction), ""))[0] ?? "")
     } else if (id == "pace") {
-      settled(c, jevSetting.jevSettingLines(jevSetting.setJevPacePerMinute(max(1, settings.pacePerMinute + direction), ""))[1] ?? "")
+      settled(jevSetting.jevSettingLines(jevSetting.setJevPacePerMinute(max(1, settings.pacePerMinute + direction), ""))[1] ?? "")
     } else if (id == "ceiling") {
       const next = nextCeiling(settings.requestCeiling, direction)
-      settled(c, jevSetting.jevSettingLines(jevSetting.setJevRequestCeiling(next, next == null ? "off" : ""))[2] ?? "")
+      settled(jevSetting.jevSettingLines(jevSetting.setJevRequestCeiling(next, next == null ? "off" : ""))[2] ?? "")
     } else {
-      flipped(c, id)
+      flipped(id)
     }
   } catch (e: jevSetting.Refused) {
-    refused(c, e.words)
+    refused(e.words)
   }
 }
 
@@ -466,28 +470,28 @@ function reset() uses files, shell, clock, secrets {
   const settings = jevSetting.readJevSettings()
   try {
     if (id == "switch") {
-      settled(c, jevSetting.jevReceiptWords(jevSetting.setJevEnabled(false, null)))
+      settled(jevSetting.jevReceiptWords(jevSetting.setJevEnabled(false, null)))
     } else if (id == "road") {
-      settled(c, `${jevSetting.jevValueWords(jevSetting.setJevRoad("official"))} \u{2014} official selected`)
+      settled(`${jevSetting.jevValueWords(jevSetting.setJevRoad("official"))} \u{2014} official selected`)
     } else if (id == "key" && settings.road == "openrouter") {
-      routerKeyReceipt(c)
+      routerKeyReceipt()
     } else if (id == "key") {
       const hadKey = c.key.present && c.key.source == "stored"
       jevKey.storeJevApiKey(null)
-      settled(c, keyClearedReceipt(hadKey, c.envKey))
+      settled(keyClearedReceipt(hadKey, c.envKey))
     } else if (id == "spend") {
-      settled(c, "the spend count resets with the cost ledger on /clear \u{2014} nothing written")
+      settled("the spend count resets with the cost ledger on /clear \u{2014} nothing written")
     } else if (id == "allowance") {
-      settled(c, jevSetting.jevSettingLines(jevSetting.setJevAllowanceUsd(jevSetting.JEV_DEFAULT_ALLOWANCE_USD, ""))[0] ?? "")
+      settled(jevSetting.jevSettingLines(jevSetting.setJevAllowanceUsd(jevSetting.JEV_DEFAULT_ALLOWANCE_USD, ""))[0] ?? "")
     } else if (id == "pace") {
-      settled(c, jevSetting.jevSettingLines(jevSetting.setJevPacePerMinute(jevSetting.JEV_DEFAULT_PACE_PER_MINUTE, ""))[1] ?? "")
+      settled(jevSetting.jevSettingLines(jevSetting.setJevPacePerMinute(jevSetting.JEV_DEFAULT_PACE_PER_MINUTE, ""))[1] ?? "")
     } else if (id == "ceiling") {
-      settled(c, jevSetting.jevSettingLines(jevSetting.setJevRequestCeiling(null, "off"))[2] ?? "")
+      settled(jevSetting.jevSettingLines(jevSetting.setJevRequestCeiling(null, "off"))[2] ?? "")
     } else {
-      settled(c, `crewmates ${rowValue(jevSetting.setJevSubagents(true), 3)}`)
+      settled(`crewmates ${rowValue(jevSetting.setJevSubagents(true), 3)}`)
     }
   } catch (e: jevSetting.Refused) {
-    refused(c, e.words)
+    refused(e.words)
   }
 }
 
@@ -517,25 +521,25 @@ function submit() uses files, shell, clock, secrets {
   }
   if (entry.kind == "key") {
     jevKey.storeJevApiKey(typed)
-    settled(open, keyStoredReceipt(c.envKey))
+    settled(keyStoredReceipt(c.envKey), true)
     return
   }
   try {
     if (entry.kind == "allowance") {
       const dollars = typed.startsWith("$") ? typed.slice(1) : typed
       const usd = numberOf(dollars)
-      settled(open, jevSetting.jevSettingLines(jevSetting.setJevAllowanceUsd(usd ?? -1.0, usd == null ? json.stringify(typed) : typedWords(dollars)))[0] ?? "")
+      settled(jevSetting.jevSettingLines(jevSetting.setJevAllowanceUsd(usd ?? -1.0, usd == null ? json.stringify(typed) : typedWords(dollars)))[0] ?? "", true)
     } else {
       const n = numberOf(typed)
       const count: int | null = n != null && n == Math.floor(n) ? Math.trunc(n) : null
       if (entry.kind == "pace") {
-        settled(open, jevSetting.jevSettingLines(jevSetting.setJevPacePerMinute(count, typedWords(typed)))[1] ?? "")
+        settled(jevSetting.jevSettingLines(jevSetting.setJevPacePerMinute(count, typedWords(typed)))[1] ?? "", true)
       } else {
-        settled(open, jevSetting.jevSettingLines(jevSetting.setJevRequestCeiling(count, typed.toLowerCase() == "off" ? "off" : typedWords(typed)))[2] ?? "")
+        settled(jevSetting.jevSettingLines(jevSetting.setJevRequestCeiling(count, typed.toLowerCase() == "off" ? "off" : typedWords(typed)))[2] ?? "", true)
       }
     }
   } catch (e: jevSetting.Refused) {
-    refused(open, e.words)
+    refused(e.words, true)
   }
 }
 
