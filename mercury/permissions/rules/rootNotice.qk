@@ -8,9 +8,9 @@ door function firstRootNotice(): bool {
   return true
 }
 
-function noteRootSovereign(mode: permissionMode.PermissionMode) uses files, shell, screen {
+function rootSovereignWords(mode: permissionMode.PermissionMode): string uses files, shell {
   if (mode != "sovereign" || files.system() == "windows" || shell.uid() != 0 || !firstRootNotice()) {
-    return
+    return ""
   }
-  screen.error("Running as root in sovereign mode: the agent can change any file on this machine without asking.")
+  return "Running as root in sovereign mode: the agent can change any file on this machine without asking."
 }

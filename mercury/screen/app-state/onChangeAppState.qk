@@ -3,7 +3,10 @@ function permissionModeChanged(oldMode: permissionMode.PermissionMode, newMode: 
     return
   }
   modeTransitions.auditModeChange(oldMode, newMode)
-  rootNotice.noteRootSovereign(newMode)
+  const asRoot = rootNotice.rootSovereignWords(newMode)
+  if (asRoot != "") {
+    chat.noticed("warning", asRoot)
+  }
 }
 
 function settingsChanged() uses files, shell {

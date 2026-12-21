@@ -48,6 +48,9 @@ function resolvePermissions(opts: Map<string, string[]>, runMode: bool): string 
     context = permissionSetup.stripDangerousPermissionsForFlow(context)
   }
   permissionDoor.setToolPermissionContext(context)
-  rootNotice.noteRootSovereign(context.mode)
+  const asRoot = rootNotice.rootSovereignWords(context.mode)
+  if (asRoot != "") {
+    screen.error(asRoot)
+  }
   return ""
 }
