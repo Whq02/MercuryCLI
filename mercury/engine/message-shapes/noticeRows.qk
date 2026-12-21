@@ -82,6 +82,11 @@ function taskNoticeBlocks(text: string): TaskNotice[] {
         details.push(value)
       }
     }
+    if (status == "message" && summary == prompts.MAIN_AGENT_MESSAGE_SUMMARY) {
+      const lines = noticeLines(tagged(piece, "message"))
+      found.push({ plate: `[${crew.LEAD}] message`, outcome: "", status, lines, count: lines.length, last: "", detail: "", fold: [], folded: false })
+      continue
+    }
     const said = named < 0 ? "" : summary.slice(named + 1).trim()
     const result = tagged(piece, "result") != "" ? tagged(piece, "result") : tagged(piece, "message")
     if (named >= 0 && head != "Background command \"") {
