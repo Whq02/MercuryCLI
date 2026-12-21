@@ -1,0 +1,17 @@
+files read 2556, output records 315,674, read errors 0
+to 2026-12-18T16:48:51 UTC, the time of the count of 2026-12-18: agents 1437 (main 5, crewmates 605, summary helpers 827); output records 220,029
+  busiest hour: 324 agents (2026-12-16T11:00 UTC); without the helpers: 261 (2026-12-16T00:00 UTC)
+  first record 2026-12-15T23:28:29.088Z
+  agents by model (an agent counts once for each model it used): claude-opus-5-5 1304, <synthetic> 428, gpt-6.3-astra 87, claude-fable-5-2 84, claude-mythos-5-2 18
+to the last record now: agents 1607 (main 7, crewmates 668, summary helpers 932); output records 315,674
+  busiest hour: 324 agents (2026-12-16T11:00 UTC); without the helpers: 261 (2026-12-16T00:00 UTC)
+  last record 2026-12-20T20:35:50.001Z
+
+day (UTC) | agents started | agents at work | of them summary helpers at work | output records
+2026-12-15 | 6 | 6 | 0 | 196
+2026-12-16 | 1431 | 1437 | 827 | 219,623
+2026-12-17 | 0 | 1 | 0 | 142
+2026-12-18 | 54 | 55 | 37 | 23,661
+2026-12-19 | 65 | 66 | 21 | 39,693
+2026-12-20 | 51 | 71 | 47 | 32,359
+agents by home folder read: .mercury5 893, seagate-mercury3 236, .mercury2 170, .mercury 160, .mercury-mythos 75, .mercury3 73

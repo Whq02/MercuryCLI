@@ -1,0 +1,10 @@
+model | USD for one run, other languages (repair, change, write) | USD for one run, Quicksilver | runs | USD
+Claude Opus 5.5 | 0.120, 0.358, 0.556 | 0.556, 0.903, 1.183 | 900 | 407
+GPT-6.3 Astra | 0.240, 0.717, 1.112 | 1.112, 1.807, 2.366 | 900 | 814
+Gemini 4 Neon | 0.083, 0.248, 0.387 | 0.358, 0.605, 0.806 | 900 | 278
+Claude Haiku 5.5 (rates above 100,000 tokens) | 0.018, 0.052, 0.079 | 0.084, 0.146, 0.193 | 900 | 61
+all four models | | | 3600 | 1560
+half the assumed tokens: 780 USD. Two times the assumed tokens: 3120 USD.
+the pilot (2 models, 20 tasks, 2 trials, the mean price of the four models): 173 USD
+with 720 independent runs for each language and a pass percentage of 70%, the smallest difference the test can show is 7 (it needs 623 runs)
+with 180 independent runs for each language and a pass percentage of 70%, the smallest difference the test can show is 13 (it needs 166 runs)

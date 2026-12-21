@@ -1,0 +1,12 @@
+0 idna       m1-idna-0                  9s exit 0 solved True | req 3+0 | in 27635 = plain 8 + written 2905 + read 24722 | out 676 | $0.0330
+0 alike      m1-alike-0                10s exit 0 solved True | req 3+0 | in 27092 = plain 8 + written 2742 + read 24342 | out 728 | $0.0332
+0 cachetools m1-cachetools-0           18s exit 0 solved True | req 4+0 | in 51892 = plain 10 + written 10662 + read 41220 | out 1600 | $0.0936
+0 far        m1-far-0                  19s exit 0 solved True | req 5+0 | in 49755 = plain 12 + written 4064 + read 45679 | out 1253 | $0.0546
+0 parse      m1-parse-0                13s exit 0 solved True | req 3+0 | in 27104 = plain 8 + written 2677 + read 24419 | out 828 | $0.0349
+0 schema     m1-schema-0               15s exit 0 solved True | req 5+0 | in 50820 = plain 12 + written 5064 + read 45744 | out 1181 | $0.0581
+0 rename     m1-rename-0               27s exit 0 solved True | req 8+0 | in 95866 = plain 18 + written 7954 + read 87894 | out 2231 | $0.1020
+0 sorteddict m1-sorteddict-0           16s exit 0 solved True | req 4+0 | in 38190 = plain 10 + written 3512 + read 34668 | out 904 | $0.0426
+0 three      m1-three-0                25s exit 0 solved True | req 5+0 | in 60105 = plain 12 + written 8012 + read 52081 | out 2072 | $0.0920
+0 tomli      m1-tomli-0                15s exit 0 solved True | req 6+0 | in 59482 = plain 14 + written 3810 + read 55658 | out 1076 | $0.0518
+0 xmltodict  m1-xmltodict-0            12s exit 0 solved True | req 5+0 | in 47444 = plain 12 + written 3483 + read 43949 | out 877 | $0.0438
+0 toolz      m1-toolz-0                32s exit 0 solved True | req 9+0 | in 106496 = plain 20 + written 7571 + read 98905 | out 2386 | $0.1054

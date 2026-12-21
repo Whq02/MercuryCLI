@@ -1,0 +1,17 @@
+Prices a million tokens, as the project's research files hold them. Each line was read on the maker's own page on the date it names.
+Read each price again on the day of a run.
+
+== research/anthropic-messages.md line 39 (R2)
+- prices a million tokens (base in / out / 5m write / 1h write / read): fable 5.2 and mythos 5.2 $8 / $40 / $10 / $16 / $0.20; opus 5.5 $4 / $20 / $5 / $8 / $0.20; sonnet 5.5 $2 / $10 / $2.50 / $4 / $0.10; haiku 5.5 $0.10 / $0.50 / $0.125 / $0.20 / $0.01 to 100k tokens, $0.50 / $2.50 / $0.625 / $1 / $0.05 over; fable 5.1 and mythos 5.1 $10 / $50 / $12.50 / $20 / $0.25; fable 5 and mythos 5 $10 / $50 / $12.50 / $20 / $1; opus 5, 4.8, 4.7, 4.6, 4.5 $5 / $25 / $6.25 / $10 / $0.50; sonnet 5 $2 / $10 / $2.50 / $4 / $0.20; sonnet 4.6 / 4.5 / 4 $3 / $15 / $3.75 / $6 / $0.30; haiku 4.5 $1 / $5 / $1.25 / $2 / $0.10. multipliers: 5m 1.25x, 1h 2x, read 0.1x except opus 5.5 and sonnet 5.5 0.05x and fable / mythos 5.1 and 5.2 0.025x. "The 5-minute cache saves money after one read, and the 1-hour cache after two." (pricing page). haiku 5.5: "A request's prompt length counts all of its input tokens, including cache reads and cache writes. … a request over the threshold pays the higher prices even when part of its prompt is a cache hit".
+
+== research/scoreboard.md line 11 (R2, read on platform.claude.com/docs/en/about-claude/pricing, 20 Dec 2026)
+Tokens by the o200k table (one ruler for all, not the provider's count). Cache by Anthropic's rule from each request's own cache marks. Dollars at the price sheet read on platform.claude.com/docs/en/about-claude/pricing on 20 Dec (per million: Sonnet 4.6 in 3, out 15, cache write 3.75, hit 0.30; Opus 5.5 4 / 20 / 5 / 0.20; Fable 5.2 8 / 40 / 10 / 0.20).
+
+== research/openai-responses.md line 95 (R1)
+- the prices (developers.openai.com/api/docs/pricing.md, read 19 dec): gpt-6.3-astra short context $8 in, $40 out, $0.40 cached, $10 30m write, $20 12h write; long context $16 / $60 / $0.80 / $20 / $40: "Above 272,000 input tokens, Long rates apply to all input and output tokens in that request". gpt-6.2-sol $2 / $10 / $0.10 / $2.50 / $5. Fast mode ("Priority processing was renamed Fast mode on July 30, 2026") doubles astra. "For GPT‑6.3 Astra, GPT‑6.2 Astra, and GPT‑6.2 Sol, these rates apply only to the Batch API. These models don't support Flex processing."; Batch halves astra ($4 / $20 / $0.20).
+
+== research/gemini-api.md line 48 (R2)
+gemini-4-neon $3 in / $15 out (thinking included) / $0.15 cached; gemini-4-hydrogen $1.50 / $7.50 / $0.075; gemini-4-carbon $4 / $20 / $0.20 ("not available on the Free tier"); gemini-helium $1.50 / $7.50 / $0.075; gemini-4-argon "deprecated … API requests from existing projects automatically route to Gemini Carbon. New projects cannot call gemini-4-argon." all 1M unified window with long decode.
+
+== research/zai.md line 24 (R3)
+• price: no write charge (new tokens "Billed at standard prices"). read: the cache page says "usually 50% of standard price"; the pricing table says less: GLM-5.4 input $1.4, cached $0.26, output $4.4 /M; "Cached Input Storage: Limited-time Free" · https://docs.z.ai/guides/overview/pricing.md · read 19 dec. the table is the number (main's glmPins GLM_PRICE_PINS equal, every row checked).

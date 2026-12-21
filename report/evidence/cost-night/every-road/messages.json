@@ -1,0 +1,83 @@
+{
+ "road": "messages",
+ "host": "api.anthropic.com",
+ "path": "/v1/messages",
+ "model": "claude-opus-5-5",
+ "system chars": 4357,
+ "1 sentences end the system text": true,
+ "1 sentences in first message": false,
+ "2 tools in full": 8,
+ "2 ChangeSet in full": false,
+ "2 held by the wire": 50,
+ "2 ChangeSet line in the deferred list": true,
+ "3 working set block": false,
+ "5 first message order": [
+  "deferred list",
+  "MCP",
+  "skills",
+  "session lines",
+  "environment",
+  "prompt"
+ ],
+ "5 session lines in system": false,
+ "6 marks": [
+  [
+   ".messages[0].content[2]",
+   "cache_control",
+   {
+    "type": "ephemeral",
+    "ttl": "1h"
+   }
+  ],
+  [
+   ".messages[0].content[5]",
+   "cache_control",
+   {
+    "type": "ephemeral"
+   }
+  ],
+  [
+   ".system[0]",
+   "cache_control",
+   {
+    "type": "ephemeral",
+    "ttl": "1h"
+   }
+  ],
+  [
+   ".tools[49]",
+   "cache_control",
+   {
+    "type": "ephemeral",
+    "ttl": "1h"
+   }
+  ]
+ ],
+ "6 cache fields": {},
+ "4 Grep result": "test_calc.py\n7:    def test_add(self):",
+ "system text ends": "ull request's body is a heredoc too, and the user gets the PR URL to open.\n\nAfter a change, run the test that the user names. Run all the tests only when no smaller test includes the change.",
+ "tools in full": [
+  "Bash",
+  "Glob",
+  "Grep",
+  "Read",
+  "Edit",
+  "Write",
+  "Eval",
+  "ToolSearch"
+ ],
+ "request keys": [
+  "diagnostics",
+  "max_tokens",
+  "messages",
+  "metadata",
+  "model",
+  "output_config",
+  "stream",
+  "system",
+  "thinking",
+  "tools"
+ ],
+ "system text holds 'Working directory:' at character": null,
+ "system text holds '# Memory' at character": null
+}

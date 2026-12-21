@@ -1,0 +1,9 @@
+preview 22b6ca832, windows arm64 guest (8 GB, 6 cores), a new tree with no .mercury: build.cmd from the seed
+The system cannot find the path specified.
+has .mercury
+build exit 0
+wall 80 s
+8d34ac24aca23db566df9e86dd59a5e415e6146bbcc2da4128bacd7694d2ee91
+8d34ac24aca23db566df9e86dd59a5e415e6146bbcc2da4128bacd7694d2ee91
+Mercury 2.0.0
+done 0

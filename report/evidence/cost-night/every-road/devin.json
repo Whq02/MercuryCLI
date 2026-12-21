@@ -1,0 +1,23 @@
+{
+ "road": "devin",
+ "host": "server.codeium.com",
+ "path": "/exa.api_server_pb.ApiServerService/GetChatMessage",
+ "body characters": 24997,
+ "position of each part in the body (-1: absent)": {
+  "You are Mercury": 89,
+  "After a change, run the test that the user names. Run all the tests only when no smaller test includes the change.": 7454,
+  "Deferred tools: available": 7632,
+  "ChangeSet — Preview one atomic refactor": 7845,
+  "# MCP server instructions": 8587,
+  "## Skills": 8875,
+  "Working directory:": 11644,
+  "# Working set": -1,
+  "# environment": 13719,
+  "TOOLCALL Grep": 12808,
+  "\"plan_id\"": -1
+ },
+ "1 sentences end the system text": true,
+ "2 ChangeSet in full": false,
+ "2 ChangeSet line in the deferred list": true,
+ "3 working set block": false
+}

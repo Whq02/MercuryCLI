@@ -1,0 +1,2 @@
+The charge on the second API key, from R2's ledger (tmp/R2/real/ledger-2.txt), read at 21:29 UTC on 2026-12-20: 28.170170 USD. R2 stopped all runs on that key at 21:30 UTC (board seq 4844), so this is the final charge.
+The charge on the third API key (17 USD from 21:34 UTC), from R2's ledger (tmp/R2/real/ledger-3.txt), read at 23:14 UTC on 2026-12-20: 13.172381 USD. R2 stopped all runs on that key at 23:13 UTC (board seq 5006), so this is its final charge.

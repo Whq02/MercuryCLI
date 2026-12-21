@@ -1,0 +1,14 @@
+== today's
+  start    footprint   804.5 MB (4 processes); resident: window 313.9 daemon 203.4 runner [265.2] = 782.5 MB
+  crew     footprint   864.4 MB (5 processes); resident: window 339.4 daemon 191.6 runner [326.7] = 857.7 MB
+  settled  footprint   560.9 MB (4 processes); resident: window 251.1 daemon 165.9 runner [250.0] = 667.0 MB
+  idle10   footprint   392.8 MB (3 processes); resident: window 257.6 daemon 166.6 runner [250.3] = 674.5 MB
+  peak footprint over the run 864.4 MB
+  cpu settled->idle10 (10.0 min): 5.46 s, 0.91% of a core: mercury  5.00; node --max-old-space-size=122 0.32; node /Users/user/.mercury/runt 0.13
+== ours
+  start    footprint    22.2 MB (10 processes); resident: window 42.2 daemon 24.1 runner [22.2] = 88.5 MB
+  crew     footprint    33.3 MB (10 processes); resident: window 43.3 daemon 24.7 runner [41.1] = 109.1 MB
+  settled  footprint    29.1 MB (9 processes); resident: window 44.0 daemon 24.7 runner [39.5] = 108.2 MB
+  idle10   footprint    24.7 MB (7 processes); resident: window 44.1 daemon 24.8 runner [39.6] = 108.5 MB
+  peak footprint over the run 72.5 MB
+  cpu settled->idle10 (10.0 min): 1.88 s, 0.31% of a core: qs-preview-22b6ca832  1.30; qs-preview-22b6ca832 --secrets /Volumes/BIWIN 0.41; qs-preview-22b6ca832 --secrets /Volumes/BIWIN 0.17

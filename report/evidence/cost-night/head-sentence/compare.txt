@@ -1,0 +1,7 @@
+request 1 of a headless run on the stand-in (model id claude-opus-5-5), main 61068d4e2 against main 476d7946b
+tools: 14975 characters, sha256 741a264f4af6c326a0dacd920c31bd45dab05290ad5a666c696c64537407a5c0 | 14975 characters, sha256 741a264f4af6c326a0dacd920c31bd45dab05290ad5a666c696c64537407a5c0 | equal: True
+system: 4241 characters, sha256 2b9f3e62329ef5f3c91a6b88d30c08ed53c25e214abc6509e43622d53e4fed72 | 4357 characters, sha256 6aa819108f533d98893d03d309b2efeb913a38a7ca63cb7bad35cef66f83ebfb
+constant reminder 1: 853 characters, sha256 958b88c42f867ed96b5b10d638956689a6af45a52a42c09d5dd1d282208738d5 | 853 characters, sha256 958b88c42f867ed96b5b10d638956689a6af45a52a42c09d5dd1d282208738d5 | equal: True
+constant reminder 2: 286 characters, sha256 ed84c4c8f4418492aba1b1a6562120654f73f7cc04a66db4cbf88cf5b8ee6e7f | 286 characters, sha256 ed84c4c8f4418492aba1b1a6562120654f73f7cc04a66db4cbf88cf5b8ee6e7f | equal: True
+constant reminder 3: 2767 characters, sha256 3a3ce3cbf272b2901d6206737e16d79063c712d107db61f0029c38d5eec02219 | 2767 characters, sha256 3a3ce3cbf272b2901d6206737e16d79063c712d107db61f0029c38d5eec02219 | equal: True
+system of 476d7946b = system of 61068d4e2 + '\n\nAfter a change, run the test that the user names. Run all the tests only when no smaller test includes the change.'

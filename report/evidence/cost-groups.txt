@@ -1,0 +1,6 @@
+arm | USD for one task in each group of 12 runs | all runs | USD for one task, all runs
+A | 0.0670 (12 runs), 0.0573 (12 runs), 0.0513 (12 runs) | 36 | 0.0585
+F | 0.0833 (12 runs), 0.0760 (12 runs), 0.0764 (12 runs) | 36 | 0.0786
+T | 0.0613 (12 runs), 0.0663 (12 runs), 0.0631 (12 runs) | 36 | 0.0636
+S | 0.0713 (12 runs), 0.0639 (12 runs), 0.0648 (12 runs) | 36 | 0.0666
+0 | 0.0621 (12 runs) | 12 | 0.0621

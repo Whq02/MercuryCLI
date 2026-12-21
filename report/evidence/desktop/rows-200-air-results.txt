@@ -1,0 +1,9 @@
+five paired 200-row runs on the Air (TIP 39r231, field commit 57f9de11e), today 1.1.10 against ours; elapsed = reviewstats.elapsed(loop-SIDE.jsonl, 200): from the first tool call to the last result, read from the stand-in records
+pair  today_s  ours_s  ratio  today_requests today_Computer_calls today_max_gap_s  ours_requests ours_Computer_calls
+1  228.43  1.397  163.5  206 204 1.82  8 5
+2  201.42  1.318  152.9  206 204 1.41  8 5
+3  199.54  1.342  148.7  206 204 1.25  8 5
+4  199.32  1.476  135.0  206 204 1.39  8 5
+5  199.06  1.444  137.9  206 204 1.16  8 5
+medians: today 199.54 s, ours 1.397 s, paired ratio 148.7
+check: no wait at a ceiling inside either side: the largest gap between two of today's requests is under 2 s in every pair, so its seconds are its own 204 Computer calls and the model turns between them; the shot.py ceiling wait is after the turn, outside elapsed

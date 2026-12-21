@@ -1,0 +1,6 @@
+pair 1: Mercury 1.1 230.52 s (206 requests), Mercury 2.0 1.652 s (8 requests), ratio 139.5
+pair 2: Mercury 1.1 203.66 s (206 requests), Mercury 2.0 1.857 s (8 requests), ratio 109.7
+pair 3: Mercury 1.1 201.59 s (206 requests), Mercury 2.0 1.782 s (8 requests), ratio 113.2
+pair 4: Mercury 1.1 201.46 s (206 requests), Mercury 2.0 1.784 s (8 requests), ratio 112.9
+pair 5: Mercury 1.1 201.32 s (206 requests), Mercury 2.0 1.880 s (8 requests), ratio 107.1
+medians: Mercury 1.1 201.59 s, Mercury 2.0 1.784 s, median paired ratio 112.9; ratios 107.1 to 139.5

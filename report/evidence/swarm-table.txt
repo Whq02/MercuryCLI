@@ -1,0 +1,32 @@
+the size of the swarm, from the session files (swarm-count.py, swarm-table.py)
+files read: mercury 2702, mercury-mythos 127, mercury2 1498, mercury3 409, mercury4 365, mercury5 1302, quicksilver 90, seagate-mercury 5098, seagate-mercury3 396
+agents with a model reply from 2026-12-15 on, in every home with no filter: 1079
+  of these, in this project's sessions: 923; in other sessions: 156
+  the other sessions' agents, by home and folder: mercury2 mercury tree 73; mercury2 other 30; mercury4 mercury tree 23; quicksilver other 20; quicksilver home folder 4; mercury3 mercury tree 4; mercury2 home folder 1; mercury home folder 1
+  this project's agents by depth: depth 1 875, main agent 48
+  summary helpers in this project's sessions, counted apart: 1111
+Crewmate launches in this project's records (calls of the Crewmate tool from 2026-12-15 on): 616
+most agents at work in one clock hour: 261 (2026-12-16 00:00 UTC)
+the five busiest hours: 2026-12-16 00:00 261; 2026-12-16 01:00 253; 2026-12-16 16:00 206; 2026-12-16 02:00 179; 2026-12-16 11:00 174
+most agents with a model reply in one minute: 192 (2026-12-16 00:59 UTC)
+hours of work of all agents (gaps between replies of 5 minutes or less): 1,507
+
+day (UTC) | agents started | agents at work | model replies of the agents | agents at work by home
+2026-12-15 | 6 | 6 | 89 | mercury2 4, mercury5 1, mercury-mythos 1
+2026-12-16 | 604 | 610 | 89,010 | mercury5 429, seagate-mercury3 80, mercury2 35, mercury 34, mercury-mythos 32
+2026-12-17 | 54 | 55 | 11,154 | mercury2 54, mercury-mythos 1
+2026-12-18 | 106 | 120 | 36,023 | mercury2 100, mercury 18, quicksilver 1, mercury-mythos 1
+2026-12-19 | 125 | 128 | 49,149 | mercury2 64, mercury 25, mercury3 20, quicksilver 19
+2026-12-20 | 27 | 77 | 42,460 | mercury2 42, mercury3 24, quicksilver 11
+
+model replies: agents 227,885; summary helpers 57,872; all 285,757; harness-made replies with no tokens: 1,058
+model | replies | input | output | cache read | cache write | USD at the providers' API prices
+claude-opus-5-5 | 173,384 | 11,843,218 | 232,532,450 | 56,633,251,401 | 1,267,054,836 | 24,733
+gpt-6.3-astra | 65,819 | 337,113,006 | 43,952,723 | 21,796,107,987 | 0 | 22,362
+claude-fable-5-2 | 37,519 | 1,185,756 | 56,012,983 | 14,014,711,962 | 185,971,021 | 7,508
+claude-mythos-5-2 | 6,598 | 164,232 | 8,913,028 | 2,487,792,951 | 24,812,932 | 1,188
+claude-sonnet-5-5 | 2,420 | 42,915 | 1,763,306 | 838,088,967 | 9,522,248 | 136
+claude-haiku-5-5 | 17 | 52 | 812 | 127,302 | 83,530 | 0
+all | 285,757 | 350,349,179 | 343,175,302 | 95,770,080,570 | 1,487,444,567 | 55,927
+model shares of the replies: claude-opus-5-5 60.7%, gpt-6.3-astra 23.0%, claude-fable-5-2 13.1%, claude-mythos-5-2 2.3%, claude-sonnet-5-5 0.8%, claude-haiku-5-5 0.0%
+replies sent on an API key: 3,042, at the same prices USD 578

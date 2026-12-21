@@ -1,0 +1,2 @@
+today's: key to the first byte drawn over 80 keys: median 2.8 ms, p90 6.8 ms; Enter to the first paint above the composer, each run: [39.4, 22.6, 78.8, 21.9] ms, median 31.0
+ours: key to the first byte drawn over 80 keys: median 0.7 ms, p90 0.9 ms; Enter to the first paint above the composer, each run: [1.4, 2.2, 1.4, 2.2] ms, median 1.8

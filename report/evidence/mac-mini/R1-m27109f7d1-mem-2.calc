@@ -1,0 +1,10 @@
+== today's
+  start    footprint   797.2 MB (4 processes); resident: window 319.6 daemon 205.0 runner [264.5] = 789.1 MB
+  crew     footprint   781.7 MB (5 processes); resident: window 316.8 daemon 183.2 runner [325.3] = 825.3 MB
+  settled  footprint   763.9 MB (4 processes); resident: window 364.4 daemon 185.5 runner [261.5] = 811.4 MB
+  peak footprint over the run 864.5 MB
+== ours
+  start    footprint    23.5 MB (10 processes); resident: window 42.0 daemon 24.3 runner [21.7] = 88.0 MB
+  crew     footprint    37.5 MB (12 processes); resident: window 43.0 daemon 24.9 runner [40.4] = 108.3 MB
+  settled  footprint    31.0 MB (9 processes); resident: window 44.0 daemon 24.9 runner [39.8] = 108.7 MB
+  peak footprint over the run 37.5 MB

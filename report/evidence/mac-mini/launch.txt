@@ -1,0 +1,26 @@
+R1-m27109f7d1-launch-1: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-1: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-2: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-2: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-3: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-3: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-4: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-4: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-5: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-5: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-6: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-6: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-7: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-7: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-8: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-8: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-9: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-9: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-10: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-10: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-11: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-11: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-12: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-12: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-13: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-13: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-14: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-14: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-15: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-15: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-16: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-16: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-17: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-17: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-18: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-18: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-19: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-19: t.json o.json loop-t.jsonl loop-o.jsonl]
+R1-m27109f7d1-launch-20: [0 of 1 steps equal; runs/R1-m27109f7d1-launch-20: t.json o.json loop-t.jsonl loop-o.jsonl]
+  today fresh home 20/20 probes in input · fork to face 960 [830-4931] ms · prompt 1026 [891-4989] ms · echo 1040 [911-5002] ms · key to echo 13 [9-60] ms
+  ours fresh home 20/20 probes in input · fork to face 27 [22-111] ms · prompt 71 [61-266] ms · echo 72 [62-267] ms · key to echo 2 [1-2] ms
+clock: 20 run(s) R1-m27109f7d1-launch-1,R1-m27109f7d1-launch-2,R1-m27109f7d1-launch-3,R1-m27109f7d1-launch-4,R1-m27109f7d1-launch-5,R1-m27109f7d1-launch-6,R1-m27109f7d1-launch-7,R1-m27109f7d1-launch-8,R1-m27109f7d1-launch-9,R1-m27109f7d1-launch-10,R1-m27109f7d1-launch-11,R1-m27109f7d1-launch-12,R1-m27109f7d1-launch-13,R1-m27109f7d1-launch-14,R1-m27109f7d1-launch-15,R1-m27109f7d1-launch-16,R1-m27109f7d1-launch-17,R1-m27109f7d1-launch-18,R1-m27109f7d1-launch-19,R1-m27109f7d1-launch-20; ms from the key to the screen whole (the last paint that changed more than 3 rows), median [min-max]; first = the first byte painted
+load at the keys, each run (today's and ours run side by side in each, so a run is one pair): R1-m27109f7d1-launch-1: 8.8-9.3; R1-m27109f7d1-launch-2: 9.0-9.3; R1-m27109f7d1-launch-3: 9.3-9.3; R1-m27109f7d1-launch-4: 9.0-9.0; R1-m27109f7d1-launch-5: 9.1-10.1; R1-m27109f7d1-launch-6: 10.0-10.0; R1-m27109f7d1-launch-7: 10.2-11.0; R1-m27109f7d1-launch-8: 11.1-11.1; R1-m27109f7d1-launch-9: 11.7-11.7; R1-m27109f7d1-launch-10: 12.6-13.0; R1-m27109f7d1-launch-11: 12.8-12.8; R1-m27109f7d1-launch-12: 12.6-12.6; R1-m27109f7d1-launch-13: 11.7-12.2; R1-m27109f7d1-launch-14: 11.5-11.5; R1-m27109f7d1-launch-15: 11.1-11.1; R1-m27109f7d1-launch-16: 10.4-10.6; R1-m27109f7d1-launch-17: 10.3-10.3; R1-m27109f7d1-launch-18: 10.0-10.0; R1-m27109f7d1-launch-19: 9.9-9.9; R1-m27109f7d1-launch-20: 10.8-10.8  OVER 6: not a clean number
+  'start'                            today whole 1026 [891-4989]  first 265 [235-343]  n=20  blank>other>face>other>chat  CARD OR BLANK
+  'start'                            ours  whole    94 [61-346]  first  20 [15-107]  n=20  blank>other>chat>face>other>chat  CARD OR BLANK

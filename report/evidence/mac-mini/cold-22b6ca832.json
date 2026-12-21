@@ -1,0 +1,21 @@
+{
+ "ref": "22b6ca832",
+ "commit": "22b6ca832bc13cb2da20961ae8cb037abaf1b01f",
+ "clone_seconds": 1.2,
+ "build_seconds": 36.3,
+ "exit": 0,
+ "built": true,
+ "largest_process_max_rss_mb": 3618.1,
+ "tree_peak_footprint_mb": 3604.9,
+ "at_peak": {
+  "12071": 1.2,
+  "12075": 1.6,
+  "12096": 2.2,
+  "12233": 3600.0
+ },
+ "load_at_end": [
+  12.64892578125,
+  9.4853515625,
+  9.57958984375
+ ]
+}

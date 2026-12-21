@@ -1,0 +1,73 @@
+run	arm	harness_build	task	solved	requests	plain_input	written_5m	written_1h	read	output	thinking	dollars	wall_s	peak_rss_mib
+fin1-alike-A	A	omp 19.8.6	alike	True	5	12	3905	0	74569	1073	0	0.055947	13.9	341
+fin1-alike-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	alike	True	4	10	2694	0	38738	810	0	0.037458	11.7	38
+fin1-cachetools-A	A	omp 19.8.6	cachetools	True	4	10	8430	0	64303	1132	184	0.077691	13.8	358
+fin1-cachetools-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	cachetools	True	6	14	7404	0	71041	1908	378	0.089444	22.3	37
+fin1-far-A	A	omp 19.8.6	far	True	5	12	5265	0	77218	922	0	0.060257	13.4	368
+fin1-far-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	far	True	4	10	3500	0	40663	982	33	0.045313	14.8	35
+fin1-idna-A	A	omp 19.8.6	idna	True	4	10	2193	0	57320	676	0	0.035989	9.1	363
+fin1-idna-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	idna	True	3	8	2703	0	28790	738	13	0.034065	9.5	37
+fin1-parse-A	A	omp 19.8.6	parse	True	3	8	2055	0	42849	723	89	0.033337	9.4	341
+fin1-parse-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	parse	True	3	8	2319	0	28042	783	93	0.032895	9.1	37
+fin1-rename-A	A	omp 19.8.6	rename	True	8	18	8215	0	137306	2836	466	0.125328	31.5	362
+fin1-rename-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	rename	True	7	16	8390	0	81001	1952	293	0.097254	22.3	35
+fin1-schema-A	A	omp 19.8.6	schema	True	4	10	3434	0	59518	868	97	0.046474	13.3	357
+fin1-schema-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	schema	True	4	10	3530	0	39434	900	106	0.043577	12.2	38
+fin1-sorteddict-A	A	omp 19.8.6	sorteddict	True	4	10	2935	0	58367	1037	101	0.047128	12.8	354
+fin1-sorteddict-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	sorteddict	True	4	10	3375	0	39892	948	66	0.043853	13.0	38
+fin1-three-A	A	omp 19.8.6	three	True	6	14	6385	0	101640	1348	96	0.079269	18.1	369
+fin1-three-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	three	True	8	18	5634	0	94572	2217	380	0.091496	27.6	34
+fin1-tomli-A	A	omp 19.8.6	tomli	True	5	12	4435	0	77018	971	19	0.057047	13.7	345
+fin1-tomli-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	tomli	True	5	12	3882	0	51693	1070	53	0.051197	15.1	37
+fin1-toolz-A	A	omp 19.8.6	toolz	True	4	10	4947	0	61664	1296	181	0.063028	15.4	340
+fin1-toolz-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	toolz	True	3	8	6603	0	32201	970	141	0.058887	11.6	34
+fin1-xmltodict-A	A	omp 19.8.6	xmltodict	True	5	12	2762	0	74751	802	11	0.044848	12.2	335
+fin1-xmltodict-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	xmltodict	True	4	10	2884	0	39239	736	0	0.037028	11.7	37
+fin2-alike-A	A	omp 19.8.6	alike	True	5	12	2493	0	73199	930	40	0.045753	25.0	363
+fin2-alike-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	alike	True	4	10	2450	0	37931	782	0	0.035516	31.9	38
+fin2-cachetools-A	A	omp 19.8.6	cachetools	True	5	12	8046	0	85339	1231	353	0.081966	29.2	352
+fin2-cachetools-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	cachetools	True	5	12	11666	0	66538	1806	347	0.107806	34.9	39
+fin2-far-A	A	omp 19.8.6	far	True	5	12	5499	0	77067	981	85	0.062576	20.7	351
+fin2-far-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	far	True	4	10	5244	0	41689	1325	141	0.061098	28.4	38
+fin2-idna-A	A	omp 19.8.6	idna	True	5	12	2120	0	72891	642	0	0.038066	15.4	359
+fin2-idna-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	idna	True	3	8	1881	0	27923	625	0	0.027522	8.7	34
+fin2-parse-A	A	omp 19.8.6	parse	True	4	10	2080	0	58356	814	126	0.038391	13.4	365
+fin2-parse-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	parse	True	4	10	2426	0	38467	756	25	0.034983	12.2	36
+fin2-rename-A	A	omp 19.8.6	rename	True	4	10	3102	0	58465	1339	251	0.054023	23.9	366
+fin2-rename-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	rename	True	7	16	7432	0	83488	1925	217	0.092422	25.4	36
+fin2-schema-A	A	omp 19.8.6	schema	True	4	10	3550	0	59632	1001	67	0.049736	14.4	376
+fin2-schema-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	schema	True	4	10	3408	0	39673	906	108	0.043135	11.6	35
+fin2-sorteddict-A	A	omp 19.8.6	sorteddict	True	4	10	3179	0	59313	901	54	0.045818	12.8	359
+fin2-sorteddict-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	sorteddict	True	4	10	3352	0	39892	907	78	0.042918	14.1	38
+fin2-three-A	A	omp 19.8.6	three	True	6	14	6235	0	100964	1688	141	0.085184	20.6	379
+fin2-three-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	three	True	9	16	7227	0	85372	2293	226	0.099133	32.9	38
+fin2-tomli-A	A	omp 19.8.6	tomli	True	6	14	3670	0	93323	982	6	0.056711	18.6	358
+fin2-tomli-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	tomli	True	6	14	3918	0	63829	1093	30	0.054272	19.6	38
+fin2-toolz-A	A	omp 19.8.6	toolz	True	4	10	5280	0	62074	1112	58	0.061095	14.6	349
+fin2-toolz-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	toolz	True	6	14	5695	0	68759	1748	256	0.077243	23.0	35
+fin2-xmltodict-A	A	omp 19.8.6	xmltodict	True	7	16	3159	0	107813	1046	33	0.058342	17.8	345
+fin2-xmltodict-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	xmltodict	True	4	10	2967	0	39397	786	25	0.038474	11.3	37
+fin3-alike-A	A	omp 19.8.6	alike	True	6	14	3783	0	92359	1217	31	0.061783	16.4	357
+fin3-alike-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	alike	True	4	10	3470	0	39079	960	27	0.044406	13.1	38
+fin3-cachetools-A	A	omp 19.8.6	cachetools	True	4	10	8279	0	63847	1426	452	0.082724	16.9	363
+fin3-cachetools-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	cachetools	True	5	12	9864	0	63589	1718	340	0.096446	20.0	38
+fin3-far-A	A	omp 19.8.6	far	True	5	12	4471	0	76376	969	52	0.057058	13.3	346
+fin3-far-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	far	True	5	12	3822	0	52252	1122	65	0.052048	17.5	38
+fin3-idna-A	A	omp 19.8.6	idna	True	5	12	1827	0	72535	733	49	0.03835	10.6	351
+fin3-idna-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	idna	True	3	8	2497	0	28300	731	0	0.032797	8.6	37
+fin3-parse-A	A	omp 19.8.6	parse	True	3	8	2014	0	42849	726	70	0.033192	9.3	347
+fin3-parse-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	parse	True	3	8	2321	0	28044	761	89	0.032466	9.3	37
+fin3-rename-A	A	omp 19.8.6	rename	True	7	16	6479	0	115054	2236	582	0.10019	30.8	379
+fin3-rename-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	rename	True	8	18	7767	0	93539	2054	287	0.098695	21.7	37
+fin3-schema-A	A	omp 19.8.6	schema	True	5	12	3355	0	74494	889	89	0.049502	12.1	355
+fin3-schema-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	schema	True	4	10	3647	0	39673	1041	77	0.04703	11.7	37
+fin3-sorteddict-A	A	omp 19.8.6	sorteddict	True	4	10	2985	0	59025	999	108	0.04675	12.1	351
+fin3-sorteddict-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	sorteddict	True	4	10	3305	0	39880	900	53	0.042541	11.5	37
+fin3-three-A	A	omp 19.8.6	three	True	6	14	6328	0	101456	1572	114	0.083427	19.9	375
+fin3-three-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	three	True	9	16	6771	0	84947	2233	497	0.095568	32.1	39
+fin3-tomli-A	A	omp 19.8.6	tomli	True	5	12	3917	0	76437	973	35	0.05438	22.3	368
+fin3-tomli-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	tomli	True	5	12	3887	0	51242	912	0	0.047971	22.6	38
+fin3-toolz-A	A	omp 19.8.6	toolz	True	4	10	6250	0	63098	1093	58	0.06577	13.6	366
+fin3-toolz-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	toolz	True	3	8	6437	0	32201	1119	154	0.061037	15.3	34
+fin3-xmltodict-A	A	omp 19.8.6	xmltodict	True	6	14	3421	0	91459	1105	24	0.057553	15.5	371
+fin3-xmltodict-z	z	ours 61068d4e2 (main at 21:26, the last comparison)	xmltodict	True	4	10	2970	0	39397	748	0	0.037729	14.5	38
