@@ -307,7 +307,7 @@ function anonymousDownloadAsset(asset: ChannelAsset, destDir: string): ghRelease
   try {
     files.write(paths.join(filesPath.style(), destDir, asset.name), response.body)
   } catch (e: files.NotFound | files.Denied) {
-    return { state: "failed", note: `download of ${asset.name} failed: ${e.path} could not be written`, remedy: rerun }
+    return { state: "failed", note: `download of ${asset.name} failed: ${prompts.adapterNotWritten(e.path, e.kind == "Denied" ? e.code : "")}`, remedy: `free disk space and rerun \`${product.binaryName()} update\` \u{2014} nothing was activated` }
   }
   return { state: "ok" }
 }
