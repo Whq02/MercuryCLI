@@ -15,7 +15,7 @@ import { passedOver } from '../errors/passedOver.js'
 import { sleep } from '../async/sleep.js'
 import { startInterval, startTimeout, stopInterval } from '../async/timers.js'
 import { familyHomes } from '../profiles/profiles.js'
-import { getMercuryHome } from '../environment/envUtils.js'
+import { canonicalHomeSpelling, defaultMercuryHome, getMercuryHome } from '../environment/envUtils.js'
 import { daemonControlRpc, readDaemonState } from '../../daemon/control/controlSocket.js'
 import { isProcessAlive } from '../../daemon/control/ownerWatch.js'
 import { stopEveryDaemon } from '../../daemon/control/stopDaemons.js'
@@ -46,9 +46,14 @@ const PROGRESS_EVERY_MS = 150
 const STAGING_PREFIX = 'mercury-port-over-'
 const STAGING_OWNER = 'owner'
 const STAGING_OUTLIVED_MS = 24 * 60 * 60 * 1000
+const OLD_LINE_PINS = new Set(['MERCURY_VERSIONS_DIR', 'MERCURY_CONFIG_DIR', 'MERCURY_HOME'])
+
+function inFirstHome(): boolean {
+  return getMercuryHome() === canonicalHomeSpelling(defaultMercuryHome())
+}
 
 export function portsOver(): boolean {
-  return resolveInstallProvenance().kind !== 'development'
+  return resolveInstallProvenance().kind !== 'development' && inFirstHome()
 }
 
 export function movedTo(): string | null {
@@ -58,7 +63,7 @@ export function movedTo(): string | null {
 
 export function handsOverTo(): string | null {
   const { kind } = resolveInstallProvenance()
-  return kind === 'homebrew' || kind === 'npm' ? movedTo() : null
+  return (kind === 'homebrew' || kind === 'npm') && inFirstHome() ? movedTo() : null
 }
 
 async function removeLeftStagings(): Promise<void> {
@@ -215,8 +220,12 @@ async function endDaemons(running: number | null, door: number | null): Promise<
   return !(await stillThere())
 }
 
+function withoutOldPins(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !OLD_LINE_PINS.has(name.toUpperCase())))
+}
+
 function handedEnv(): NodeJS.ProcessEnv {
-  return scrubSessionEnvStamps(subprocessEnv()).env
+  return withoutOldPins(scrubSessionEnvStamps(subprocessEnv()).env)
 }
 
 function run(spec: { file: string; args: readonly string[]; windowsVerbatimArguments?: boolean }, output: PortOverSink['output']): Promise<{ code: number | null; error?: string }> {
@@ -239,7 +248,7 @@ function run(spec: { file: string; args: readonly string[]; windowsVerbatimArgum
 }
 
 export function startNewMercury(command: string, args: readonly string[]): number {
-  const env = { ...scrubSessionEnvStamps(hostEnv()).env, MERCURY_MOVED_FROM: MACRO.VERSION }
+  const env = { ...withoutOldPins(scrubSessionEnvStamps(hostEnv()).env), MERCURY_MOVED_FROM: MACRO.VERSION }
   if (process.platform !== 'win32' && typeof process.execve === 'function') process.execve(command, [command, ...args], env)
   const spec = shellBinarySpec(command, [...args], hostEnv().ComSpec)
   const ran = spawnSync(spec.file, spec.args, { stdio: 'inherit', env, ...(spec.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}) })
