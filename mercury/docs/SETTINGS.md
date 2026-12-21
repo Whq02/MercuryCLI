@@ -34,8 +34,10 @@ of the three user-owned sources load; flag settings and managed policy still
 apply. Permission denies and managed locks remain binding.
 
 **Profiles**, the last row of the home screen, makes a second
-config home beside the first (`~/.mercury2`) and a `mercury2` command that
-starts Mercury in it. A profile has its own logins, settings, history and
+config home beside the first (`~/.quicksilver2`, or `%LOCALAPPDATA%\Quicksilver2`
+on Windows) and a `quicksilver2` command that starts Mercury in it. Only the
+default profile takes over the settings and sign-ins from Mercury 1.1.
+A profile has its own logins, settings, history and
 memory; the program, downloaded browser builds and your project folders, their
 instruction files among them, are shared, and every profile reads your own
 `MERCURY.md` and `rules` folder from the first home. Each new profile starts on
