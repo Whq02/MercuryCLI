@@ -210,42 +210,53 @@ function writeDoorRecord(held: HeldDoorLock, change: DoorChange): DoorRecord use
   return { ...record, offRequested: record.offRequested && !record.on && record.agreedAt != null }
 }
 
-function carried(from: string, to: string) uses files {
-  const text = files.read(from) catch {
-    return
+type DoorCopy = { path: string, text: string, before: string | null }
+
+function doorCopies(theirs: string, ours: string): DoorCopy[] uses files fails NotFound | Denied | json.BadJson {
+  const entries = files.list(theirs)
+  let names: string[] = []
+  if (entries.some(entry => entry.name == AWAY)) {
+    for (const entry of files.list(joined(theirs, AWAY))) {
+      if (entry.kind == "file" && entry.name.endsWith(".json")) {
+        names.push(joined(AWAY, entry.name))
+      }
+    }
   }
-  try {
-    made(paths.dirname(gitRoot.style(), to))
-    files.write(to, text)
-    files.chmod(to, 0o600)
-  } catch (e: NotFound | Denied) {
+  if (entries.some(entry => entry.name == REVS)) names.push(REVS)
+  let copies: DoorCopy[] = []
+  for (const name of names) {
+    const text = files.read(joined(theirs, name))
+    json.parse(text)
+    const path = joined(ours, name)
+    const before: string | null = files.read(path) catch (e: NotFound) { null }
+    copies.push({ path, text, before })
   }
+  return copies
 }
 
 function takenOver(theirs: string, ours: string) uses files, shell, clock, random {
-  if (folders.exists(doorRecordPath(ours))) {
-    return
-  }
-  const read = readDoorRecord(theirs) catch {
-    return
-  }
-  if (read == null) {
-    return
-  }
+  if (folders.exists(doorRecordPath(ours)) || !folders.exists(doorRecordPath(theirs))) return
   const held = familyDoorLock(ours)
-  if (held == null) {
-    return
-  }
-  const away = joined(theirs, AWAY)
-  for (const entry of listed(away)) {
-    if (entry.kind == "file" && entry.name.endsWith(".json")) {
-      carried(joined(away, entry.name), joined(joined(ours, AWAY), entry.name))
-    }
-  }
-  carried(joined(theirs, REVS), joined(ours, REVS))
+  if (held == null) return
+  let written: DoorCopy[] = []
   try {
-    fileStore.publishAtomicSync(doorRecordPath(ours), `${recordJson({ ...read, appTakenAt: null, app: null, host: null })}\n`, { mode: 0o600 })
-  } catch (e: durablePublish.DurablePublishError) {
+    const read = readDoorRecord(theirs)
+    if (read != null && readDoorRecord(ours) == null) {
+      for (const copy of doorCopies(theirs, ours)) {
+        made(paths.dirname(gitRoot.style(), copy.path))
+        fileStore.publishAtomicSync(copy.path, copy.text, { mode: 0o600, parent: "must-stand" })
+        written.push(copy)
+      }
+      fileStore.publishAtomicSync(doorRecordPath(ours), `${recordJson({ ...read, appTakenAt: null, app: null, host: null })}\n`, { mode: 0o600 })
+    }
+  } catch (e: NotFound | Denied | json.BadJson | Unreadable | durablePublish.DurablePublishError) {
+    for (const copy of written) {
+      if (copy.before == null) {
+        files.remove(copy.path) catch {}
+      } else {
+        fileStore.publishAtomicSync(copy.path, copy.before, { mode: 0o600 }) catch {}
+      }
+    }
   }
   releaseDoorLock(held)
 }
