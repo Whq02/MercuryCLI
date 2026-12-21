@@ -124,7 +124,7 @@ function taskChannel(text: string, pool: mnemeLookup.LookupCandidate[], now: int
   return scores
 }
 
-function channelScores(chunks: string[], pool: mnemeLookup.LookupCandidate[], now: int, dir: string): Map<string, float> uses files, shell, clock {
+function channelScores(chunks: string[], pool: mnemeLookup.LookupCandidate[], now: int, dir: string, semantic: bool): Map<string, float> uses files, shell, clock {
   let words: Map<string, float> = new Map()
   let meaning: Map<string, float> = new Map()
   for (const chunk of [...new Set(chunks)]) {
@@ -135,7 +135,7 @@ function channelScores(chunks: string[], pool: mnemeLookup.LookupCandidate[], no
       const known = words.get(lexical[rank].id) ?? ZERO
       words.set(lexical[rank].id, score > known ? score : known)
     }
-    const ranked = mnemeLookup.semanticRanking(chunk, pool, dir)
+    const ranked = semantic ? mnemeLookup.semanticRanking(chunk, pool, dir) : []
     for (let rank = 0; rank < ranked.length; rank += 1) {
       const score = ONE / (FUSE_K + rank + 1)
       const known = meaning.get(ranked[rank]) ?? ZERO
@@ -163,11 +163,11 @@ function byScore(a: StartScored, b: StartScored): int {
   return a.candidate.lookup.id < b.candidate.lookup.id ? -1 : a.candidate.lookup.id > b.candidate.lookup.id ? 1 : 0
 }
 
-function chooseAtStart(candidates: StartCandidate[], chunks: string[], limit: int, pinnedChars: int, now: int, prompt: string): StartChoice uses files, shell, clock {
+function chooseAtStart(candidates: StartCandidate[], chunks: string[], limit: int, pinnedChars: int, now: int, prompt: string, semantic: bool): StartChoice uses files, shell, clock {
   const pool = candidates.map(candidate => candidate.lookup)
   const dir = mnemePaths.mnemeLibraryDir() ?? ""
-  const promptHits = taskChannel(prompt, pool, now, dir, true)
-  const fallback: Map<string, float> = promptHits.size > 0 ? new Map() : channelScores(chunks, pool, now, dir)
+  const promptHits = taskChannel(prompt, pool, now, dir, semantic)
+  const fallback: Map<string, float> = promptHits.size > 0 ? new Map() : channelScores(chunks, pool, now, dir, semantic)
   let scored: StartScored[] = []
   for (const candidate of candidates) {
     const id = candidate.lookup.id
@@ -285,7 +285,7 @@ function memoryAtStartRowWords(status: MemoryAtStartStatus): string {
   return `${pins == null ? "" : `${pins} and `}${rodeWords(status, "note")} loaded${pending}`
 }
 
-function composeMemoryAtStart(prompt: string, sessionId: string, root: string, now: int): string | null uses files, shell, clock {
+function composeMemoryAtStart(prompt: string, sessionId: string, root: string, now: int, semantic: bool): string | null uses files, shell, clock {
   if (!mnemePaths.isMnemeEnabled()) {
     return null
   }
@@ -322,7 +322,7 @@ function composeMemoryAtStart(prompt: string, sessionId: string, root: string, n
   const state = facts.length + notes.length > 0 ? entryState.readProjectState(previous, root, now) : null
   const choice: StartChoice = state == null
     ? { rode: [], left: [], limit: 0, pinnedChars: pinned.chars, used: 0 }
-    : chooseAtStart(facts.concat(notes), entryState.stateQuery(state, root), mnemeUsage.startTextLimit(), pinned.chars, now, prompt)
+    : chooseAtStart(facts.concat(notes), entryState.stateQuery(state, root), mnemeUsage.startTextLimit(), pinned.chars, now, prompt, semantic)
   const consolidated = facts.filter(candidate => !candidate.lookup.pending).length
   const status: MemoryAtStartStatus = {
     limit: choice.limit,
@@ -373,13 +373,13 @@ function memoryAtStartKey(prompt: string): string uses files, shell, random {
   return `${processState.getSessionId()}:${prompt.trim() == "" ? "preview" : "request"}${mnemePaths.isMnemeEnabled() ? "" : ":off"}`
 }
 
-function memoryAtStartForSession(prompt: string): string | null uses files, shell, clock, random {
-  const key = memoryAtStartKey(prompt)
+function memoryAtStartForSession(prompt: string, semantic: bool): string | null uses files, shell, clock, random {
+  const key = semantic ? memoryAtStartKey(prompt) : `${memoryAtStartKey(prompt)}:lexical`
   const known = composedFor(key)
   if (known != null) {
     return known == "" ? null : known
   }
-  const composed = composeMemoryAtStart(prompt, processState.getSessionId(), filesCwd.getOriginalCwd(), clock.now())
+  const composed = composeMemoryAtStart(prompt, processState.getSessionId(), filesCwd.getOriginalCwd(), clock.now(), semantic)
   keepComposed(key, composed ?? "")
   return composed
 }

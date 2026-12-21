@@ -184,7 +184,7 @@ function memorySwitchKey(): string uses files, shell {
 }
 
 function memoryAtStartSpec(task: string): systemPromptSections.SystemPromptSection {
-  return systemPromptSections.keyedSystemPromptSection("memory_at_start", () => entryKnapsack.memoryAtStartKey(task), () => entryKnapsack.memoryAtStartForSession(task), "session")
+  return systemPromptSections.keyedSystemPromptSection("memory_at_start", () => entryKnapsack.memoryAtStartKey(task), () => entryKnapsack.memoryAtStartForSession(task, true), "session")
 }
 
 function entryPageSpec(entryPage: string | null): systemPromptSections.SystemPromptSection {
