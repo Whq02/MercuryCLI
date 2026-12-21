@@ -2,12 +2,8 @@ const INCLUDE_DEPTH = 16
 
 type Rendered = { content: string, numLines: int }
 
-function homeDir(): string uses shell {
-  return shell.env("HOME") ?? ""
-}
-
-function sshUserConfigPath(): string uses shell {
-  return `${homeDir()}/.ssh/config`
+function sshUserConfigPath(): string uses files, shell {
+  return `${filesPath.homedir()}/.ssh/config`
 }
 
 function sshSystemConfigPath(): string uses files, shell {
@@ -59,7 +55,7 @@ function wild(text: string): bool {
 }
 
 function includedFiles(pattern: string, base: string, mut unread: string[]): string[] uses files, shell {
-  const home = pattern == "~" || pattern.startsWith("~/") ? `${homeDir()}${pattern.slice(1)}` : pattern
+  const home = pattern == "~" || pattern.startsWith("~/") ? `${filesPath.homedir()}${pattern.slice(1)}` : pattern
   const whole = home.startsWith("/") ? home : `${base}/${home}`
   if (!wild(whole)) {
     return [whole]
