@@ -210,6 +210,8 @@ function owned(c: useComposerState.Composer, action: string, facts: useComposerS
       return useComposerKeybindings.handleExternalEditor(c, facts)
     case "chat:stash":
       return useComposerKeybindings.handleStash(c, facts)
+    case "chat:newline":
+      return edited(changed(c, input.insert(c.input, "\n")))
     case "chat:imagePaste":
       return { composer: c, act: "clipboardImage", text: "" }
     case "chat:killAgents":
