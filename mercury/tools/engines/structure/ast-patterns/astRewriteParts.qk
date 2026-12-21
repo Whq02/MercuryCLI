@@ -1,5 +1,9 @@
 const ANON_IN_REWRITE = regex.compile("\\$\\$\\$(?![A-Z_])|(?<!\\$)\\$_(?![A-Za-z0-9_])", "")
 const WHITESPACE = regex.compile("\\s+", "")
+const TOKENS = regex.compile("([\"'`])(\\$[A-Z_][A-Z0-9_]*)\\1|\\$\\$\\$[A-Z_][A-Z0-9_]*|\\$[A-Z_][A-Z0-9_]*|\\w+|\\S", "")
+const WORD_START = regex.compile("^\\w", "")
+
+const MOST_CELLS = 40000
 
 type AstRewriteRule = { pattern: string, rewrite: string }
 
@@ -18,6 +22,10 @@ type AstRewriteFile = { rel: string, abs: string, lang: string, matchCount: int,
 type AstRewritePlan = { token: string, files: AstRewriteFile[], matchCount: int, unchangedMatches: int, inPlaceMatches: int, search: astPatternSearch.AstSearchResult, batch: AstBatchDetails | null, leftOut: astRender.LeftOut[] }
 
 type Shape = { pt: treesitter.Tree, pat: int, rt: treesitter.Tree, rw: int, standIn: regex.Regex | null }
+
+type Token = { text: string, capture: bool, start: int, end: int }
+
+type Laid = { edits: structureTransform.Edit[], passed: structureTransform.Edit[] }
 
 type UnifiedDiff = { text: string, omittedLines: int }
 
@@ -121,6 +129,106 @@ function alignEdits(shape: Shape, p: int, r: int, ct: treesitter.Tree, c: int, c
   return ci == ck.length
 }
 
+function tokens(text: string): Token[] {
+  return regex.all(TOKENS, text).map(m => {
+    const written = regex.group(m, text, 2) ?? text.slice(m.start, m.end)
+    return { text: written, capture: written.length > 1 && written[0] == "$", start: m.start, end: m.end }
+  })
+}
+
+function common(a: Token[], b: Token[]): [int, int][] {
+  const wide = b.length + 1
+  let longest: int[] = repeat(0, (a.length + 1) * wide)
+  for (let i = a.length - 1; i >= 0; i -= 1) {
+    for (let j = b.length - 1; j >= 0; j -= 1) {
+      longest[i * wide + j] = a[i].text == b[j].text ? longest[(i + 1) * wide + j + 1] + 1 : math.max(longest[(i + 1) * wide + j], longest[i * wide + j + 1])
+    }
+  }
+  let pairs: [int, int][] = []
+  let i = 0
+  let j = 0
+  while (i < a.length && j < b.length) {
+    if (a[i].text == b[j].text) {
+      pairs.push([i, j])
+      i += 1
+      j += 1
+    } else if (longest[(i + 1) * wide + j] >= longest[i * wide + j + 1]) i += 1
+    else j += 1
+  }
+  return pairs
+}
+
+function inserted(after: int, next: int, lead: string, text: string, trail: string): structureTransform.Edit {
+  if (after == next) return { start: after, end: after, newText: `${lead}${text}${trail}` }
+  return lead != "" && trail == "" ? { start: next, end: next, newText: text } : { start: after, end: after, newText: `${lead}${text}` }
+}
+
+function laid(before: string, m: astPatternSearch.AstMatch, comments: structureTransform.Edit[], pattern: string, rewrite: string): Laid | null {
+  const old = tokens(pattern)
+  const put = tokens(rewrite)
+  if (old.length * put.length > MOST_CELLS) return null
+  let passed: structureTransform.Edit[] = []
+  let spans: Token[] = []
+  let at = m.startIndex
+  for (let k = 0; k <= old.length; k += 1) {
+    const token = k < old.length ? old[k] : null
+    const captured = token != null && token.capture ? m.captures.find(c => c.key == token.text) : null
+    if (token != null && token.capture && captured == null) return null
+    const seen = captured != null && old.findIndex(other => other.text == captured.key) < k
+    const wanted = captured != null ? captured.text : token == null ? "" : token.text
+    while (true) {
+      while (at < m.endIndex && before[at].trim() == "") at += 1
+      if (wanted == "" && token != null) break
+      if (token != null && (captured != null && !seen ? at == captured.startIndex : before.startsWith(wanted, at) && !(regex.test(WORD_START, wanted) && regex.test(WORD_START, before.slice(at + wanted.length, at + wanted.length + 1))))) break
+      if (at >= m.endIndex) {
+        if (token == null) break
+        return null
+      }
+      const comment = comments.find(c => c.start == at)
+      const step: structureTransform.Edit = comment ?? { start: at, end: at + 1, newText: "" }
+      if (comment == null && before[at] != "," && before[at] != ";") return null
+      passed.push(step)
+      at = step.end
+    }
+    if (token == null) break
+    const from = wanted == "" && spans.length > 0 ? spans[spans.length - 1].end : at
+    spans.push({ text: token.text, capture: token.capture, start: from, end: from + wanted.length })
+    at = math.max(at, from + wanted.length)
+  }
+  const filled = (from: int, to: int): string => structurePattern.substituteRewrite(rewrite.slice(from, to), m.captures.map(c => ({ key: c.key, startIndex: 0, endIndex: 0, text: c.text })), m.captures.map(c => c.key)).text
+  let edits: structureTransform.Edit[] = []
+  let a = 0
+  let c = 0
+  for (const [b, d] of common(old, put).concat([[old.length, put.length]])) {
+    if (a < b && c < d) edits.push({ start: spans[a].start, end: spans[b - 1].end, newText: filled(put[c].start, put[d - 1].end) })
+    else if (c < d) edits.push(inserted(a > 0 ? spans[a - 1].end : m.startIndex, a < spans.length ? spans[a].start : m.endIndex, a > 0 ? rewrite.slice(put[c - 1].end, put[c].start) : "", filled(put[c].start, put[d - 1].end), d < put.length ? rewrite.slice(put[d - 1].end, put[d].start) : ""))
+    else if (a < b && b < old.length) edits.push({ start: spans[a].start, end: spans[b].start, newText: "" })
+    else if (a < b && a > 0) edits.push({ start: spans[a - 1].end, end: spans[b - 1].end, newText: "" })
+    else if (a < b) return null
+    a = b + 1
+    c = d + 1
+  }
+  return { edits, passed: passed.filter(p => !edits.some(e => e.start < p.end && p.start < e.end)) }
+}
+
+function whole(before: string, m: astPatternSearch.AstMatch, edits: structureTransform.Edit[], dropped: structureTransform.Edit[], substituted: string): bool {
+  const all = edits.concat(dropped).map(e => ({ start: e.start - m.startIndex, end: e.end - m.startIndex, newText: e.newText })).sorted((x, y) => x.start != y.start ? x.start - y.start : x.end - y.end)
+  if (all.some((e, i) => i > 0 && e.start < all[i - 1].end)) return false
+  return regex.replace(WHITESPACE, structureTransform.applyEdits(before.slice(m.startIndex, m.endIndex), all), "") == regex.replace(WHITESPACE, substituted, "")
+}
+
+function inPlace(before: string, m: astPatternSearch.AstMatch, tree: treesitter.Tree, shape: Shape | null, pattern: string, rewrite: string, substituted: string): structureTransform.Edit[] | null {
+  const node = locateMatchNode(tree, m, before)
+  if (node < 0) return null
+  const comments = uncapturedCommentSpans(tree, node, m.captures)
+  let aligned: structureTransform.Edit[] = []
+  if (shape != null && alignEdits(shape, shape.pat, shape.rw, tree, node, m.captures, aligned) && whole(before, m, aligned, comments, substituted)) {
+    return aligned.sorted((a, b) => a.start - b.start)
+  }
+  const found = laid(before, m, comments, pattern, rewrite)
+  return found != null && whole(before, m, found.edits, found.passed, substituted) ? found.edits : null
+}
+
 function uncapturedCommentSpans(ct: treesitter.Tree, node: int, captures: astPatternSearch.AstCapture[]): structureTransform.Edit[] {
   let out: structureTransform.Edit[] = []
   let stack = [node]
@@ -148,10 +256,15 @@ function uncapturedCommentSpans(ct: treesitter.Tree, node: int, captures: astPat
 }
 
 function locateMatchNode(tree: treesitter.Tree, m: astPatternSearch.AstMatch, text: string): int {
-  let node = structurePattern.findExactSpanNode(tree, 0, m.startIndex, m.endIndex, text)
+  let end = m.endIndex
+  let node = structurePattern.findExactSpanNode(tree, 0, m.startIndex, end, text)
+  if (node < 0 && text.slice(end - 1, end) == ";") {
+    end -= 1
+    node = structurePattern.findExactSpanNode(tree, 0, m.startIndex, end, text)
+  }
   while (node >= 0 && tree.nodes[node].type != m.nodeType) {
     const parent = tree.nodes[node].parent
-    if (parent < 0 || tree.nodes[parent].start != m.startIndex || tree.nodes[parent].end != m.endIndex) {
+    if (parent < 0 || tree.nodes[parent].start != m.startIndex || tree.nodes[parent].end != end) {
       return -1
     }
     node = parent

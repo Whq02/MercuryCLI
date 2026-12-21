@@ -1,4 +1,3 @@
-const WHITESPACE = regex.compile("\\s+", "")
 const OUT_REFERENCES = regex.compile("^out references ", "")
 
 type RewriteAsk = { pattern: string, rewrite: string, rules: astRewriteParts.AstRewriteRule[] | null }
@@ -24,10 +23,6 @@ door function planAstRewrite(scope: astScope.AstScope, ask: RewriteAsk): astRewr
 
 function refused(words: ideResult.Note): Planned {
   return { plan: null, refused: words }
-}
-
-function squeezed(text: string): string {
-  return regex.replace(WHITESPACE, text, "")
 }
 
 function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.AstScope, singlePattern: string, singleRewrite: string): Planned uses files, shell, network, clock {
@@ -174,7 +169,7 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
     const keepsTerminator = astSingleRewrite.spansTerminator(engine, terminatorByLang, encodedPattern, patternCache, lang)
     const seen = trees.get(rel)
     let tree: treesitter.Tree | null = seen != null && seen.text == before ? seen : null
-    if (shape != null && tree == null) {
+    if (tree == null) {
       try {
         const parsed = grammarFacility.parsePolyglot(engine, lang, before, false)
         if (parsed.parseErrors.length == 0 || recovery != null) {
@@ -206,35 +201,17 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
         continue
       }
       const parsedTree = tree
-      if (shape != null && parsedTree != null) {
-        const codeNode = astRewriteParts.locateMatchNode(parsedTree, m, before)
-        let local: structureTransform.Edit[] = []
-        if (codeNode >= 0 && astRewriteParts.alignEdits(shape, shape.pat, shape.rw, parsedTree, codeNode, m.captures, local)) {
-          local.sort((a, b) => a.start - b.start)
-          const nodeText = before.slice(m.startIndex, m.endIndex)
-          let guardEdits: structureTransform.Edit[] = []
-          for (const e of local.concat(astRewriteParts.uncapturedCommentSpans(parsedTree, codeNode, m.captures))) {
-            guardEdits.push({ start: e.start - m.startIndex, end: e.end - m.startIndex, newText: e.newText })
-          }
-          guardEdits.sort((a, b) => a.start - b.start)
-          let overlapping = false
-          for (let i = 1; i < guardEdits.length; i += 1) {
-            if (guardEdits[i].start < guardEdits[i - 1].end) {
-              overlapping = true
-            }
-          }
-          if (!overlapping && squeezed(structureTransform.applyEdits(nodeText, guardEdits)) == squeezed(substituted.text)) {
-            if (local.length == 0) {
-              unchangedMatches += 1
-              unchangedInFile += 1
-            } else {
-              inPlaceMatches += 1
-              inPlaceInFile += 1
-            }
-            edits = edits.concat(local)
-            continue
-          }
+      const local = parsedTree == null ? null : astRewriteParts.inPlace(before, m, parsedTree, shape, singlePattern, singleRewrite, substituted.text)
+      if (local != null) {
+        if (local.length == 0) {
+          unchangedMatches += 1
+          unchangedInFile += 1
+        } else {
+          inPlaceMatches += 1
+          inPlaceInFile += 1
         }
+        edits = edits.concat(local)
+        continue
       }
       let replacedEnd = codeEnd
       if (keepsTerminator && before.slice(codeEnd - 1, codeEnd) == ";" && !substituted.text.trimEnd().endsWith(";")) {

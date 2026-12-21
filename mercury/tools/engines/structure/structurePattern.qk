@@ -1,6 +1,10 @@
 const MV_SINGLE = regex.compile("^__MV_([A-Za-z0-9_]*?)__$", "")
 const MV_MULTI = regex.compile("^__MVM_([A-Za-z0-9_]*?)__$", "")
 const MV_QUOTED = regex.compile("^([\"'`])(__MVM?_[A-Za-z0-9_]*?__)\\1$", "")
+const MV_SIGIL = regex.compile("^[$M](__MVM?_[A-Za-z0-9_]*?__)$", "")
+const LOADED = regex.compile("(?<![\\w$])((?:from|import|include)\\s+)(__MV_[A-Za-z0-9_]*?__)(?=\\s*(?:;|$))", "m")
+const NAMED = regex.compile("(?:(?:function|class|extends|implements|interface|trait|enum|namespace|use|new|const|goto)\\s+|->|::|\\\\)$", "")
+const NAMING = regex.compile("^(?:\\(|::|\\s+\\$|\\s+__MV|\\s*\\{|\\\\)", "")
 const TAG_METAVAR = regex.compile("^mercurymv((?:[0-9a-f]{2})+)$", "")
 const MARKERS = regex.compile("__MVM?_[A-Za-z0-9_]*?__", "")
 const TAG_MARKERS = regex.compile("__MVM?_[A-Za-z0-9_]*?__|mercurymv(?:[0-9a-f]{2})+", "")
@@ -11,8 +15,12 @@ const REWRITE_SIGILS = regex.compile("\\$\\$\\$([A-Z_][A-Z0-9_]*)|\\$([A-Z_][A-Z
 const TRAILING_SEPARATOR = regex.compile("[;,]$", "")
 const TAG_OPENING = regex.compile("(</?)(__MVM?_[A-Za-z0-9_]*?__)(?=[\\s/>])", "")
 const ENDS_TERMINATED = regex.compile("[;}]$", "")
-const WORDISH_BEFORE = regex.compile("[.\\w$]", "")
+const WORDISH_BEFORE = regex.compile("[.\\w$\"']", "")
 const WORDISH_AFTER = regex.compile("[.(\\[\\w$]", "")
+const CONSTANT = regex.compile("(?<![\\w.])((?:class|module)\\s+)(__MV_[A-Za-z0-9_]*?__)", "")
+const ASSIGNED = regex.compile("^__MV_[A-Za-z0-9_]*?__\\s*(?:[-+*/%]|\\?\\?)?=\\s", "")
+const SINGLES = regex.compile("__MV_[A-Za-z0-9_]*?__", "")
+const SEQUENCES = regex.compile("\\s+(__MVM_[A-Za-z0-9_]*?__)(?=\\s)", "")
 const CLAUSE_WORDS = regex.compile("^(?:if|for|while|switch|catch|else|finally|do|try)$", "")
 const PASSED_OVER = regex.compile("[()\\[\\]{},;\"'`\\s]+", "")
 const WHITESPACE = regex.compile("\\s+", "")
@@ -22,11 +30,11 @@ const COMMENT_TYPES = ["comment", "line_comment", "block_comment", "doc_comment"
 
 type MetavarInfo = { kind: string, name: string }
 
-type CompiledPattern = { tree: treesitter.Tree, root: int, captureNames: string[], spansTerminator: bool, tagMetavars: bool, standIn: regex.Regex | null, detached: Map<string, string>, also: string[] }
+type CompiledPattern = { tree: treesitter.Tree, root: int, captureNames: string[], spansTerminator: bool, tagMetavars: bool, standIn: regex.Regex | null, detached: Map<string, string>, also: string[], leavesTerminator: bool }
 
 type StoodMember = { mark: string, start: int, end: int, ended: int, within: string[] }
 
-type PatternCandidate = { text: string, offset: int, length: int, spansTerminator: bool, tagMetavars: bool, quoted: bool, standIn: regex.Regex | null, stood: StoodMember[] }
+type PatternCandidate = { text: string, offset: int, length: int, spansTerminator: bool, tagMetavars: bool, quoted: bool, standIn: regex.Regex | null, stood: StoodMember[], leavesTerminator: bool }
 
 type StandIn = { as: string, within: string[] }
 
@@ -42,27 +50,29 @@ type MatchTerm = { capture: MetavarInfo | null, kids: int[], tokens: Map<int, st
 
 type MatchState = { captures: Map<string, CaptureSpan>, terms: MatchTerm[] }
 
-type PatternMatch = { node: int, captures: CaptureSpan[] }
+type PatternMatch = { node: int, end: int, captures: CaptureSpan[] }
 
 type Found = { matches: PatternMatch[], count: int, capped: bool }
 
 type Substituted = { text: string, refuse: string | null }
 
 const PATTERN_CONTEXTS: Map<string, string[]> = {
-  python: [],
-  go: ["package mercury_ctx\n\nfunc mercuryCtx() {\n<P>\n}"],
+  python: ["try:\n    pass\n<P>", "if mercury_ctx:\n    pass\n<P>"],
+  go: ["package mercury_ctx\n\nfunc mercuryCtx() {\n<P>\n}", "package mercury_ctx\n\nfunc mercuryCtx() {\nswitch {\n<P>\n}\n}"],
   rust: ["fn mercury_ctx() {\n<P>\n}"],
-  javascript: ["function mercuryCtx() {\n<P>\n}", "class MercuryCtx {\n<P>\n}"],
-  typescript: ["function mercuryCtx() {\n<P>\n}", "class MercuryCtx {\n<P>\n}"],
-  tsx: ["function mercuryCtx() {\n<P>\n}", "class MercuryCtx {\n<P>\n}"],
-  java: ["class MercuryCtx { void mercuryCtx() {\n<P>\n} }", "class MercuryCtx {\n<P>\n}"],
-  "c-sharp": ["class MercuryCtx { void MercuryFn() {\n<P>\n} }", "class MercuryCtx {\n<P>\n}"],
-  cpp: ["void mercury_ctx() {\n<P>\n}"],
+  javascript: ["function mercuryCtx() {\n<P>\n}", "class MercuryCtx {\n<P>\n}", "function mercuryCtx() {\nswitch (mercuryCtx) {\n<P>\n}\n}"],
+  typescript: ["function mercuryCtx() {\n<P>\n}", "class MercuryCtx {\n<P>\n}", "function mercuryCtx() {\nswitch (mercuryCtx) {\n<P>\n}\n}"],
+  tsx: ["function mercuryCtx() {\n<P>\n}", "class MercuryCtx {\n<P>\n}", "function mercuryCtx() {\nswitch (mercuryCtx) {\n<P>\n}\n}"],
+  java: ["class MercuryCtx { void mercuryCtx() {\n<P>\n} }", "class MercuryCtx {\n<P>\n}", "class MercuryCtx { void mercuryCtx() {\nswitch (mercuryCtx) {\n<P>\n}\n} }"],
+  "c-sharp": ["class MercuryCtx { void MercuryFn() {\n<P>\n} }", "class MercuryCtx {\n<P>\n}", "class MercuryCtx { void MercuryFn() {\nswitch (mercuryCtx) {\n<P>\n}\n} }", "<P>\nclass MercuryCtx {}"],
+  cpp: ["void mercury_ctx() {\n<P>\n}", "auto mercury_ctx = <P>;"],
   c: ["void mercury_ctx() {\n<P>\n}"],
   ruby: ["def mercury_ctx\n<P>\nend"],
-  php: ["<?php\n<P>\n"],
+  php: ["<?php\n<P>\n", "<?php\nclass MercuryCtx {\n<P>\n}\n", "<?php\n$mercury_ctx = <P>;\n"],
   bash: [],
-  css: [],
+  css: ["mercury-ctx { mercury-ctx: <P>; }"],
+  html: ["<mercury-ctx <P>></mercury-ctx>"],
+  json: ["{<P>}"],
   ini: ["[mercury_ctx]\n<P>\n"],
   sql: ["SELECT <P>", "SELECT * FROM mercury_ctx <P>"],
   lua: ["local mercury_ctx = <P>"],
@@ -71,7 +81,7 @@ const PATTERN_CONTEXTS: Map<string, string[]> = {
   hcl: ["mercury_ctx = <P>"],
   graphql: ["type MercuryCtx {\n<P>\n}", "query MercuryCtx {\n<P>\n}", "query MercuryCtx { mercuryCtx(<P>) }"],
   protobuf: ["message MercuryCtx {\n<P>\n}", "service MercuryCtx {\n<P>\n}", "enum MercuryCtx {\n<P>\n}"],
-  dart: ["void mercuryCtx() {\n<P>\n}"],
+  dart: ["void mercuryCtx() async {\n<P>\n}"],
   scala: ["object MercuryCtx {\n<P>\n}"],
   zig: ["fn mercuryCtx() void {\n<P>\n}", "const mercury_ctx = <P>;"],
   haskell: ["mercuryCtx = <P>"],
@@ -93,15 +103,29 @@ const STATEMENT_SPANNED = ["dart"]
 
 const STATEMENT_TERMINATED = ["c", "cpp", "c-sharp", "java", "php", "rust", "javascript", "typescript", "tsx", "go", "css", "protobuf", "dart", "zig", "objc", "solidity", "verilog"]
 
+const SWITCHED: StandIn[] = [{ as: "case <M>:", within: ["switch_body"] }]
+
 const STAND_INS: Map<string, StandIn[]> = {
-  java: [{ as: "<M>;", within: ["block", "constructor_body", "switch_block_statement_group"] }, { as: "int <M>;", within: ["class_body", "interface_body", "enum_body_declarations"] }, { as: "int <M>", within: ["formal_parameters"] }],
-  "c-sharp": [{ as: "<M>();", within: ["block", "switch_section"] }, { as: "int <M>;", within: ["declaration_list"] }],
+  javascript: SWITCHED,
+  typescript: SWITCHED,
+  tsx: SWITCHED,
+  go: [{ as: "case <M>:", within: ["expression_switch_statement", "type_switch_statement"] }, { as: "case <M> <- 0:", within: ["select_statement"] }],
+  rust: [{ as: "fn <M>() {}", within: ["declaration_list"] }, { as: "<M>: u8", within: ["field_declaration_list"] }, { as: "<M> => {}", within: ["match_block"] }],
+  java: [{ as: "<M>;", within: ["block", "constructor_body", "switch_block_statement_group"] }, { as: "int <M>;", within: ["class_body", "interface_body", "enum_body_declarations"] }, { as: "int <M>", within: ["formal_parameters"] }, { as: "case <M>:", within: ["switch_block"] }],
+  "c-sharp": [{ as: "<M>();", within: ["block", "switch_section"] }, { as: "int <M>;", within: ["declaration_list"] }, { as: "case <M>: break;", within: ["switch_body"] }],
+  php: [{ as: "<M>;", within: ["compound_statement", "case_statement", "default_statement"] }, { as: "const <M> = 0;", within: ["declaration_list"] }, { as: "$<M>", within: ["formal_parameters"] }, { as: "case <M>:", within: ["switch_block"] }, { as: "<M> => 0", within: ["match_block"] }],
+  ruby: [{ as: "when <M>", within: ["case"] }],
+  powershell: [{ as: "<M> { 0 }", within: ["switch_clauses"] }, { as: "[int]$<M>", within: ["class_statement"] }],
+  kotlin: [{ as: "val <M> = 0;", within: ["class_body"] }, { as: "<M>: Int", within: ["function_value_parameters"] }, { as: "val <M>: Int", within: ["primary_constructor"] }, { as: "<M> -> 0", within: ["when_expression"] }],
+  swift: [{ as: "var <M>: Int", within: ["class_body"] }, { as: "case <M>", within: ["enum_class_body"] }, { as: "func <M>()", within: ["protocol_body"] }, { as: "<M>: Int", within: ["function_declaration"] }, { as: "case <M>: break", within: ["switch_statement"] }],
+  bash: [{ as: "<M>) ;;", within: ["case_statement"] }],
+  haskell: [{ as: "M<M>", within: ["data_constructors", "data_constructor", "data_type"] }, { as: "<M> -> 0", within: ["alternatives"] }],
   c: [{ as: "<M>;", within: ["compound_statement", "case_statement"] }, { as: "int <M>;", within: ["field_declaration_list"] }],
   cpp: [{ as: "<M>;", within: ["compound_statement", "case_statement"] }, { as: "int <M>;", within: ["field_declaration_list", "declaration_list"] }],
   css: [{ as: "<M>: 0;", within: ["block"] }],
   json: [{ as: "\"<M>\": 0", within: ["object"] }],
-  zig: [{ as: "<M>;", within: ["block"] }],
-  dart: [{ as: "<M>;", within: ["block", "switch_statement_case"] }, { as: "var <M>;", within: ["class_body", "extension_body"] }],
+  zig: [{ as: "<M>;", within: ["block"] }, { as: "<M> => {}", within: ["switch_expression"] }],
+  dart: [{ as: "<M>;", within: ["block", "switch_statement_case"] }, { as: "var <M>;", within: ["class_body", "extension_body"] }, { as: "case <M>: break;", within: ["switch_block"] }],
   objc: [{ as: "<M>;", within: ["compound_statement", "case_statement"] }],
   solidity: [{ as: "<M>;", within: ["function_body", "block_statement"] }, { as: "uint <M>;", within: ["contract_body", "struct_body"] }],
   verilog: [{ as: "<M>;", within: ["seq_block", "par_block"] }, { as: "wire <M>;", within: ["module_declaration", "generate_block", "interface_declaration"] }],
@@ -110,15 +134,16 @@ const STAND_INS: Map<string, StandIn[]> = {
   graphql: [{ as: "<M>: Int", within: ["fields_definition", "input_fields_definition", "arguments_definition", "arguments", "object_value"] }],
   protobuf: [{ as: "int32 <M> = 1;", within: ["message_body", "oneof"] }, { as: "<M> = 0;", within: ["enum_body"] }, { as: "rpc <M>(A) returns (B);", within: ["service"] }],
   nix: [{ as: "<M> = 0;", within: ["binding_set"] }],
-  sql: [{ as: "<M> INT", within: ["column_definitions"] }],
+  sql: [{ as: "<M> INT", within: ["column_definitions"] }, { as: "<M> = 0", within: ["update"] }],
   lua: [{ as: "<M>()", within: ["block"] }],
   cmake: [{ as: "<M>()", within: ["body"] }],
   xml: [{ as: "<M>=\"0\"", within: ["STag", "EmptyElemTag"] }],
-  scala: [{ as: "<M> : Int", within: ["parameters", "class_parameters"] }],
+  scala: [{ as: "<M> : Int", within: ["parameters", "class_parameters"] }, { as: "case <M> => 0", within: ["case_block"] }],
 }
 
 const ALSO_FOUND: Map<string, Map<string, string[]>> = {
-  "c-sharp": { local_function_statement: ["method_declaration"] },
+  "c-sharp": { local_function_statement: ["method_declaration"], local_declaration_statement: ["field_declaration"] },
+  java: { local_variable_declaration: ["field_declaration"] },
 }
 
 function nodeText(tree: treesitter.Tree, i: int): string {
@@ -212,6 +237,8 @@ function metavarOf(tree: treesitter.Tree, i: int, tagMetavars: bool, standIn: re
   if (quoted != null) {
     text = group(quoted, text, 2) ?? text
   }
+  const sigil = regex.find(MV_SIGIL, text, 0)
+  if (sigil != null) text = group(sigil, text, 1) ?? text
   const single = regex.find(MV_SINGLE, text, 0)
   if (single != null) {
     const name = group(single, text, 1) ?? ""
@@ -275,7 +302,7 @@ function quotePlaceholders(encoded: string): string {
 }
 
 function bare(text: string, offset: int, length: int): PatternCandidate {
-  return { text, offset, length, spansTerminator: false, tagMetavars: false, quoted: false, standIn: null, stood: [] }
+  return { text, offset, length, spansTerminator: false, tagMetavars: false, quoted: false, standIn: null, stood: [], leavesTerminator: false }
 }
 
 function sides(as: string): string[] {
@@ -469,6 +496,34 @@ function splitDeclaration(langName: string, tree: treesitter.Tree, node: int): S
   return { says: regex.test(DART_STATEMENT, nodeText(tree, node).trimStart()) ? null : "a function is two nodes there, its signature and its body: write the signature alone, or a statement of the body" }
 }
 
+function wrapped(marks: regex.Regex, text: string, wrap: (mark: string, before: string, after: string) => string): string {
+  let out = ""
+  let at = 0
+  for (const m of regex.all(marks, text)) {
+    out += text.slice(at, m.start) + wrap(text.slice(m.start, m.end), text.slice(0, m.start), text.slice(m.end))
+    at = m.end
+  }
+  return out + text.slice(at)
+}
+
+function respelled(langName: string, text: string): string[] {
+  let forms: string[] = []
+  if (langName == "php" || langName == "powershell") {
+    forms.push(wrapped(SINGLES, text, (mark, before, after) => before.endsWith("$") || regex.test(NAMED, before) || regex.test(NAMING, after) ? mark : `$${mark}`))
+  } else if (langName == "ruby") {
+    forms.push(regex.replace(CONSTANT, regex.replace(SEQUENCES, text, "\n$1\n"), "$1M$2"))
+  } else if (langName == "json") {
+    forms.push(wrapped(SINGLES, text, (mark, before, _after) => before.endsWith("\"") ? mark : `"${mark}"`))
+  }
+  return forms.filter(form => form != text)
+}
+
+function spelledFirst(langName: string, text: string): string {
+  if (["typescript", "tsx", "javascript", "dart"].includes(langName)) return regex.replace(LOADED, text, "$1\"$2\"")
+  const other = langName == "powershell" && regex.test(ASSIGNED, text) || langName == "ruby" && text.startsWith("case ")
+  return other ? respelled(langName, text)[0] ?? text : text
+}
+
 function patternCandidates(langName: string, encoded: string): PatternCandidate[] {
   const original = encoded.trim()
   let trimmed = original
@@ -482,7 +537,12 @@ function patternCandidates(langName: string, encoded: string): PatternCandidate[
     }
     trimmed = out + original.slice(at)
   }
-  let all = candidatesFor(langName, trimmed)
+  const spellings = [spelledFirst(langName, trimmed), trimmed]
+  let all: PatternCandidate[] = []
+  if ((langName == "c" || langName == "cpp") && trimmed.endsWith("};")) {
+    for (const candidate of candidatesFor(langName, trimmed)) all.push({ ...candidate, length: candidate.length - 1, leavesTerminator: true })
+  }
+  for (const spelling of new Set(spellings.concat(respelled(langName, trimmed)))) all = all.concat(candidatesFor(langName, spelling))
   if (regex.test(MARKERS, trimmed)) {
     for (const candidate of candidatesFor(langName, quotePlaceholders(trimmed))) {
       all.push({ ...candidate, quoted: true })
@@ -499,7 +559,8 @@ function patternCandidates(langName: string, encoded: string): PatternCandidate[
 }
 
 function withTerminator(langName: string, trimmed: string, c: PatternCandidate): PatternCandidate[] {
-  if (!STATEMENT_TERMINATED.includes(langName) || regex.test(ENDS_TERMINATED, trimmed)) {
+  const bodied = trimmed.endsWith("}") && (langName == "c" || langName == "cpp")
+  if (!STATEMENT_TERMINATED.includes(langName) || regex.test(ENDS_TERMINATED, trimmed) && !bodied) {
     return [c]
   }
   const head = c.text.slice(0, c.offset + trimmed.length)
@@ -509,7 +570,7 @@ function withTerminator(langName: string, trimmed: string, c: PatternCandidate):
 }
 
 function candidatesFor(langName: string, trimmed: string): PatternCandidate[] {
-  const raw = withTerminator(langName, trimmed, bare(trimmed, 0, trimmed.length))
+  const raw = langName == "php" && !trimmed.startsWith("<?") ? [] : withTerminator(langName, trimmed, bare(trimmed, 0, trimmed.length))
   let embedded: PatternCandidate[] = []
   for (const template of PATTERN_CONTEXTS.get(langName) ?? []) {
     const cut = template.indexOf("<P>")
@@ -537,6 +598,17 @@ function findExactSpanNode(tree: treesitter.Tree, root: int, start: int, end: in
   return found
 }
 
+function holdsError(tree: treesitter.Tree, node: int): bool {
+  let stack = [node]
+  while (stack.length > 0) {
+    const at = stack[stack.length - 1]
+    stack.pop()
+    if (tree.nodes[at].type == "ERROR") return true
+    stack = stack.concat(tree.nodes[at].children)
+  }
+  return false
+}
+
 function collectCaptureNames(tree: treesitter.Tree, node: int, mut into: string[], tagMetavars: bool, standIn: regex.Regex | null) {
   const mv = metavarOf(tree, node, tagMetavars, standIn)
   if (mv != null && mv.name != "") {
@@ -554,7 +626,7 @@ function collectCaptureNames(tree: treesitter.Tree, node: int, mut into: string[
 function compilePatternRoot(tree: treesitter.Tree, node: int, tagMetavars: bool, standIn: regex.Regex | null, detached: Map<string, string>): CompiledPattern {
   let names: string[] = []
   collectCaptureNames(tree, node, names, tagMetavars, standIn)
-  return { tree, root: node, captureNames: names.sort(), spansTerminator: false, tagMetavars, standIn, detached, also: [] }
+  return { tree, root: node, captureNames: names.sort(), spansTerminator: false, tagMetavars, standIn, detached, also: [], leavesTerminator: false }
 }
 
 function significantChildren(tree: treesitter.Tree, node: int): int[] {
@@ -749,6 +821,7 @@ function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourc
     if (matchNodePair(pattern.tree, pattern.root, ct, node, state) || (pattern.also.includes(ct.nodes[node].type) && matchChildren(pattern.tree, pattern.root, ct, node, state))) {
       count += 1
       if (countOnly) continue
+      const end = ct.nodes[node].end
       let captures: CaptureSpan[] = []
       for (const c of state.captures.values()) {
         if (c.endIndex <= c.startIndex) {
@@ -768,7 +841,7 @@ function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourc
         }
         captures.push({ ...c, endIndex, text: sourceText.slice(c.startIndex, endIndex) })
       }
-      matches.push({ node, captures })
+      matches.push({ node, end: pattern.leavesTerminator && charAt(sourceText, end) == ";" ? end + 1 : end, captures })
     }
   }
   return { matches, count, capped }
@@ -800,7 +873,10 @@ function substituteRewrite(out: string, captures: CaptureSpan[], captureNames: s
       text += whole
       continue
     }
-    text += byKey.get(key) ?? ""
+    const given = byKey.get(key) ?? ""
+    const quote = charAt(out, m.start - 1)
+    const quoted = "\"'`".includes(quote) && quote != "" && charAt(out, m.end) == quote && given.length > 1 && given[0] == given[given.length - 1] && "\"'`".includes(given[0])
+    text += quoted ? given.slice(1, given.length - 1) : given
   }
   return { text: text + out.slice(at), refuse: refusal }
 }

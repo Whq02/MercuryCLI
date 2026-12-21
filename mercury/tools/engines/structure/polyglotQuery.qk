@@ -307,7 +307,7 @@ function stoodIn(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry
       }
     }
     const compiled = structurePattern.compilePatternRoot(tree, node, stood.tagMetavars, stood.standIn, detached)
-    return { pattern: { ...compiled, spansTerminator: stood.spansTerminator }, holdsItsMembers: holds }
+    return { pattern: { ...compiled, spansTerminator: stood.spansTerminator, leavesTerminator: stood.leavesTerminator }, holdsItsMembers: holds }
   }
   return null
 }
@@ -323,6 +323,7 @@ function compileFor(mut engine: grammarFacility.LoadedEngine, lang: grammarRegis
   let split: string | null = null
   let held: structurePattern.CompiledPattern | null = null
   for (const candidate of structurePattern.patternCandidates(lang.name, encoded)) {
+    if (candidate.quoted && held != null) break
     const parsed = grammarFacility.parsePolyglot(engine, lang, candidate.text, false) catch (e: grammarFacility.Unavailable) {
       const refusal: Compiled = { pattern: null, note: e.note, textOnly: false }
       cache.set(lang.name, refusal)
@@ -356,7 +357,7 @@ function compileFor(mut engine: grammarFacility.LoadedEngine, lang: grammarRegis
       }
       continue
     }
-    if (lang.patternOnly ?? false) {
+    if ((lang.patternOnly ?? false) || lang.name == "html" || lang.name == "vue") {
       const outside = structurePattern.metavarOutsideNodes(tree, node, candidate.text, candidate.offset, candidate.offset + candidate.length, candidate.tagMetavars, null)
       if (outside != null) {
         if (textOnly == null) {
@@ -367,12 +368,12 @@ function compileFor(mut engine: grammarFacility.LoadedEngine, lang: grammarRegis
     }
     if (parsed.parseErrors.length == 0) {
       const compiled = structurePattern.compilePatternRoot(tree, node, candidate.tagMetavars, null, new Map())
-      return settle(lang.name, cache, { ...compiled, spansTerminator: candidate.spansTerminator })
+      return settle(lang.name, cache, { ...compiled, spansTerminator: candidate.spansTerminator, leavesTerminator: candidate.leavesTerminator })
     }
     if (firstError == null) {
       firstError = parsed.parseErrors[0]
     }
-    if (recovery == null && !tree.nodes[node].error) {
+    if (recovery == null && !tree.nodes[node].error && !structurePattern.holdsError(tree, node)) {
       recovery = structurePattern.compilePatternRoot(tree, node, candidate.tagMetavars, null, new Map())
     }
   }

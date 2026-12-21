@@ -32,13 +32,13 @@ function preFilterToken(pattern: string): string | null {
   return tokens.length > 0 ? tokens[0] : null
 }
 
-function materialise(rel: string, abs: string, lang: string, tree: treesitter.Tree, node: int, captures: structurePattern.CaptureSpan[]): AstMatch {
+function materialise(rel: string, abs: string, lang: string, tree: treesitter.Tree, node: int, end: int, captures: structurePattern.CaptureSpan[]): AstMatch {
   const n = tree.nodes[node]
   let held: AstCapture[] = []
   for (const c of captures) {
     held.push({ key: c.key, text: c.text, startIndex: c.startIndex, endIndex: c.endIndex })
   }
-  return { rel, abs, lang, startIndex: n.start, endIndex: n.end, startLine: n.startRow + 1, startCol: n.startColumn + 1, endLine: n.endRow + 1, endCol: n.endColumn + 1, nodeType: n.type, text: tree.text.slice(n.start, n.end), captures: held, hasSyntaxError: false }
+  return { rel, abs, lang, startIndex: n.start, endIndex: end, startLine: n.startRow + 1, startCol: n.startColumn + 1, endLine: n.endRow + 1, endCol: n.endColumn + 1 + end - n.end, nodeType: n.type, text: tree.text.slice(n.start, end), captures: held, hasSyntaxError: false }
 }
 
 function farOverSizeBound(abs: string): bool uses files {
@@ -200,7 +200,7 @@ function searchWith(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
       apart += found.count
     }
     for (const m of found.matches) {
-      let match = materialise(file.rel, file.abs, file.lang.name, parsed.tree, m.node, m.captures)
+      let match = materialise(file.rel, file.abs, file.lang.name, parsed.tree, m.node, m.end, m.captures)
       if (broken) {
         const n = parsed.tree.nodes[m.node]
         match.hasSyntaxError = n.type == "ERROR" || n.missing || n.error

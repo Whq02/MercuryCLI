@@ -35,7 +35,7 @@ function lineExtendedRange(text: string, start: int, end: int): Range {
 
 function applyEdits(text: string, edits: Edit[]): string {
   let out = text
-  for (const e of edits.sorted((a, b) => b.start - a.start)) {
+  for (const e of edits.sorted((a, b) => b.start != a.start ? b.start - a.start : b.end - a.end)) {
     out = out.slice(0, e.start) + e.newText + out.slice(e.end)
   }
   return out

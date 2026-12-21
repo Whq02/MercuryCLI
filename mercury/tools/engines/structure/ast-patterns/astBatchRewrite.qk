@@ -65,10 +65,6 @@ function ruleStatesOf(rules: astRewriteParts.AstRewriteRule[]): RuleState[] {
   return states
 }
 
-function squeezed(text: string): string {
-  return regex.replace(WHITESPACE, text, "")
-}
-
 function bump(mut counts: Map<string, int>, key: string) {
   counts.set(key, (counts.get(key) ?? 0) + 1)
 }
@@ -85,36 +81,11 @@ function pushCandidate(mut candidates: CandidateEdit[], r: RuleState, m: astPatt
     candidates.push(candidate(r, m, ext.start, ext.end, "", false, false, [{ start: ext.start, end: ext.end, newText: "" }]))
     return
   }
-  if (shape != null) {
-    const codeNode = astRewriteParts.locateMatchNode(tree, m, before)
-    let local: structureTransform.Edit[] = []
-    if (codeNode >= 0 && astRewriteParts.alignEdits(shape, shape.pat, shape.rw, tree, codeNode, m.captures, local)) {
-      local.sort((a, b) => a.start - b.start)
-      const nodeText = before.slice(m.startIndex, m.endIndex)
-      let guardEdits: structureTransform.Edit[] = []
-      for (const e of local.concat(astRewriteParts.uncapturedCommentSpans(tree, codeNode, m.captures))) {
-        guardEdits.push({ start: e.start - m.startIndex, end: e.end - m.startIndex, newText: e.newText })
-      }
-      guardEdits.sort((a, b) => a.start - b.start)
-      let overlapping = false
-      for (let i = 1; i < guardEdits.length; i += 1) {
-        if (guardEdits[i].start < guardEdits[i - 1].end) {
-          overlapping = true
-        }
-      }
-      if (!overlapping && squeezed(structureTransform.applyEdits(nodeText, guardEdits)) == squeezed(substituted)) {
-        if (local.length == 0) {
-          candidates.push(candidate(r, m, m.startIndex, codeEnd, before.slice(m.startIndex, codeEnd), true, false, []))
-        } else {
-          let shiftedLocal: structureTransform.Edit[] = []
-          for (const e of local) {
-            shiftedLocal.push({ start: e.start - m.startIndex, end: e.end - m.startIndex, newText: e.newText })
-          }
-          candidates.push(candidate(r, m, m.startIndex, codeEnd, structureTransform.applyEdits(before.slice(m.startIndex, codeEnd), shiftedLocal), false, true, local))
-        }
-        return
-      }
-    }
+  const local = astRewriteParts.inPlace(before, m, tree, shape, r.rule.pattern, r.rule.rewrite, substituted)
+  if (local != null) {
+    const shifted = local.map(e => ({ start: e.start - m.startIndex, end: e.end - m.startIndex, newText: e.newText }))
+    candidates.push(candidate(r, m, m.startIndex, codeEnd, structureTransform.applyEdits(before.slice(m.startIndex, codeEnd), shifted), local.length == 0, local.length > 0, local))
+    return
   }
   let replacedEnd = codeEnd
   if (keepsTerminator && before.slice(codeEnd - 1, codeEnd) == ";" && !substituted.trimEnd().endsWith(";")) {
@@ -234,7 +205,7 @@ function planBatchFile(mut engine: grammarFacility.LoadedEngine, file: astScope.
     const keepsTerminator = astSingleRewrite.spansTerminator(engine, ruleStates[ri].terminatorByLang, ruleStates[ri].encodedPattern, ruleStates[ri].patternCache, file.lang)
     const r = ruleStates[ri]
     for (const raw of found.matches) {
-      const m = astPatternSearch.materialise(file.rel, file.abs, file.lang.name, tree, raw.node, raw.captures)
+      const m = astPatternSearch.materialise(file.rel, file.abs, file.lang.name, tree, raw.node, raw.end, raw.captures)
       const n = tree.nodes[raw.node]
       const hasSyntaxError = hasErrors && (n.type == "ERROR" || n.missing || n.error)
       if (hasErrors) {
