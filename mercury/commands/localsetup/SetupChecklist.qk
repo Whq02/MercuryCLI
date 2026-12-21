@@ -282,11 +282,6 @@ function repeats(state: ChecklistState): bool {
   return words != "" && ggufRoad.SETUP_LINES.some(at => state.lines.get(at)?.words == words)
 }
 
-function lineOf(state: ChecklistState): string {
-  const done = state.done
-  return done != null && done.words != "" && !repeats(state) ? done.words : state.title
-}
-
 function paint(row: Row, tokens: mercuryTokens.Tokens): string {
   const tone = match (row.tone) {
     "primary" => tokens.textPrimary,
@@ -318,9 +313,9 @@ function SetupChecklist(width: int, rowBudget: int, tokens: mercuryTokens.Tokens
     const drawn = BaseTextInput.BaseTextInput(field.text, field.at, max(1, width), 1, placeholder, "", -1, true, null, [], null)
     const at = rows.length
     rows.push(drawn.rows.length > 0 ? drawn.rows[0] : "")
-    return { rows, line: lineOf(state), hint: hintOf(state), cursor: { row: at, column: max(0, drawn.column) } }
+    return { rows, line: state.title, hint: hintOf(state), cursor: { row: at, column: max(0, drawn.column) } }
   }
-  return { rows, line: lineOf(state), hint: hintOf(state) }
+  return { rows, line: state.title, hint: hintOf(state) }
 }
 
 function cleaned(text: string): string {
