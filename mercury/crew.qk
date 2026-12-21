@@ -354,18 +354,18 @@ door function boardBriefOf(name: string): string | null {
   return agents.get(name)?.boardBrief
 }
 
-door function briefKept(name: string, words: string): bool {
+door function briefKept(name: string, words: string, told: string | null): bool {
   const agent = agents.get(name)
-  if (agent == null || agent.boardBrief != null) {
+  if (agent == null || agent.boardBrief != told) {
     return false
   }
   agents.set(name, { ...agent, boardBrief: words })
   return true
 }
 
-function keepBoardBrief(name: string, words: string) uses files {
+function keepBoardBrief(name: string, words: string, told: string | null) uses files {
   const agent = agentNamed(name)
-  if (agent == null || !briefKept(name, words)) {
+  if (agent == null || !briefKept(name, words, told)) {
     return
   }
   writeSeatMeta(name, held(name), agent.status)

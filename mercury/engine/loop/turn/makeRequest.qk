@@ -220,6 +220,7 @@ function landed(mut request: dialog.Request, mut session: chat.Session, result: 
     chat.compacted(request.history, result.facts, now)
   } else {
     crew.folded(session.crew, request.history)
+    request.systemPrompt = crewmateDoctrine.boardBriefAfterFold(seat, request.model, request.systemPrompt)
   }
 }
 

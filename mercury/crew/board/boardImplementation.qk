@@ -308,7 +308,7 @@ function call(given: json.Value, seat: string, callId: string): Answer uses file
         if ((input.seat ?? "") == "" || (input.team ?? "") == "") {
           return failed(crewResultWords.BOARD_TEAM_NEEDS_SEAT)
         }
-        const done = boardStore.assignTeam(p, input.seat ?? "", input.team ?? "")
+        const done = boardStore.assignTeam(p, input.seat ?? "", input.team ?? "", boardSeam.uuid())
         crew.boardChanged()
         return done.ok ? answered({ ok: true, name: done.name, team: done.team }) : failed(crewResult.words(done.reason, done.modelReason))
       }
