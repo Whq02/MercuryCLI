@@ -165,7 +165,7 @@ function readPersistedInstallPlan(): PersistedPlan | null uses files, shell, clo
     return null
   }
   const at = cdp.whole(raw, "plannedAt")
-  return { buildId: buildId.string, plannedAt: at, expired: clock.now() - at > INSTALL_PLAN_TTL_MS }
+  return { buildId: buildId.string, plannedAt: at, expired: !stampOrder.fresh(at, INSTALL_PLAN_TTL_MS, clock.now()) }
 }
 
 function clearPersistedInstallPlan() uses files, shell {

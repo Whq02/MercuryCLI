@@ -10,8 +10,7 @@ function fresh(stamp: string): bool uses files, clock {
   const seen = files.lstat(stamp) catch {
     return false
   }
-  const age = clock.now() - seen.modified / 1000000
-  return seen.kind == "file" && age >= 0 && age < COMPILE_CACHE_PRUNE_INTERVAL_MS
+  return seen.kind == "file" && stampOrder.fresh(seen.modified / 1000000, COMPILE_CACHE_PRUNE_INTERVAL_MS, clock.now())
 }
 
 function retire(root: string, name: string) uses files, shell, clock {
