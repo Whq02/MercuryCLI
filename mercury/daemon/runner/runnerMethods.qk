@@ -58,9 +58,17 @@ function windowEnvironmentArrived(params: json.Value) uses files {
   hostEnv.windowTaken(startable)
 }
 
+function titleArrived(title: string) uses files, shell, screen, clock, random {
+  const record = runnerPorts.state().record
+  if (title != "" && record != "") {
+    sessionListings.saveCustomTitle(record, title, clock.now())
+  }
+}
+
 function bindRunnerMethods(p: int) {
   peer.onNotification(p, sessionVerbs.runnerName("credentialsChanged"), _params => credentialsChanged())
   peer.onNotification(p, sessionVerbs.runnerName("typing"), params => idleRefresh.typing(wirecore.text(params, "session_id")))
+  peer.onNotification(p, sessionVerbs.runnerName("setTitle"), params => titleArrived(wirecore.text(params, "title")))
   peer.onNotification(p, sessionVerbs.runnerName("extensionsChanged"), _params => noteReload())
   peer.onNotification(p, sessionVerbs.runnerName("windowEnvironment"), params => windowEnvironmentArrived(params))
   for (const name of runnerArms.ARMED) {
