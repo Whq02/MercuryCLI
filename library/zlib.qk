@@ -123,6 +123,16 @@ function inflateRaw(data: string): string fails BadData {
   return out
 }
 
+function inflateRawPieces(data: string, size: int): string[] fails BadData {
+  let r = reader(data, 0)
+  r.ceiling = size
+  expandParts(r)
+  if (r.bad || r.oversize || r.made != size) {
+    fail BadData { at: r.at }
+  }
+  return r.parts
+}
+
 function inflateRawWithin(data: string, limit: int): string | null fails BadData {
   let r = reader(data, 0)
   r.ceiling = limit
@@ -332,6 +342,11 @@ function symbol(mut r: Reader, t: Table): int {
 }
 
 function expand(mut r: Reader): string {
+  expandParts(r)
+  return r.parts.join("")
+}
+
+function expandParts(mut r: Reader) {
   let fixedLengths: int[] = []
   for (let i = 0; i < 288; i += 1) {
     fixedLengths.push(i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8)
@@ -399,7 +414,6 @@ function expand(mut r: Reader): string {
   if (rest != 0) {
     output(r, String.fromCharCode(...r.window.slice(0, rest)))
   }
-  return r.parts.join("")
 }
 
 function codes(mut r: Reader, literal: Table, distance: Table) {

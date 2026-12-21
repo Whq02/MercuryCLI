@@ -37,7 +37,7 @@ type Installed = { path: string, timing?: PackTiming }
 
 type TarMember = { raw: string, type: int, mode: int, parts: string[] }
 
-type ZipEntry = { path: string, mode: int, size: int, directory: bool, compressed: string, method: int }
+type ZipEntry = { path: string, mode: int, size: int, directory: bool, start: int, end: int, method: int }
 
 failure AdapterInstall { message: string }
 
@@ -445,7 +445,7 @@ function zipEntries(bytes: string, asset: Asset): ZipEntry[] fails AdapterInstal
     if (bytes.slice(offset + 30, offset + 30 + localN) != path || dataAt + compressed > start) {
       fail AdapterInstall { message: prompts.ADAPTER_ZIP_IDENTITY }
     }
-    entries.push({ path, mode, size, directory: path.endsWith("/"), compressed: bytes.slice(dataAt, dataAt + compressed), method })
+    entries.push({ path, mode, size, directory: path.endsWith("/"), start: dataAt, end: dataAt + compressed, method })
     at += 46 + n + extra + comment
   }
   return entries
@@ -479,19 +479,20 @@ function extractZip(bytes: string, destination: string, asset: Asset) uses files
       folders.make(path) catch {}
       continue
     }
-    let data = entry.compressed
+    const raw = bytes.slice(entry.start, entry.end)
+    let pieces: string[] = []
     if (entry.method == 8) {
-      data = zlib.inflateRaw(entry.compressed) catch {
+      pieces = zlib.inflateRawPieces(raw, entry.size) catch {
         fail AdapterInstall { message: prompts.adapterZipSize(entry.path) }
       }
-    }
-    if (data.length != entry.size) {
-      fail AdapterInstall { message: prompts.adapterZipSize(entry.path) }
+    } else {
+      if (raw.length != entry.size) {
+        fail AdapterInstall { message: prompts.adapterZipSize(entry.path) }
+      }
+      pieces.push(raw)
     }
     folders.make(paths.dirname(style, path)) catch {}
-    files.writeNew(path, data, (entry.mode & 0o111) != 0 ? 0o755 : 0o644) catch (e: files.Exists) {
-      fail AdapterInstall { message: prompts.adapterZipSize(entry.path) }
-    }
+    writeParts(path, pieces, (entry.mode & 0o111) != 0 ? 0o755 : 0o644, prompts.adapterZipSize(entry.path))
   }
 }
 
@@ -622,11 +623,11 @@ function extractTarGz(bytes: string, destination: string, asset: Asset) uses fil
       folders.make(folder) catch {}
       made.add(folder)
     }
-    writeParts(target, member.parts, member.mode, path)
+    writeParts(target, member.parts, member.mode, prompts.adapterTarUnsafe(path))
   }
 }
 
-function writeParts(target: string, parts: string[], mode: int, path: string) uses files fails AdapterInstall {
+function writeParts(target: string, parts: string[], mode: int, collision: string) uses files fails AdapterInstall {
   let chunk: string[] = []
   let size = 0
   let started = false
@@ -643,7 +644,7 @@ function writeParts(target: string, parts: string[], mode: int, path: string) us
       files.append(target, text)
     } else {
       files.writeNew(target, text, mode) catch (e: files.Exists) {
-        fail AdapterInstall { message: prompts.adapterTarUnsafe(path) }
+        fail AdapterInstall { message: collision }
       }
       started = true
     }
@@ -987,6 +988,20 @@ function clearStages(parent: string) uses files {
   }
 }
 
+function copyKept(asset: Asset, folder: string, unpack: string) uses files fails AdapterInstall {
+  const style = filesPath.style()
+  const from = paths.join(style, folder, asset.archive)
+  const target = paths.join(style, unpack, asset.into != null ? `${asset.into}/${asset.archive}` : asset.archive)
+  folders.make(paths.dirname(style, target)) catch {}
+  const copied = files.copy(from, target) catch {
+    fail AdapterInstall { message: prompts.adapterNoArchive(asset.archive, folder) }
+  }
+  if (copied.size != asset.bytes || files.digest(target) != asset.sha256) {
+    fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
+  }
+  files.chmod(target, 0o644)
+}
+
 function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source): Installed uses files, shell, network, clock fails AdapterInstall {
   const style = filesPath.style()
   try {
@@ -998,6 +1013,11 @@ function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source):
     for (const asset of plan.assets) {
       const archive = paths.join(style, stage, asset.archive)
       const fetching = clock.ticks()
+      if (source.kind == "folder" && asset.unpack == "keep" && asset.sha512 == "") {
+        copyKept(asset, source.at, unpack)
+        transfer += clock.ticks() - fetching
+        continue
+      }
       const bytes = archived(asset, plan.hosts, archive, source)
       transfer += clock.ticks() - fetching
       if (asset.unpack == "tgz" || asset.unpack == "python") {
