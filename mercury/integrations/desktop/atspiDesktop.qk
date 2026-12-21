@@ -22,6 +22,9 @@ const DBUS = "libdbus-1.so.3"
 const X11 = "libX11.so.6"
 const NO_APPLICATION = "the application answered no accessibility element (no such process, or it is not responding)"
 const BUS_RECHECK_MS = 1000
+const WATCH_BYTES = 16
+const EVENT_SOURCE = 8
+const OBJECT_APPLICATION = 24
 let absentSession = false
 let publicationDisplay = 0
 let busFailedAt = -1
@@ -162,18 +165,21 @@ door function application(pid: int): int uses shell, clock fails system.Missing 
   return 0
 }
 
-door function attach(pid: int, callback: int, counter: int): int uses shell, clock fails system.Missing {
+door function attach(pid: int, callback: int, watch: int): int uses shell, clock fails system.Missing {
   const app = application(pid)
   if (app == 0) {
     return 0
   }
-  const register = spi("event_listener_register_with_app")
-  const listener = system.call(spi("event_listener_new"), "ppp>p", [callback, counter, 0])
+  const ofApp = spi("event_listener_register_with_app") catch { 0 }
+  const ofAll = ofApp == 0 ? spi("event_listener_register") : 0
+  system.setWord(watch + 8, 8, ofApp == 0 ? system.word(app + OBJECT_APPLICATION, 8) : 0)
+  const listener = system.call(spi("event_listener_new"), "ppp>p", [callback, watch, 0])
   let active = false
   if (listener != 0) {
     for (const kind of CHANGES) {
       const name = macDesktop.cString(kind)
-      if (system.call(register, "ppppp>i", [listener, name, 0, app, 0]) != 0) {
+      const added = ofApp == 0 ? system.call(ofAll, "ppp>i", [listener, name, 0]) : system.call(ofApp, "ppppp>i", [listener, name, 0, app, 0])
+      if (added != 0) {
         active = true
       }
       system.release(name)
@@ -185,6 +191,15 @@ door function attach(pid: int, callback: int, counter: int): int uses shell, clo
     return 0
   }
   return listener
+}
+
+door function watched(event: int, watch: int): bool uses shell {
+  const application = system.word(watch + 8, 8)
+  if (application == 0) {
+    return true
+  }
+  const source = system.word(event + EVENT_SOURCE, 8)
+  return source != 0 && system.word(source + OBJECT_APPLICATION, 8) == application
 }
 
 door function releaseEvent(event: int) uses shell fails system.Missing {
