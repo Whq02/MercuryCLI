@@ -2064,9 +2064,14 @@ function drainQueuedStack(dispatchId: string, sessionId: string, now: int) uses 
 function openQueuedRoom(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId: string, now: int) uses files, shell, screen, network, clock, random, secrets {
   const row = rows.find(r => r.sessionId == sessionId)
   const dispatchId = sessionId.slice(9)
-  const admitted = SessionWaitingRoom.SessionWaitingRoom(dispatchId, row?.title ?? "queued session", row?.projectLabel ?? "", b.system, b.newlineShift, b.motion)
+  const left = SessionWaitingRoom.SessionWaitingRoom(dispatchId, row?.title ?? "queued session", row?.projectLabel ?? "", b.system, b.newlineShift, b.motion)
   b.previous = null
   b.reader = keys.start(PASTE)
+  if (left.quit) {
+    b.landing = { kind: "quit", record: "", dir: "" }
+    return
+  }
+  const admitted = left.admitted
   if (admitted == null) {
     rebuild(b, clock.now())
     return

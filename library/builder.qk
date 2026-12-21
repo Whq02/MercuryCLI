@@ -117,6 +117,10 @@ function sourceIssue(given: Map<string, string>, host: schema.Target): string {
   if (circle != "") return circle
   const dot = middleDot(given)
   if (dot != "") return dot
+  const ctrlC = rawCtrlC(given)
+  if (ctrlC != "") return ctrlC
+  const chord = quitChordTaken(given)
+  if (chord != "") return chord
   const program = posixProgram(given)
   if (program != "") return program
   const command = ownCommandNamed(given)
@@ -196,6 +200,42 @@ function middleDot(given: Map<string, string>): string {
       const column = at - before.lastIndexOf("\n")
       return `${path}:${line}:${column}: a middle dot separates nothing on this screen: write itemGap.GAP between two items, itemGap.join(items) for a list, and nothing at a row's head (the row keeps its indent)`
     }
+  }
+  return ""
+}
+
+const RAW_CTRL_C = [`== "\\u{3}"`, `== "\\u{03}"`, `== "\\x03"`]
+
+function rawCtrlC(given: Map<string, string>): string {
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/") || !path.endsWith(".qk")) {
+      continue
+    }
+    for (const needle of RAW_CTRL_C) {
+      const at = text.indexOf(needle)
+      if (at < 0) {
+        continue
+      }
+      const before = text.slice(0, at)
+      const line = before.split("\n").length
+      const column = at - before.lastIndexOf("\n")
+      return `${path}:${line}:${column}: no key reads as \\u{3}: the key reader gives ctrl+c as { name: "text", ctrl: true, text: "c" }; write key.ctrl && key.text == "c"`
+    }
+  }
+  return ""
+}
+
+const KEY_CARRIERS = ["mercury/screen/keys/keyCarry.qk"]
+
+function quitChordTaken(given: Map<string, string>): string {
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || KEY_CARRIERS.includes(path) || !text.includes("screen.keys(") || !text.includes("keys.feed(")) {
+      continue
+    }
+    if (text.split("\n").some(line => line.includes("key.ctrl") && line.includes("\"c\""))) {
+      continue
+    }
+    return `${path}: a screen that reads its own keys quits on ctrl+c twice, as every screen does: on key.ctrl && key.text == "c" the first press shows ExitChordNotice.ExitChordNotice("Ctrl-C") on its last row for useDoublePress.QUIT_LINE_MS (ExitChordNotice.armed() counts the work still running) and the second quits`
   }
   return ""
 }

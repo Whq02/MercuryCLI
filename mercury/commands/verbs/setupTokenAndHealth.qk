@@ -84,7 +84,7 @@ function showCard(depth: string): int uses files, clock, shell, screen, random, 
     }
     const checks = view.checks
     for (const key of found) {
-      if (key.name == "escape" || (key.name == "text" && (key.text == "\u{3}" || key.text == "q"))) {
+      if (key.name == "escape" || (key.name == "text" && ((key.ctrl && key.text == "c") || key.text == "q"))) {
         return 0
       }
       if ((key.name == "enter" || key.name == "right" || key.name == "left") && checks.length > 0) {
@@ -219,7 +219,7 @@ function mintRound(warned: bool, mut drawn: Drawn, mut reader: keys.Reader): Min
       return { ...m, phase: "error", error: "The terminal closed before the sign-in finished." }
     }
     for (const key of bytes == "" ? [] : keys.feed(reader, bytes)) {
-      if (key.name == "escape" || (key.name == "text" && key.text == "\u{3}")) {
+      if (key.name == "escape" || (key.name == "text" && key.ctrl && key.text == "c")) {
         signInResultSlot.finished(slot, listener.fd)
         return { ...m, phase: "opening" }
       }
@@ -282,7 +282,7 @@ function waitRetry(mut reader: keys.Reader): bool uses screen {
       if (key.name == "enter") {
         return true
       }
-      if (key.name == "escape" || (key.name == "text" && key.text == "\u{3}")) {
+      if (key.name == "escape" || (key.name == "text" && key.ctrl && key.text == "c")) {
         return false
       }
     }
