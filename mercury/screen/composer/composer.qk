@@ -501,6 +501,9 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
   if (typed && c.mode == "prompt" && c.input.at == 0 && inputModes.isInputModeCharacter(key.text)) {
     return edited({ ...c, mode: "bash" })
   }
+  if (typed && key.text == "/" && c.mode == "prompt" && useAuthWallHold.setAside(c.input.text, c.input.at)) {
+    return edited(changed(c, input.insert(input.clear(c.input), "/")))
+  }
   const typedIn = useTextInput.onInput({ columns: width, multiline: true, disableCursorMovementForUpDownKeys: false, disablePageKeyCursorMovement: false, suppressEnterSubmit: false, fullscreen: true }, c.input.text, c.input.at, key)
   switch (typedIn.act) {
     case "historyUp":
