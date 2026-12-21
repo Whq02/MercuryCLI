@@ -118,7 +118,7 @@ function crewAct(act: Act, id: string): Pressed {
   return { open: true, order: "", act, id }
 }
 
-function body(facts: useComposerState.Facts, viewing: string, turns: int, contextUsedPct: int | null, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+function body(facts: useComposerState.Facts, viewing: string, turns: int, contextUsedPct: int | null, zone: localtime.Zone, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const model = kept()
   if (model == null) {
     return { rows: [] }
@@ -147,12 +147,12 @@ function body(facts: useComposerState.Facts, viewing: string, turns: int, contex
   if (!model.summary) {
     return board
   }
-  return { ...board, rows: overview.CompactSessionOverview(useMercuryTokens.tokens(), facts, turns, contextUsedPct, model.git, model.billing, geometry.inner).concat([""], board.rows), view: "activity" }
+  return { ...board, rows: overview.CompactSessionOverview(useMercuryTokens.tokens(), facts, turns, contextUsedPct, model.git, model.billing, zone, geometry.inner).concat([""], board.rows), view: "activity" }
 }
 
 function centerView(state: AppStateStore.AppState, slot: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
   const facts = useComposerState.facts(state)
-  return { rows: widgetsComponents.ElevatedCenter(body(facts, state.viewingCrewmateTaskId ?? "", operatorTurns.countOperatorTurns(state.history), state.contextUsedPct, widgetsComponents.elevatedGeometry(slot)), VIEW, facts.folder, slot, useMercuryTokens.tokens()) }
+  return { rows: widgetsComponents.ElevatedCenter(body(facts, state.viewingCrewmateTaskId ?? "", operatorTurns.countOperatorTurns(state.history), state.contextUsedPct, state.zone, widgetsComponents.elevatedGeometry(slot)), VIEW, facts.folder, slot, useMercuryTokens.tokens()) }
 }
 
 function pressed(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed uses files, shell {
