@@ -29,7 +29,11 @@ function tasksNow(): TaskRow[] {
 function contentPathFor(id: string, task: TaskRow | null): string | null uses files, shell, random, clock {
   let candidates: string[] = []
   const record = crew.attached()
-  if (task == null && record != "") {
+  const seat = record == "" ? "" : crew.seatOf(id)
+  if (seat != "") {
+    candidates.push(crewmateTranscriptReader.crewmateTranscriptFileIn(record, seat))
+  }
+  if (task == null && record != "" && seat == "") {
     candidates.push(crewmateTranscriptReader.crewmateTranscriptFileIn(record, id))
     const launch = crewAddress.recordedLaunchNamed(record, id)
     if (launch != null && launch.agentId == id) {
