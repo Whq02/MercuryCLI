@@ -32,6 +32,8 @@ const SEARCH_DEADLINE_MS = 30000
 
 const SEARCH_BACKOFF_MS = 5000
 
+const DAY_SECONDS = 86400
+
 const NUMERIC_ID = regex.compile("^[1-9][0-9]*$", "")
 
 const RUNNER_NAME = regex.compile("^run-[0-9a-f-]{36}$", "")
@@ -88,7 +90,7 @@ type InstanceOne = { instances: Instance | null }
 
 type ChargeItem = { type: string, amount: float }
 
-type ChargeRow = { start?: json.Value, end?: json.Value, amount?: json.Value, source?: string, items?: ChargeItem[] }
+type ChargeRow = { amount?: json.Value, source?: string, items?: ChargeItem[] }
 
 type ChargePage = { success: bool, results: ChargeRow[], next_token?: string }
 
@@ -668,9 +670,10 @@ function instanceCharges(client: VastClient, id: string, sinceEpochSec: int, tim
     fail refused("Vast.ai requires a numeric instance ID.")
   }
   const target = `instance-${id}`
-  const dayStart = sinceEpochSec / 86400 * 86400
-  const dayEnd = Math.max(dayStart, (clock.now() + 999) / 1000)
-  const query = `select_filters=${webUrl.encodeURIComponent(`{"day":{"gte":${dayStart},"lte":${dayEnd}},"type":{"in":["instance"]}}`)}&format=table&latest_first=true&limit=100`
+  const now = clock.now() / 1000
+  const from = Math.min(sinceEpochSec, now) / DAY_SECONDS * DAY_SECONDS - DAY_SECONDS
+  const to = Math.max(sinceEpochSec, now) + DAY_SECONDS
+  const query = `select_filters=${webUrl.encodeURIComponent(`{"day":{"gte":${from},"lte":${to}},"type":{"in":["instance"]}}`)}&format=table&latest_first=true&limit=100`
   let charges: VastCharges = { inUsd: 0.0, outUsd: 0.0 }
   let bill = 0.0
   let found = false
@@ -684,9 +687,7 @@ function instanceCharges(client: VastClient, id: string, sinceEpochSec: int, tim
       }
       found = true
       const amount = hostHttp.numberOf(row.amount)
-      const start = hostHttp.numberOf(row.start)
-      const end = hostHttp.numberOf(row.end)
-      if (amount != null && Number.isFinite(amount) && amount >= 0.0 && start != null && end != null && end >= start && end >= sinceEpochSec * 1.0 && end <= dayEnd * 1.0) {
+      if (amount != null && Number.isFinite(amount) && amount >= 0.0) {
         bill += amount
       } else {
         complete = false
