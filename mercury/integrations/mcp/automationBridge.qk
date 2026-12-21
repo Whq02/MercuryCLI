@@ -206,7 +206,7 @@ door function started(key: string, p: int, command: string, env: Map<string, str
 }
 
 function pump(key: string, p: int, command: string, env: Map<string, string>): int uses files, shell, screen, network, clock, random, secrets {
-  const child = shell.start(command, { env }) catch {
+  const child = shell.start(command, { env, secrets: true }) catch {
     peer.deliver(p, peer.finish(p, "the session process did not start"))
     exited(key, "the session process did not start")
     return -1
