@@ -54,7 +54,7 @@ function statOf(filePath: string): files.Stat uses files fails PDFError {
 }
 
 function getPDFPageCount(filePath: string): int uses shell {
-  const result = shell.run(shellQuote.quote(["pdfinfo", filePath]), { timeout: PDFINFO_TIMEOUT_MS, env: shell.environ() }) catch {
+  const result = shell.run(["pdfinfo", filePath], { timeout: PDFINFO_TIMEOUT_MS, env: shell.environ() }) catch {
     return -1
   }
   if (result.code != 0) {
@@ -142,7 +142,7 @@ function extractPDFPages(filePath: string, firstPage: int, lastPage: int): PDFEx
     args = args.concat(["-l", `${lastPage}`])
   }
   args = args.concat([filePath, `${outputDir}/page`])
-  const result = shell.run(shellQuote.quote(args), { timeout: PDFTOPPM_RENDER_TIMEOUT_MS, env: shell.environ() }) catch {
+  const result = shell.run(args, { timeout: PDFTOPPM_RENDER_TIMEOUT_MS, env: shell.environ() }) catch {
     removePDFPages(outputDir)
     fail PDFError { reason: "unknown", message: readResultWords.PDFTOPPM_FAILED.today, modelMessage: readResultWords.PDFTOPPM_FAILED.text }
   }
