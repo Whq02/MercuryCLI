@@ -367,7 +367,7 @@ function readPending(family: string) uses files, screen, shell, network, clock, 
   }
 }
 
-function readLocalDiscoveryIfUnlisted(idOrKey: string): bool uses files, shell, network, clock, random, screen {
+function readLocalDiscoveryIfUnlisted(idOrKey: string): bool uses files, shell, network, clock, random, screen, secrets {
   if (idOrKey != "local" && routeLaw.declaredRouteOf(idOrKey) != "local") {
     return false
   }

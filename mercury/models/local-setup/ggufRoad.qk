@@ -154,7 +154,7 @@ function tooLargeOn(run: ChecklistRun, machine: ggufFit.GgufMachine, serving: ll
   return true
 }
 
-function servedPick(run: ChecklistRun, root: string, server: compatWire.LocalServerKind, wireId: string, label: string, window: int | null, mut held: Held) uses files, shell, network, clock, random, screen fails RoadFailed {
+function servedPick(run: ChecklistRun, root: string, server: compatWire.LocalServerKind, wireId: string, label: string, window: int | null, mut held: Held) uses files, shell, network, clock, random, screen, secrets fails RoadFailed {
   run.emit(line("model", "done", `${wireId}${itemGap.GAP}served by ${label}`))
   run.emit(line("engine", "done", `${label} at ${root}`))
   run.emit(line("window", "done", window != null ? `${localServerMemory.tokensWords(window)} window, set at the server` : "the window the server set"))

@@ -51,7 +51,7 @@ function useModelEngineFacts(): ModelEngine | null uses files, shell, secrets {
   return { picker, ownPorts: facts.ownPorts }
 }
 
-function reread(): engineFacts.EngineFacts uses files, shell, network, clock, random, screen {
+function reread(): engineFacts.EngineFacts uses files, shell, network, clock, random, screen, secrets {
   localDiscovery.refreshLocalDiscovery(true, clock.now())
   return read(false)
 }

@@ -171,12 +171,12 @@ function loading(epoch: int, query: string) uses files, shell, network, clock, r
   }
 }
 
-function readRunning(epoch: int) uses files, shell, network, clock, random, screen {
+function readRunning(epoch: int) uses files, shell, network, clock, random, screen, secrets {
   put(epoch, "running", setupList.readSetupRunning())
   chat.repaint(clock.now())
 }
 
-function readAddresses(epoch: int) uses files, shell, network, clock, random, screen {
+function readAddresses(epoch: int) uses files, shell, network, clock, random, screen, secrets {
   put(epoch, "address", setupList.readSetupAddresses())
   chat.repaint(clock.now())
 }
@@ -191,7 +191,7 @@ function readHub(epoch: int, machine: setupList.SetupMachine, query: string) use
   chat.repaint(clock.now())
 }
 
-function readOllama(epoch: int, machine: setupList.SetupMachine) uses files, shell, network, clock, screen, random {
+function readOllama(epoch: int, machine: setupList.SetupMachine) uses files, shell, network, clock, screen, random, secrets {
   put(epoch, "ollama", setupList.readSetupOllama(machine))
   chat.repaint(clock.now())
 }
