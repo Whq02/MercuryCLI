@@ -17,10 +17,11 @@ function externalEdited(c: useComposerState.Composer, expanded: string, result: 
   if (useChatAsks.holdsQuestion(c)) {
     return content == null || content == expanded ? done : useChatAsks.edited(done, content)
   }
-  if (result.error != "") {
-    return { ...done, notifications: notificationQueue.enqueueNotification(c.notifications, { key: "external-editor-error", text: `external editor failed: ${result.error}`, color: "warning", priority: "high", timeoutMs: EXTERNAL_EDITOR_ERROR_MS }, now) }
+  if (content == null) {
+    const failure = result.error == "" ? "no editor was found \u{2014} set EDITOR to an editor" : result.error
+    return { ...done, notifications: notificationQueue.enqueueNotification(c.notifications, { key: "external-editor-error", text: `external editor failed: ${failure}`, color: "warning", priority: "high", timeoutMs: EXTERNAL_EDITOR_ERROR_MS }, now) }
   }
-  if (content == null || content == expanded) {
+  if (content == expanded) {
     return done
   }
   return { ...done, buffer: useInputUndo.pushAtomic(c.buffer, c.input.text, c.input.at, c.pastedContents), input: { ...c.input, text: content, at: content.length, goal: -1 }, typeahead: useTypeahead.start() }
