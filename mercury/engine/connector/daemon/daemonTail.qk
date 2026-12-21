@@ -1,4 +1,4 @@
-type CommittedTextRow = { seq: int, sinceMs: int, atMs: int, messageId: string, text: string, turn: dialog.Turn }
+type CommittedTextRow = { seq: int, sinceMs: int, atMs: int, messageId: string, turn: dialog.Turn }
 
 type Store = {
   fresh: string | null,
@@ -68,10 +68,6 @@ function computeTailRelease(rows: daemonTranscript.RowFacts, current: string | n
   return { publishedShown: published(rows, current), settledShown: published(rows, settled) }
 }
 
-function textRowLanded(rows: daemonTranscript.RowFacts, messageId: string, text: string): bool {
-  return (rows.texts.get(messageId) ?? []).some(landed => landed.startsWith(text) || landed.length >= text.length)
-}
-
 function landingsAfter(mut s: State, seq: int | null): Map<string, int> {
   for (const [id, place] of s.landings) {
     if (seq == null || place <= seq) {
@@ -81,8 +77,8 @@ function landingsAfter(mut s: State, seq: int | null): Map<string, int> {
   return s.landings
 }
 
-function landedAt(mut s: State, rows: daemonTranscript.RowFacts, messageId: string, text: string, seq: int): bool {
-  if (!textRowLanded(rows, messageId, text)) {
+function landedAt(mut s: State, rows: daemonTranscript.RowFacts, messageId: string, seq: int): bool {
+  if (!rows.texts.has(messageId)) {
     return false
   }
   s.landings.set(messageId, max(seq, s.landings.get(messageId) ?? seq))
@@ -197,7 +193,7 @@ function commitHeldText(mut s: State, rows: daemonTranscript.RowFacts, text: str
     s.arrivalSeq += 2
     seq = s.arrivalSeq
   }
-  s.textRows = [...s.textRows, { seq, sinceMs: s.tailSinceMs, atMs, messageId: id, text, turn: daemonShared.textTurn(id, text, atMs) }]
+  s.textRows = [...s.textRows, { seq, sinceMs: s.tailSinceMs, atMs, messageId: id, turn: daemonShared.textTurn(id, text, atMs) }]
   s.tailSeq = null
   return "committed"
 }
@@ -209,7 +205,7 @@ function retireTextRows(mut s: State, rows: daemonTranscript.RowFacts, now: int)
   let kept: CommittedTextRow[] = []
   for (const row of s.textRows) {
     if (rows.foldedTextIds?.has(row.messageId) == true) continue
-    if (now - row.atMs <= daemonShared.ECHO_RETIRE_MS && !landedAt(s, rows, row.messageId, row.text, row.seq)) {
+    if (now - row.atMs <= daemonShared.ECHO_RETIRE_MS && !landedAt(s, rows, row.messageId, row.seq)) {
       kept.push(row)
     }
   }
@@ -241,7 +237,7 @@ function releaseTail(mut s: State, rows: daemonTranscript.RowFacts, now: int) {
   if (release.publishedShown) {
     const held = s.store.fresh
     if (current != null && held != null && held != "" && s.tailSeq != null) {
-      landedAt(s, rows, current, held, s.tailSeq)
+      landedAt(s, rows, current, s.tailSeq)
     }
     transition(s, null, now)
   }
