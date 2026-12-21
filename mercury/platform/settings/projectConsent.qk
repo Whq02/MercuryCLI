@@ -22,6 +22,8 @@ type Changed = { key: string, was: json.Value, now: json.Value }
 
 type ReadRecord = { record: RepositoryConsent | null, unreadable: bool }
 
+type Approval = { at: string, text: string | null }
+
 let toldPending: Map<string, string> = new Map()
 growing(records, records[].paths) with consentedRepositories let records: Map<string, RepositoryConsent> = new Map()
 let unwritten: string[] = []
@@ -32,11 +34,16 @@ door function heldRecord(path: string): RepositoryConsent | null {
   return records.get(path)
 }
 
-door function holdRecord(path: string, record: RepositoryConsent, initial: bool): bool {
+door function holdRecord(path: string, record: RepositoryConsent, initial: bool, approval: Approval | null): bool {
   if (initial && records.has(path)) {
     return false
   }
-  records.set(path, record)
+  let kept = record
+  if (approval != null) {
+    kept = records.get(path) ?? record
+    approve(kept, approval.at, approval.text)
+  }
+  records.set(path, kept)
   if (!unwritten.includes(path)) {
     unwritten.push(path)
   }
@@ -55,8 +62,17 @@ door function told(): Map<string, string> {
   return toldPending
 }
 
-door function keepTold(next: Map<string, string>) {
-  toldPending = next
+door function toldAgain(gone: Map<string, string>, pending: ConsentChange[]): ConsentChange[] {
+  for (const path of Object.keys(gone)) {
+    if (toldPending.get(path) == gone.get(path)) {
+      toldPending.delete(path)
+    }
+  }
+  const fresh = pending.filter(change => toldPending.get(change.path) != change.digest)
+  for (const change of fresh) {
+    toldPending.set(change.path, change.digest)
+  }
+  return fresh
 }
 
 function style(): paths.Style uses files {
@@ -409,14 +425,24 @@ function save(repository: Repository, record: RepositoryConsent) uses files, she
 }
 
 function rememberRecord(repository: Repository, record: RepositoryConsent, initial: bool) uses files, shell {
-  if (holdRecord(recordPath(repository), record, initial)) {
-    cleanupRegistry.registerCleanup(() => {
-      try {
-        flushProjectConsent()
-      } catch (e: shell.NotStarted) {
-      }
-    })
+  if (holdRecord(recordPath(repository), record, initial, null)) {
+    flushAtExit()
   }
+}
+
+function approveAt(path: string, record: RepositoryConsent, at: string, text: string | null) uses files, shell {
+  if (holdRecord(path, record, false, { at, text })) {
+    flushAtExit()
+  }
+}
+
+function flushAtExit() uses files, shell {
+  cleanupRegistry.registerCleanup(() => {
+    try {
+      flushProjectConsent()
+    } catch (e: shell.NotStarted) {
+    }
+  })
 }
 
 door function flushProjectConsent() uses files, shell, clock, random, screen {
@@ -519,6 +545,7 @@ function appliedAt(place: Place, text: string | null): string | null uses files,
   if (text != null && text.trim() != "" && wirecore.parse(settings.stripBOM(text)) == null) {
     return text
   }
+  const path = recordPath(place.repository)
   let record = recordOf(place)
   const consent = record.paths.get(place.at)
   const digest = digestOf(text)
@@ -527,8 +554,7 @@ function appliedAt(place: Place, text: string | null): string | null uses files,
   }
   const approved = approvedText(record, place.at)
   if ((consent != null && consent.earlier.includes(digest)) || (heldView(place.file, text) == heldView(place.file, approved) && keepsApprovedRules(approved, text))) {
-    approve(record, place.at, text)
-    save(place.repository, record)
+    approveAt(path, record, place.at, text)
     return text
   }
   return approved
@@ -608,12 +634,12 @@ function recordOperatorWrite(path: string, before: string | null, after: string)
     flushProjectConsent()
     return
   }
+  const kept = recordPath(place.repository)
   let record = recordOf(place)
   const consent = record.paths.get(place.at)
   const approvedDigest = consent == null ? digestOf(null) : consent.digest
   const text = approvedDigest == digestOf(before) ? after : `${slowOperations.jsonStringify(replayed(parsedOf(before), parsedOf(after), parsedOf(approvedText(record, place.at))), 2)}\n`
-  approve(record, place.at, text)
-  save(place.repository, record)
+  approveAt(kept, record, place.at, text)
   flushProjectConsent()
 }
 
@@ -695,9 +721,8 @@ function approveProjectChanges(changes: ConsentChange[]): ConsentChange[] uses f
     if (digestOf(text) != change.digest) {
       continue
     }
-    let record = recordOf(place)
-    approve(record, place.at, text)
-    save(place.repository, record)
+    const kept = recordPath(place.repository)
+    approveAt(kept, recordOf(place), place.at, text)
     approved.push(change)
   }
   flushProjectConsent()
@@ -710,23 +735,20 @@ function projectChangeNotices(headless: bool): Notices uses files, shell, clock,
   for (const change of pending) {
     now.set(change.path, change.digest)
   }
-  let held = told()
+  const held = told()
+  let gone: Map<string, string> = new Map()
   let approved = false
   for (const path of Object.keys(held)) {
     const digest = held.get(path) ?? ""
     if (now.get(path) == digest) {
       continue
     }
-    held.delete(path)
+    gone.set(path, digest)
     if (digestOf(readText(path)) == digest) {
       approved = true
     }
   }
-  const fresh = pending.filter(change => held.get(change.path) != change.digest)
-  for (const change of fresh) {
-    held.set(change.path, change.digest)
-  }
-  keepTold(held)
+  const fresh = toldAgain(gone, pending)
   flushProjectConsent()
   let lines: string[] = []
   if (approved) {
