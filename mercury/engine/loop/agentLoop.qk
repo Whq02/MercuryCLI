@@ -38,7 +38,9 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         names.push(ask.tool)
       }
     }
-    chat.noticed("warning", `${names.join(", ")} was not approved; the run continued with other tools.`)
+    const words = `${names.join(", ")} was not approved; the run continued with other tools.`
+    chat.noticed("warning", words)
+    runnerRows.noticed("warning", words, "", clock.now())
   }
   runTurnObserver.observeTurnEnd(request.querySource ?? null, seat, ended.reason, aborted)
   if (seat == "") {
@@ -304,8 +306,9 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         fields.set("content", guarded.reminder)
         results.push({ kind: "text", id: "", text: attachmentText.reminder(guarded.reminder), modelText: attachmentText.reminder(guarded.modelReminder ?? guarded.reminder), meta: true, attachment: "critical_system_reminder", fields: { kind: "map", map: fields } })
       }
-      if (guarded.row != "" && session.crew.name == crew.LEAD) {
+      if (guarded.row != "" && session.crew.name == crew.LEAD && !(guarded.endTurn && runnerRows.isArmed())) {
         chat.noticed(guarded.rowLevel, guarded.row)
+        if (guarded.rowLevel == "warning") runnerRows.noticed("warning", guarded.row, "", clock.now())
       }
       if (!cut && !guarded.endTurn && budgetGuard.maxTurnsExceeded(turnCount + 1, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.configOf(seat)?.maxTurns)) {
         results.push({ kind: "text", id: "", text: budgetGuard.MAX_TURNS_CLOSING_TEXT, meta: true })
