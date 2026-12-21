@@ -158,9 +158,13 @@ function common(a: Token[], b: Token[]): [int, int][] {
   return pairs
 }
 
-function inserted(after: int, next: int, lead: string, text: string, trail: string): structureTransform.Edit {
+function inserted(before: string, after: int, next: int, lead: string, text: string, trail: string): structureTransform.Edit {
   if (after == next) return { start: after, end: after, newText: `${lead}${text}${trail}` }
-  return lead != "" && trail == "" ? { start: next, end: next, newText: text } : { start: after, end: after, newText: `${lead}${text}` }
+  return lead != "" && trail == "" && before.slice(after, next).trim() == "" ? { start: next, end: next, newText: text } : { start: after, end: after, newText: `${lead}${text}` }
+}
+
+function words(text: string): string {
+  return tokens(text).map(token => text.slice(token.start, token.end)).join(" ")
 }
 
 function laid(before: string, m: astPatternSearch.AstMatch, comments: structureTransform.Edit[], pattern: string, rewrite: string): Laid | null {
@@ -201,7 +205,7 @@ function laid(before: string, m: astPatternSearch.AstMatch, comments: structureT
   let c = 0
   for (const [b, d] of common(old, put).concat([[old.length, put.length]])) {
     if (a < b && c < d) edits.push({ start: spans[a].start, end: spans[b - 1].end, newText: filled(put[c].start, put[d - 1].end) })
-    else if (c < d) edits.push(inserted(a > 0 ? spans[a - 1].end : m.startIndex, a < spans.length ? spans[a].start : m.endIndex, a > 0 ? rewrite.slice(put[c - 1].end, put[c].start) : "", filled(put[c].start, put[d - 1].end), d < put.length ? rewrite.slice(put[d - 1].end, put[d].start) : ""))
+    else if (c < d) edits.push(inserted(before, a > 0 ? spans[a - 1].end : m.startIndex, a < spans.length ? spans[a].start : m.endIndex, a > 0 ? rewrite.slice(put[c - 1].end, put[c].start) : "", filled(put[c].start, put[d - 1].end), d < put.length ? rewrite.slice(put[d - 1].end, put[d].start) : ""))
     else if (a < b && b < old.length) edits.push({ start: spans[a].start, end: spans[b].start, newText: "" })
     else if (a < b && a > 0) edits.push({ start: spans[a - 1].end, end: spans[b - 1].end, newText: "" })
     else if (a < b) return null
@@ -214,7 +218,7 @@ function laid(before: string, m: astPatternSearch.AstMatch, comments: structureT
 function whole(before: string, m: astPatternSearch.AstMatch, edits: structureTransform.Edit[], dropped: structureTransform.Edit[], substituted: string): bool {
   const all = edits.concat(dropped).map(e => ({ start: e.start - m.startIndex, end: e.end - m.startIndex, newText: e.newText })).sorted((x, y) => x.start != y.start ? x.start - y.start : x.end - y.end)
   if (all.some((e, i) => i > 0 && e.start < all[i - 1].end)) return false
-  return regex.replace(WHITESPACE, structureTransform.applyEdits(before.slice(m.startIndex, m.endIndex), all), "") == regex.replace(WHITESPACE, substituted, "")
+  return words(structureTransform.applyEdits(before.slice(m.startIndex, m.endIndex), all)) == words(substituted)
 }
 
 function inPlace(before: string, m: astPatternSearch.AstMatch, tree: treesitter.Tree, shape: Shape | null, pattern: string, rewrite: string, substituted: string): structureTransform.Edit[] | null {
