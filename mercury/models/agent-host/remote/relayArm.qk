@@ -1,5 +1,7 @@
 type RelayLink = { socketPath: string, capability: string }
 
+type Stamps = { socket: string | null, descriptor: string | null }
+
 failure RelayArmRefusal { message: string }
 
 const CAPABILITY_LINE_BYTES = 256
@@ -14,6 +16,18 @@ door function armedRelay(): RelayLink | null {
   return armed
 }
 
+function isOpen(fd: int): bool uses files {
+  files.stat(`/dev/fd/${fd}`) catch {
+    return false
+  }
+  return true
+}
+
+function stampsOf(socket: string | null, descriptor: string | null): Stamps uses files {
+  const fd = int(descriptor?.trim() ?? "")
+  return fd != null && fd > 2 && !isOpen(fd) ? { socket: null, descriptor: null } : { socket, descriptor }
+}
+
 function capabilityLine(fd: int): string uses files {
   const read = files.read(`/dev/fd/${fd}`) catch {
     return ""
@@ -23,11 +37,12 @@ function capabilityLine(fd: int): string uses files {
   return (end < 0 ? head : head.slice(0, end)).trim()
 }
 
-function armRelay(socketPath: string | null, capabilityFd: string | null) uses files fails RelayArmRefusal {
-  if (socketPath == null && capabilityFd == null) {
+function armRelay(stamps: Stamps) uses files fails RelayArmRefusal {
+  const socketPath = stamps.socket
+  if (socketPath == null && stamps.descriptor == null) {
     return
   }
-  const fd = capabilityFd == null ? -1 : int(capabilityFd.trim()) ?? -1
+  const fd = int(stamps.descriptor?.trim() ?? "") ?? -1
   if (socketPath == null || socketPath == "" || fd < 3) {
     fail RelayArmRefusal { message: "This cloud runner was started without both halves of its model relay (the socket and the capability descriptor); start it with mercury cloud agent." }
   }
