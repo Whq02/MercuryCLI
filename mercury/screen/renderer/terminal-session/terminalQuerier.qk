@@ -361,7 +361,7 @@ function settleTerminalProbe(mut s: chat.Screen, now: int) uses screen, files, s
   }
 }
 
-function answered(mut s: chat.Screen, answer: Answer, now: int) uses screen {
+function answered(mut s: chat.Screen, answer: Answer, now: int) uses screen, shell {
   if (answer.id.startsWith("width:")) {
     widthProbe.widthAnswer(answer.id.slice(6), answer.response, now)
     return
@@ -388,6 +388,7 @@ function answered(mut s: chat.Screen, answer: Answer, now: int) uses screen {
     if (!wasActive) {
       screen.write(capabilities.extendedKeysReenable())
       s.keyboard = capabilities.provedKeyboardModes()
+      oasisBg.guardModes(chat.terminalLeave(s.keyboard))
     }
   }
 }

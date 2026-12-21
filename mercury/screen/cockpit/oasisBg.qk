@@ -42,6 +42,13 @@ function guardGround(ground: string) uses screen {
   armTerminal(modes, ground)
 }
 
+door function guardModes(modes: string) uses screen {
+  if (terminalModes == null || !screen.raw(modes + armedGround)) {
+    return
+  }
+  terminalModes = modes
+}
+
 door function finishTerminal() uses screen {
   screen.cooked()
   terminalModes = null
