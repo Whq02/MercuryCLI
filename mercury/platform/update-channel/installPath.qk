@@ -31,19 +31,16 @@ function spellUnderHome(dir: string, home: string, prefix: string): string {
   return dir
 }
 
-function shGuardedLine(spelled: string, madeFile: bool): string {
-  return `case ":$PATH:" in *":${spelled}:"*) ;; *) export PATH="${spelled}:$PATH" ;; esac #${madeFile ? ` ${MADE_FILE_MARK} #` : ""} ${PATH_SENTINEL}`
+function shGuardedLine(spelled: string, madeFile: bool, first: bool): string {
+  return `case ":$PATH:" in ${first ? "" : "*"}":${spelled}:"*) ;; *) export PATH="${spelled}:$PATH" ;; esac #${madeFile ? ` ${MADE_FILE_MARK} #` : ""} ${PATH_SENTINEL}`
 }
 
-function fishConfText(spelled: string): string {
-  return [`# ${PATH_SENTINEL} \u{2014} the stable quicksilver command's folder, written by \`quicksilver install\``, "if type -q fish_add_path", `    fish_add_path --path "${spelled}"`, `else if not contains -- "${spelled}" $PATH`, `    set -gx PATH "${spelled}" $PATH`, "end", ""].join("\n")
+function fishConfText(spelled: string, first: bool): string {
+  return [`# ${PATH_SENTINEL} \u{2014} the stable quicksilver command's folder, written by \`quicksilver install\``, "if type -q fish_add_path", `    fish_add_path --path ${first ? "--move " : ""}"${spelled}"`, first ? `else if test "$PATH[1]" != "${spelled}"` : `else if not contains -- "${spelled}" $PATH`, `    set -gx PATH "${spelled}" $PATH`, "end", ""].join("\n")
 }
 
 function textNamesDir(text: string, dir: string, home: string): bool {
-  if (text.includes(PATH_SENTINEL)) {
-    return true
-  }
-  let spellings = [dir]
+  let spellings = [dir, PATH_SENTINEL]
   const root = spellUnderHome(home, home, "")
   if (root == "" && dir.startsWith(`${home}/`)) {
     const rest = dir.slice(home.length)
@@ -51,7 +48,7 @@ function textNamesDir(text: string, dir: string, home: string): bool {
       spellings.push(`${prefix}${rest}`)
     }
   }
-  return spellings.some(s => text.includes(s))
+  return text.split("\n").some(line => !line.trim().startsWith("#") && spellings.some(s => line.includes(s)))
 }
 
 function shellName(): string uses shell {
@@ -91,7 +88,7 @@ function zshStartupDir(home: string): string uses files, shell {
   }
 }
 
-function decidePosix(roots: installLayout.LayoutRoots): Decision uses files, shell {
+function decidePosix(roots: installLayout.LayoutRoots, first: bool = false): Decision uses files, shell {
   const dir = roots.binDir
   const home = filesPath.homedir()
   const line = manualPathLine(roots)
@@ -116,10 +113,14 @@ function decidePosix(roots: installLayout.LayoutRoots): Decision uses files, she
   } else {
     return decided(refusal(roots, name != "" ? `your shell (${name}) has no startup file this installer knows` : "SHELL is not set, so no startup file can be chosen"))
   }
+  const command = (made: bool): string => name == "fish" ? fishConfText(spelled, first) : `${shGuardedLine(spelled, made, first)}\n`
   const consulted = name == "fish" ? targets.concat([join(join(join(home, ".config"), "fish"), "config.fish")]) : targets
   const naming = consulted.filter(target => {
     const content = filesFile.readFileSafe(target)
-    return content != null && textNamesDir(content, dir, home)
+    if (content == null) {
+      return false
+    }
+    return first ? [true, false].some(made => `\n${content}`.includes(`\n${command(made)}`)) : textNamesDir(content, dir, home)
   })
   const unnamed = name == "bash" ? targets.filter(target => !naming.includes(target)) : naming.length > 0 ? [] : targets
   if (unnamed.length == 0) {
@@ -129,7 +130,7 @@ function decidePosix(roots: installLayout.LayoutRoots): Decision uses files, she
   for (const target of unnamed) {
     const current = filesFile.readFileSafe(target)
     const lead = current == null || current == "" || current.endsWith("\n") ? "" : "\n"
-    texts.push(`${lead}${name == "fish" ? fishConfText(spelled) : `${shGuardedLine(spelled, current == null)}\n`}`)
+    texts.push(`${lead}${command(current == null)}`)
   }
   return { outcome: { ...blank("would-write", dir, line), targets: unnamed }, unnamed, texts, windowsValue: "", windowsRead: null }
 }
@@ -197,7 +198,7 @@ function userPathListsDir(value: string, dir: string): bool {
   return value.split(";").some(entry => entry.trim() != "" && entry.trim().toLowerCase() == wanted)
 }
 
-function decideWin32(roots: installLayout.LayoutRoots): Decision uses files, shell {
+function decideWin32(roots: installLayout.LayoutRoots, force: bool): Decision uses files, shell {
   const dir = roots.binDir
   const line = manualPathLine(roots)
   const read = readUserPath()
@@ -210,6 +211,13 @@ function decideWin32(roots: installLayout.LayoutRoots): Decision uses files, she
   if (read.value.split(";").every(entry => entry.trim() == "")) {
     return decided(refusal(roots, "the user PATH read back empty \u{2014} a value that can be empty is never written over; nothing was written"))
   }
+  if (force) {
+    const rest = read.value.split(";").filter(entry => !userPathListsDir(entry, dir)).join(";")
+    const first = rest == "" ? dir : `${dir};${rest}`
+    if (first != read.value) {
+      return { outcome: { ...blank("would-write", dir, line), targets: [WIN32_USER_PATH_STORE] }, unnamed: [], texts: [], windowsValue: first, windowsRead: read }
+    }
+  }
   if (userPathListsDir(read.value, dir)) {
     return decided({ ...blank("present", dir, line), targets: [WIN32_USER_PATH_STORE] })
   }
@@ -220,29 +228,37 @@ function decideWin32(roots: installLayout.LayoutRoots): Decision uses files, she
   return { outcome: { ...blank("would-write", dir, line), targets: [WIN32_USER_PATH_STORE] }, unnamed: [], texts: [], windowsValue: `${base};${dir}`, windowsRead: read }
 }
 
-function decide(roots: installLayout.LayoutRoots): Decision uses files, shell {
+function decide(roots: installLayout.LayoutRoots, force: bool = false): Decision uses files, shell {
   const dir = roots.binDir
   const line = manualPathLine(roots)
+  if (force) {
+    if (roots.isWindows) {
+      return decideWin32(roots, true)
+    }
+    if (commandOnPath(roots).state == "other") {
+      return decidePosix(roots, true)
+    }
+  }
   const entries = (shell.env("PATH") ?? "").split(roots.isWindows ? ";" : ":")
   if (entries.some(entry => roots.isWindows ? entry.toLowerCase() == dir.toLowerCase() : entry == dir)) {
     return decided(blank("on-path", dir, line))
   }
   const resolved = which.whichSync(product.binaryName(), "own")
-  if (resolved != null) {
+  if (resolved != null && !force) {
     if (resolved == roots.shimPath) {
       return decided(blank("on-path", dir, line))
     }
     return decided({ ...blank("reachable", dir, line), resolved })
   }
-  return roots.isWindows ? decideWin32(roots) : decidePosix(roots)
+  return roots.isWindows ? decideWin32(roots, false) : decidePosix(roots)
 }
 
 function planBinDirOnPath(roots: installLayout.LayoutRoots): PathEntryOutcome uses files, shell {
   return decide(roots).outcome
 }
 
-function ensureBinDirOnPath(roots: installLayout.LayoutRoots): PathEntryOutcome uses files, shell {
-  const decision = decide(roots)
+function ensureBinDirOnPath(roots: installLayout.LayoutRoots, force: bool): PathEntryOutcome uses files, shell {
+  const decision = decide(roots, force)
   if (decision.outcome.state != "would-write") {
     return decision.outcome
   }
@@ -254,7 +270,8 @@ function ensureBinDirOnPath(roots: installLayout.LayoutRoots): PathEntryOutcome 
     if (!first.startsWith("WRITTEN")) {
       return refusal(roots, out == null ? "no PowerShell found (pwsh or powershell)" : first != "" ? first : "the registry write printed nothing")
     }
-    shell.setenv("PATH", `${shell.env("PATH") ?? ""};${roots.binDir}`)
+    const current = shell.env("PATH") ?? ""
+    shell.setenv("PATH", force ? `${roots.binDir};${current}` : `${current};${roots.binDir}`)
     return { ...decision.outcome, state: "written" }
   }
   let written: string[] = []
@@ -295,7 +312,8 @@ function commandOnPath(roots: installLayout.LayoutRoots): CommandOnPath uses fil
     return { state: "absent", resolved: "" }
   }
   const resolved = roots.isWindows ? windowsPaths.stripExtendedLengthPrefix(raw) : raw
-  return { state: sameFile(roots.shimPath, resolved, roots.isWindows) ? "stable" : "other", resolved }
+  const stable = sameFile(roots.shimPath, resolved, roots.isWindows) || (roots.isWindows && sameFile(installLayout.nativePath(roots), resolved, true))
+  return { state: stable ? "stable" : "other", resolved }
 }
 
 function ownCommandWord(provenanceKind: string, found: CommandOnPath, program: string, isWindows: bool): string {

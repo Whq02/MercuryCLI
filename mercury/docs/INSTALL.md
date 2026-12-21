@@ -2,9 +2,11 @@
 
 <!-- answers: how to install Mercury on macOS, Linux or Windows, how to update it, how to move from 1.1 to 2.0 and back, how to remove it, where its files are, and what to do when the command is not found. -->
 
-Mercury is one program. The installer puts it in your own user folder. It does not need administrator access, and it changes nothing outside your home folder.
+Mercury is one program. The installer puts it in your own user folder. It does not need administrator access.
 
 ## Install
+
+If you already use Mercury 1.1, run `mercury update` first, then start `mercury`. See [Move from Mercury 1.1 to 2.0](#move-from-mercury-11-to-20).
 
 On macOS or Linux, run this line in a terminal:
 
@@ -26,7 +28,9 @@ powershell.exe -NoProfile -Command "irm https://mercury-cli.ai/install.ps1 | iex
 
 Then open a new terminal, go to your project folder and type `mercury`. [Sessions](SESSIONS.md) tells what to do next. You can run the install line again at any time. Your settings and sessions stay.
 
-These are the only install lines for Mercury 2.0.
+If another `mercury` command is present, the installer stops and names it. Move that command aside or use the `--force` line that the installer prints for your shell. This puts the new command first and can replace an existing file at its path. Save that file first.
+
+The npm, bun, mise and Homebrew commands install 1.1.11 first. Start `mercury` and choose **Yes** to move to 2.0.
 
 ## What your computer needs
 
@@ -48,7 +52,7 @@ These are the only install lines for Mercury 2.0.
 3. It runs `mercury install` from the archive. That command checks the signature of the release and refuses a payload that the Mercury key did not sign.
 4. It adds the folder of the command to your `PATH`. On macOS and Linux, this is one line in the startup file of your shell, for example `~/.bashrc`.
 
-If the folder is already on your `PATH`, the installer does not write that line. The last lines of the installer tell you what it did.
+A line that starts with `#` is a comment, not a `PATH` setting. If the folder is already on your `PATH`, the installer normally does not write that line. The last lines of the installer tell you what it did.
 
 To install a specified version, set `MERCURY_VERSION` before the `sh` command, for example `curl -fsSL https://mercury-cli.ai/install | MERCURY_VERSION=2.0.0 sh`.
 
@@ -76,8 +80,8 @@ A window that is open during an update continues with its old version. To move o
 
 ## Move from Mercury 1.1 to 2.0
 
-1. In a terminal, run `mercury update`. Version 1.1.10 then becomes 1.1.11. Version 1.1.11 moves you to 2.0.
-2. Start `mercury`. It asks `Move to the new Mercury?`.
+1. In a terminal, run `mercury update`. Version 1.1.10 then becomes 1.1.11.
+2. Start `mercury`. When 2.0 is available, it asks `Move to the new Mercury?`.
 3. Choose one of the three answers.
 
 | Answer | What occurs |

@@ -372,9 +372,10 @@ function stopped(stage: string, note: string): InstallOutcome {
   return { state: "failed", stage, note, held: "", previous: null, restored: false }
 }
 
-function publish(roots: LayoutRoots, version: string, payload: Promotion | null, native: Promotion | null, progress: updateService.Progress): InstallOutcome uses files, shell, clock, screen {
+function publish(roots: LayoutRoots, version: string, payload: Promotion | null, native: Promotion | null, progress: updateService.Progress, stagedShim: string): InstallOutcome uses files, shell, clock, screen {
   let switched: PointerSwitch | null = null
   let installed = false
+  let nativeInstalled = false
   let stage = "staging"
   let note = ""
   let held = ""
@@ -394,6 +395,13 @@ function publish(roots: LayoutRoots, version: string, payload: Promotion | null,
       if (native != null) {
         stage = "native-command"
         promote(native)
+        nativeInstalled = true
+      }
+      if (stagedShim != "") {
+        stage = "command"
+        files.rename(stagedShim, roots.shimPath)
+      }
+      if (native != null) {
         discard(native.backup)
       }
       if (payload != null) {
@@ -405,10 +413,10 @@ function publish(roots: LayoutRoots, version: string, payload: Promotion | null,
     held = e.path
     note = pointerHeldWords(e.path)
   } catch (e: files.NotFound | files.Denied) {
-    note = `${e.path} could not be written`
+    note = stage == "command" ? `${roots.shimPath} could not be replaced` : `${e.path} could not be written`
   }
   let recovery: string[] = []
-  if (native != null && folders.exists(native.backup)) {
+  if (native != null && (nativeInstalled || folders.exists(native.backup))) {
     try {
       undo(native)
     } catch {
@@ -440,7 +448,7 @@ function publish(roots: LayoutRoots, version: string, payload: Promotion | null,
 
 type ArchiveVouch = { name: string, sha256: string }
 
-function installPayload(roots: LayoutRoots, source: string, version: string, sha256: string, signing: json.Value, force: bool, progress: updateService.Progress, archive: ArchiveVouch | null): InstallOutcome uses files, shell, clock, screen {
+function installPayload(roots: LayoutRoots, source: string, version: string, sha256: string, signing: json.Value, force: bool, progress: updateService.Progress, archive: ArchiveVouch | null, stagedShim: string = ""): InstallOutcome uses files, shell, clock, screen {
   const id = `${shell.self()}-${clock.now()}`
   const dir = versionDir(roots, version)
   const staging = join(roots.versionsDir, `.staging-${version}-${id}`)
@@ -476,7 +484,7 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
     if (roots.isWindows) {
       const command = nativePath(roots)
       if (folders.exists(command) && !force && !ownsNative(roots)) {
-        return stopped("native-command", `${command} is not a launcher this updater wrote; \`quicksilver install --force\` replaces it`)
+        return stopped("native-command", `${command} is not a launcher this updater wrote; \`${product.binaryName()} install --force\` replaces it`)
       }
       folders.make(roots.binDir)
       const file = `${command}.trial-${id}.exe`
@@ -488,7 +496,7 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
     if (note != "") {
       return stopped("staged-smoke", note)
     }
-    return publish(roots, version, payload, native, progress)
+    return publish(roots, version, payload, native, progress, stagedShim)
   } catch (e: files.NotFound | files.Denied) {
     return stopped("staging", `${e.path} could not be written`)
   } finally {
@@ -497,6 +505,9 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
     }
     if (native != null) {
       discard(native.staging)
+    }
+    if (stagedShim != "") {
+      files.remove(stagedShim) catch {}
     }
   }
 }
@@ -566,6 +577,9 @@ function shimText(roots: LayoutRoots): string {
 
 function shimStatus(roots: LayoutRoots): "absent" | "managed" | "foreign" uses files {
   try {
+    if (files.lstat(roots.shimPath).kind != "file") {
+      return "foreign"
+    }
     return files.read(roots.shimPath).includes(SHIM_MARK) ? "managed" : "foreign"
   } catch (e: files.NotFound) {
     return folders.exists(roots.shimPath) ? "foreign" : "absent"
@@ -574,21 +588,42 @@ function shimStatus(roots: LayoutRoots): "absent" | "managed" | "foreign" uses f
   }
 }
 
-function settleShim(roots: LayoutRoots, force: bool): ShimOutcome uses files {
-  const status = shimStatus(roots)
-  if (status == "foreign" && !force) {
-    return { state: "refused-foreign", path: roots.shimPath, note: `${roots.shimPath} is not a launcher this updater wrote; \`quicksilver install --force\` replaces it` }
-  }
+function stageShim(roots: LayoutRoots): string uses files, shell, clock fails files.NotFound | files.Denied {
   const text = shimText(roots)
-  if ((filesFile.readFileSafe(roots.shimPath) ?? "") == text) {
-    return { state: "unchanged", path: roots.shimPath, note: "" }
+  if (shimStatus(roots) == "managed" && filesFile.readFileSafe(roots.shimPath) == text) {
+    return ""
   }
+  folders.make(roots.binDir)
+  const temp = `${roots.shimPath}.new.${shell.self()}.${clock.now()}`
+  files.write(temp, text)
   try {
-    folders.make(roots.binDir) catch {}
-    const bytes: int[] = text.bytes()
-    files.writeProgram(roots.shimPath, bytes)
+    if (!roots.isWindows) {
+      files.chmod(temp, 0o755)
+    }
+    files.sync(temp)
+  } catch (e) {
+    files.remove(temp) catch {}
+    fail e
+  }
+  return temp
+}
+
+function settleShim(roots: LayoutRoots, force: bool): ShimOutcome uses files, shell, clock {
+  if (!force && shimStatus(roots) == "foreign") {
+    return { state: "refused-foreign", path: roots.shimPath, note: `${roots.shimPath} is not a launcher this updater wrote; \`${product.binaryName()} install --force\` replaces it` }
+  }
+  let temp = ""
+  try {
+    temp = stageShim(roots)
+    if (temp == "") {
+      return { state: "unchanged", path: roots.shimPath, note: "" }
+    }
+    files.rename(temp, roots.shimPath)
   } catch (e: files.NotFound | files.Denied) {
-    return { state: "refused-foreign", path: roots.shimPath, note: `${e.path} could not be written` }
+    if (temp != "") {
+      files.remove(temp) catch {}
+    }
+    return { state: "refused-foreign", path: roots.shimPath, note: `${roots.shimPath} could not be written` }
   }
   return { state: "written", path: roots.shimPath, note: "" }
 }

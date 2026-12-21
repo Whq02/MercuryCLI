@@ -8,7 +8,7 @@ Mercury runs on macOS, Linux and Windows. This is version 2.0.
 
 ## Start
 
-1. Install Mercury with the one line in [Install](docs/INSTALL.md).
+1. Install Mercury with the one line in [Install](docs/INSTALL.md). If you use Mercury 1.1, run `mercury update` instead.
 2. Open a terminal in your project folder and type `mercury`.
 3. The first start asks for a theme and a sign-in. Then it asks `Trust this folder?`. To start without a sign-in, press `s` at the sign-in step.
 4. On the home screen, select `New Session` and press Enter.

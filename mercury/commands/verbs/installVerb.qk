@@ -4,7 +4,7 @@ const INSTALL_OPTIONS: commandLine.Option[] = [
   { flags: "--allow-unsigned", words: "Explicitly allow an unsigned payload; invalid or untrusted signatures still refuse" },
   { flags: "--dry-run", words: "Preview only" },
   { flags: "--uninstall", words: "Remove the shims" },
-  { flags: "--force", words: "Overwrite unexpected files" },
+  { flags: "--force", words: "Replace an unexpected launcher and put the install folder ahead of other commands on PATH" },
   { flags: "--json", words: "JSON output" },
   { flags: "--packs <from>", words: "Lay out the carried packs from a release folder or URL, and nothing else", hidden: true },
   { flags: "--pack <key>", words: "Lay out one carried pack from the packs beside this command or from its origin, and nothing else", hidden: true },
@@ -86,6 +86,15 @@ function attemptInstall(roots: installLayout.LayoutRoots, command: string, progr
   return outcome
 }
 
+function commandConflict(roots: installLayout.LayoutRoots, command: string, path: string): InstallOutcome {
+  const reason = `another ${command} command is at ${path}`
+  if (command != "mercury") {
+    return refusedInstall("command", reason, `move it aside or run \`${command} install --force\` from the release archive`)
+  }
+  const force = roots.isWindows ? "PowerShell: $old = $env:MERCURY_INSTALL_ARGS; try { $env:MERCURY_INSTALL_ARGS = '--force'; irm https://mercury-cli.ai/install.ps1 | iex } finally { $env:MERCURY_INSTALL_ARGS = $old }\n  cmd: powershell.exe -NoProfile -Command \"$env:MERCURY_INSTALL_ARGS='--force'; irm https://mercury-cli.ai/install.ps1 | iex\" && set \"PATH=%LOCALAPPDATA%\\Quicksilver\\bin;%PATH%\"" : "curl -fsSL https://mercury-cli.ai/install | env MERCURY_INSTALL_ARGS=--force sh"
+  return refusedInstall("command", reason, `For Mercury 1.1, run \`${command} update\`. The next time you start 1.1.11 it asks whether to move to 2.0.\n  To install 2.0 directly and replace a command at ${roots.shimPath}, run:\n  ${force}\n  Then open a new terminal.`)
+}
+
 function installTransaction(roots: installLayout.LayoutRoots, command: string, progress: updateService.Progress, force: bool, program: string, verdict: artifactVerify.SignatureVerdict): InstallOutcome uses files, shell, clock, random, screen {
   const version = product.MERCURY_VERSION
   const signing = verdict.state == "signed" ? verdict.signing : null
@@ -93,11 +102,23 @@ function installTransaction(roots: installLayout.LayoutRoots, command: string, p
   const digest = verdict.state == "signed" ? verdict.sha256 : files.digest(program) catch {
     return refusedInstall("staging", `${program} could not be read`, `rerun \`${product.binaryName()} install\``)
   }
+  if (!force) {
+    if (installLayout.shimStatus(roots) == "foreign") {
+      return commandConflict(roots, command, roots.shimPath)
+    }
+    const found = installPath.commandOnPath(roots)
+    if (found.state == "other") {
+      return commandConflict(roots, command, found.resolved)
+    }
+  }
+  const stagedShim = installLayout.stageShim(roots) catch (e: files.NotFound | files.Denied) {
+    return refusedInstall("command", `${roots.shimPath} could not be written`, `make sure you can write to ${roots.binDir}, then rerun the installer`)
+  }
   const changed = !installLayout.versionDirIntact(roots, version) || installLayout.digestAt(installLayout.commandPathOf(roots, version)) != digest
   if (changed) {
     progress("staging", version)
   }
-  const installed = installLayout.installPayload(roots, changed ? program : "", version, digest, signing, force, progress, null)
+  const installed = installLayout.installPayload(roots, changed ? program : "", version, digest, signing, force, progress, null, stagedShim)
   if (installed.state == "failed") {
     const cmd = `${product.binaryName()} install`
     if (installed.stage == "staged-smoke") {
@@ -117,9 +138,9 @@ function installTransaction(roots: installLayout.LayoutRoots, command: string, p
   installLayout.recordCommand(roots, command) catch (e: files.NotFound | files.Denied) {
     return refusedInstall("command", `${e.path} could not be written`, `rerun \`${product.binaryName()} install\``)
   }
-  const shim = installLayout.settleShim(roots, force)
+  const shim: installLayout.ShimOutcome = { state: stagedShim == "" ? "unchanged" : "written", path: roots.shimPath, note: "" }
   const pruned = installLayout.pruneSupersededVersions(roots, program)
-  const path = shim.state == "refused-foreign" ? installPath.refusal(roots, "the stable command was not written") : installPath.ensureBinDirOnPath(roots)
+  const path = installPath.ensureBinDirOnPath(roots, force)
   progress("complete", changed ? version : `${version} (already present \u{2014} no bytes changed)`)
   return { state: "installed", stage: "complete", reason: "", remedy: "", version, versionDir: installLayout.versionDir(roots, version), changed, pruned: pruned.removed, left: pruned.left, shim, path, signature, unsignedOverride: signature != "signed", receiptPath: null }
 }
@@ -339,7 +360,7 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
   }
   const shim = result.shim
   if (shim != null) {
-    lines.push(shim.state == "refused-foreign" ? `stable command NOT written: ${shim.note}` : shim.state == "unchanged" ? `stable command: ${shim.path} (already current)` : `stable command: ${shim.path}`)
+    lines.push(shim.state == "unchanged" ? `stable command: ${shim.path} (already current)` : `stable command: ${shim.path}`)
   }
   const path = result.path
   if (path != null) {
