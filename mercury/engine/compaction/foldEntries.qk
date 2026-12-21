@@ -23,7 +23,7 @@ function split(answer: string): Split {
   return { entry: lines.slice(start).join("\n").trim(), now: "" }
 }
 
-function closing(keptTail: bool, newestMessageFollows: bool, resumes: bool, seat: string): string uses files, shell, random {
+function closing(keptTail: bool, newest: operatorTurns.Sender | null, resumes: bool, seat: string): string uses files, shell, random {
   let lines: string[] = []
   const transcript = transcriptsPaths.getTranscriptPathForSession(processState.getSessionId())
   if (transcript != null && transcript != "") {
@@ -36,8 +36,8 @@ function closing(keptTail: bool, newestMessageFollows: bool, resumes: bool, seat
   if (keptTail) {
     lines.push(prompts.PRESERVED_TURNS)
   }
-  if (newestMessageFollows) {
-    lines.push(prompts.NEWEST_MESSAGE_HAS_THE_FLOOR)
+  if (newest != null) {
+    lines.push(prompts.newestMessageNote(newest))
   } else if (resumes) {
     lines.push(prompts.DIRECT_RESUMPTION)
   }

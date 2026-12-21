@@ -21,6 +21,19 @@ function fromMain(turn: dialog.Turn): bool {
   return wirecore.text(turn.origin ?? null, "kind") == MAIN_ORIGIN
 }
 
+type Sender = "operator" | "lead" | "notice"
+
+function words(turn: dialog.Turn): dialog.Part[] {
+  return turn.parts.filter(part => part.kind != "text" || part.meta != true)
+}
+
+function senderOf(turn: dialog.Turn): Sender {
+  if (fromMain(turn)) {
+    return "lead"
+  }
+  return words(turn).length > 0 ? "operator" : "notice"
+}
+
 function fromAsker(turn: dialog.Turn): bool {
   const kind = wirecore.at(turn.origin ?? null, "kind")
   return kind == null || kind.kind == "string" && (kind.string == "human" || kind.string == MAIN_ORIGIN)

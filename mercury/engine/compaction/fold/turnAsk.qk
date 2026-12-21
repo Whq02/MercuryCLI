@@ -1,9 +1,3 @@
-function turnAskParts(opener: dialog.Turn): dialog.Part[] {
-  const words = opener.parts.filter(part => part.kind != "text" || part.meta != true)
-  const row = words.length == 0 ? null : dialog.rowOf(words[0])
-  return [{ kind: "text", id: "", text: prompts.systemReminder(prompts.TURN_ASK_NOTE), row }, ...words]
-}
-
 function turnAskOf(history: dialog.Turn[], openerAt: int): verbatimTail.Ask | null {
   if (openerAt < 0 || openerAt >= history.length) {
     return null
@@ -12,7 +6,12 @@ function turnAskOf(history: dialog.Turn[], openerAt: int): verbatimTail.Ask | nu
   if (openerAt == 0 && opener.parts.length > 1 && opener.parts[0].kind == "text" && dialog.textOf(opener.parts[0]).startsWith(prompts.TURNOVER_INTRO)) {
     return { at: 0, parts: opener.parts.slice(1) }
   }
-  return { at: openerAt, parts: turnAskParts(opener) }
+  const words = operatorTurns.words(opener)
+  if (words.length == 0) {
+    return null
+  }
+  const note = prompts.turnAskNote(operatorTurns.senderOf(opener) == "lead" ? "lead" : "operator")
+  return { at: openerAt, parts: [{ kind: "text", id: "", text: prompts.systemReminder(note), row: dialog.rowOf(words[0]) }, ...words] }
 }
 
 function turnAskRows(ask: verbatimTail.Ask | null, from: int): dialog.Part[] {

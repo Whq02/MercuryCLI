@@ -984,7 +984,7 @@ function foldedResult(bytes: string, where: string): string { return `${FOLDED_R
 
 const PART_SUMMARY_MARKER = "[earlier turns folded into this summary for the compaction]"
 
-const TURN_ASK_NOTE = "The operator's message that opened the turn in flight follows, word for word."
+function turnAskNote(sender: "operator" | "lead"): string { return `The ${sender}'s message that started this turn follows, word for word.` }
 
 function foldTranscriptNote(historyDir: string, transcript: string): string { return `When a precise artifact from before the turnover matters \u{2014} an exact snippet, an error text, something you wrote \u{2014} the complete transcript is on disk: the parts before each turnover in ${historyDir}, the live part at ${transcript}` }
 
@@ -997,7 +997,7 @@ function foldedWorkFiles(shown: string, more: int): string { return `Files the f
 function taskReminderLine(id: string, status: string, subject: string): string { return `#${id}. [${status}] ${subject}` }
 const PRESERVED_TURNS = "The most recent messages of the conversation are preserved verbatim after this summary."
 
-const NEWEST_MESSAGE_HAS_THE_FLOOR = "The operator's newest message follows below, after the preserved messages: it was sent after everything above and it has the floor. Answer it first and in full; carry the task in flight on only afterwards, and only if that message does not change it. No acknowledgement of the summary, no recap of what was happening."
+function newestMessageNote(sender: "operator" | "lead" | "notice"): string { return sender == "notice" ? "The last notice is below, after the preserved messages. It arrived after all of the text above, and it has priority. Do what it needs first. If that notice does not change the current task, continue the task after that. Do not acknowledge the summary. Do not repeat what occurred before." : `The last message from the ${sender} is below, after the preserved messages. The ${sender} sent it after all of the text above, and it has priority. Reply to all of it first. If that message does not change the current task, continue the task after your reply. Do not acknowledge the summary. Do not repeat what occurred before.` }
 
 const DIRECT_RESUMPTION = "Pick the work up exactly where it stopped, with no questions back to the operator. Resume directly \u{2014} no acknowledgement of the summary, no recap of what was happening, no \"I'll continue\" preface. Carry the last task on as if the break never happened."
 
