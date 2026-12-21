@@ -89,7 +89,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   for (const target of targets.all()) {
     const suffix = target.system == "windows" ? ".exe" : ""
     const image = compiled(app, new Map(), runtime, target, false)
-    if (!made(`${out}/quick-${target.name}${suffix}`, mercurySources.compiler(), runtime, target, true) || !made(`${out}/quickls-${target.name}${suffix}`, lsp, runtime, target, false) || !written(`${out}/quicksilver-${target.name}${suffix}`, image) || !written(`${out}/mercury-${target.name}${suffix}`, image)) {
+    if (!made(`${out}/quick-${target.name}${suffix}`, mercurySources.compiler(), runtime, target, true) || !made(`${out}/quickls-${target.name}${suffix}`, lsp, runtime, target, true) || !written(`${out}/quicksilver-${target.name}${suffix}`, image) || !written(`${out}/mercury-${target.name}${suffix}`, image)) {
       return 1
     }
   }
@@ -589,11 +589,11 @@ function languageServer(path: string, runtime: string, host: schema.Target, quic
   const paths = mercurySources.server()
   const given = contents(paths)
   const basis = identity(paths, given, runtime, host)
-  const key = basis == "" ? "" : basis + files.read(quick)
+  const key = basis == "" ? "" : basis + files.read(quick) + inputs.packed(false)
   if (fresh(path, key, kept(path))) {
     return true
   }
-  if (!written(path, compiled(paths, given, runtime, host, false))) {
+  if (!written(path, compiled(paths, given, runtime, host, true))) {
     return false
   }
   remember(path, key, files.read(path))

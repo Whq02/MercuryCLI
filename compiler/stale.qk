@@ -1,7 +1,9 @@
 const MOST = 12
 
 type Shape = {
-  callers: Map<int, int[]>,
+  heads: Map<int, int>,
+  tails: Map<int, int>,
+  calls: int[],
   waits: Map<int, int>,
   store: Map<int, int>,
   hands: Map<int, int>,
@@ -26,7 +28,7 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
   if (!any) {
     return
   }
-  let s: Shape = { callers: new Map(), waits: new Map(), store: new Map(), hands: new Map(), late: new Map(), puts: new Map(), behind: new Map(), found: [] }
+  let s: Shape = { heads: new Map(), tails: new Map(), calls: [], waits: new Map(), store: new Map(), hands: new Map(), late: new Map(), puts: new Map(), behind: new Map(), found: [] }
   let queue: int[] = []
   for (const fn of b.functions) {
     const body = t.nodes[fn].kids[3]
@@ -44,14 +46,11 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
     }
   }
   for (let i = 0; i < queue.length; i += 1) {
-    const pairs = s.callers.get(queue[i])
-    if (pairs == null) {
-      continue
-    }
-    for (let k = 0; k < pairs.length; k += 2) {
-      if (!s.waits.has(pairs[k])) {
-        s.waits.set(pairs[k], pairs[k + 1])
-        queue.push(pairs[k])
+    for (let at = head(s, queue[i]); at >= 0; at = s.calls[at + 2]) {
+      const caller = s.calls[at]
+      if (!s.waits.has(caller)) {
+        s.waits.set(caller, s.calls[at + 1])
+        queue.push(caller)
       }
     }
   }
@@ -108,16 +107,32 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
 }
 
 function enlist(s: Shape, fn: int, mut due: int[], mut listed: Map<int, bool>) {
-  const pairs = s.callers.get(fn)
-  if (pairs == null) {
-    return
-  }
-  for (let k = 0; k < pairs.length; k += 2) {
-    if (!listed.has(pairs[k])) {
-      listed.set(pairs[k], true)
-      due.push(pairs[k])
+  for (let at = head(s, fn); at >= 0; at = s.calls[at + 2]) {
+    const caller = s.calls[at]
+    if (!listed.has(caller)) {
+      listed.set(caller, true)
+      due.push(caller)
     }
   }
+}
+
+function head(s: Shape, fn: int): int {
+  const at = s.heads.get(fn)
+  return at == null ? -1 : at
+}
+
+function called(mut s: Shape, fn: int, by: int, site: int) {
+  const at = s.calls.length
+  s.calls.push(by)
+  s.calls.push(site)
+  s.calls.push(-1)
+  const last = s.tails.get(fn)
+  if (last == null) {
+    s.heads.set(fn, at)
+  } else {
+    s.calls[last + 2] = at
+  }
+  s.tails.set(fn, at)
 }
 
 function opens(t: schema.Tree, id: int): bool {
@@ -143,14 +158,7 @@ function gather(t: schema.Tree, mut s: Shape, fn: int, id: int, mut named: int[]
   const ref = t.nodes[id].ref
   let first = opens(t, id) ? id : -1
   if ((kind == tag.CALL || kind == tag.FOR_OF) && ref >= 0 && t.nodes[ref].tag == tag.FN) {
-    let pairs = s.callers.get(ref)
-    if (pairs == null) {
-      s.callers.set(ref, [fn, id])
-    } else {
-      pairs.push(fn)
-      pairs.push(id)
-      s.callers.set(ref, pairs)
-    }
+    called(s, ref, fn, id)
   }
   if (kind == tag.NAME && ref >= 0 && t.nodes[ref].tag == tag.MEMORY && named.length == 0) {
     named.push(ref)
