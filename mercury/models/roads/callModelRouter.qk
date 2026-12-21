@@ -182,6 +182,7 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   const way = roadList.way(road.kind)
   if (target.wire == "anthropic") {
     headers = anthropicClientFactory.defaultHeaders(road, request.betas ?? "")
+    bound = { ...target, model: engineModel.normalizeModelStringForAPI(target.model) }
   }
   if (way != null) {
     sentOn = "sign-in"
