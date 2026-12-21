@@ -226,6 +226,10 @@ function delete(): bool uses files, shell {
   return (rawService == null || deleteKeychainService(rawService)) && canonical
 }
 
+door function keychainRefused(): bool {
+  return refused
+}
+
 door function isMacOsKeychainLocked(): bool uses files, shell {
   const known = locked
   if (known != null) {

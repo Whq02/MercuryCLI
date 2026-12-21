@@ -301,9 +301,20 @@ function computedDefault(): ComputedDefault uses files, shell, secrets {
   return decision
 }
 
+function unreadAnthropic(credentials: CredentialFact[]): CredentialFact | null uses files, shell, secrets {
+  if (!macOsKeychainStorage.keychainRefused() || credentials.some(c => c.family == "anthropic")) {
+    return null
+  }
+  const record = signInLedger.readSignInLedger().get("anthropic")
+  return { family: "anthropic", at: record?.at, kind: record?.kind, label: "kept in the macOS keychain, which refused the read" }
+}
+
 function gatherComputedDefault(): ComputedDefault uses files, shell, secrets {
   const recorded = defaultProviderRung.configuredDefaultProvider()
-  const ordered = orderCredentials(signedInCredentials(), recorded, modelRegistry.PROVIDER_ORDER)
+  const credentials = signedInCredentials()
+  const unread = unreadAnthropic(credentials)
+  const sorted = orderCredentials(unread == null ? credentials : [...credentials, unread], recorded, modelRegistry.PROVIDER_ORDER)
+  const ordered = unread == null || unread.at != null ? sorted : [unread, ...sorted.filter(c => c.family != "anthropic")]
   modelOptions.read()
   const rows = modelOptions.getModelOptions()
   let considered: ConsideredCredential[] = []
