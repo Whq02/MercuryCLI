@@ -1,4 +1,5 @@
 const OUTPUT = 32000
+const EARLY_STOPS = ["max_tokens", "model_context_window_exceeded", "refusal"]
 
 type Block = { kind: string, id: string, name: string, seal: string, pieces: string[] }
 
@@ -652,8 +653,8 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       state.settled = true
       return tally(state, member(data, "usage"))
     case "message_stop":
-      if (state.open) {
-        return failed(state, "protocol", "the reply ended inside a content block")
+      if (state.open && !EARLY_STOPS.includes(state.stop)) {
+        return []
       }
       state.done = true
       if (state.stop == "model_context_window_exceeded") {
@@ -741,7 +742,7 @@ function stands(mut state: Stream, ended: string): bool {
   if (state.done || state.fault != null || state.id == "" || !["", "read-failed", "idle-timeout", "silent-after-headers"].includes(ended)) {
     return false
   }
-  if (ended == "" && state.stop != "") {
+  if (ended == "" && state.stop != "" && !state.open) {
     state.done = true
     return true
   }
@@ -803,7 +804,12 @@ function finish(state: Stream): dialog.Reply {
     const generated = state.blocks.filter(block => block.kind == "text" || block.kind == "thinking" || block.kind == "connector_text").map(block => block.pieces.join("")).join("")
     reply.usage = { ...reply.usage, output: max(reply.usage.output, roughTokenEstimation.roughTokenCountEstimation(generated, roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN)) }
   }
-  for (const block of state.blocks) {
+  const last = state.blocks.length - 1
+  const unfinished = sound && state.open && state.blocks[last].kind != "text"
+  if (unfinished && state.blocks[last].kind == "thinking") {
+    reply.reasoningOnly = true
+  }
+  for (const block of unfinished ? state.blocks.slice(0, last) : state.blocks) {
     const whole = block.pieces.join("")
     if (block.kind == "text" && whole != "") {
       reply.parts.push(dialog.text(whole))
