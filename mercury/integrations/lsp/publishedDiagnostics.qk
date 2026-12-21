@@ -40,7 +40,7 @@ function refreshed(mut w: lspServerManager.World, i: int) uses clock {
 
 function pullNow(mut w: lspServerManager.World, paths: string[], pulledAlready: string[]): int[] uses files, shell, network, clock {
   let touched: int[] = []
-  const now = clock.now()
+  const now = clock.awake()
   for (const path of paths) {
     for (const i of pullServersOf(w, path)) {
       if (w.servers[i].confined) {
@@ -69,7 +69,7 @@ function pulling(w: lspServerManager.World, servers: int[]): bool {
 
 function changed(mut w: lspServerManager.World, i: int, uri: string) uses clock {
   if (pullPublishes(w.servers[i]) && !w.servers[i].confined) {
-    w.servers[i].publications.set(uri, clock.now() + PUBLISH_DELAY_MS)
+    w.servers[i].publications.set(uri, clock.awake() + PUBLISH_DELAY_MS)
   }
 }
 
@@ -77,7 +77,7 @@ function sendDue(mut w: lspServerManager.World, i: int) uses shell, network, clo
   if (w.servers[i].publications.size == 0) {
     return
   }
-  const now = clock.now()
+  const now = clock.awake()
   const name = w.servers[i].name
   for (const [uri, due] of w.servers[i].publications) {
     if (due > now) {

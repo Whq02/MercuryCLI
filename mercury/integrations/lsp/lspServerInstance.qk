@@ -13,7 +13,7 @@ function startFailure(server: string, attempts: int, message: string): lspServer
 }
 
 function halted(w: lspServerManager.World): bool uses clock {
-  return rpcMail.halting(lspActor.ACTOR, w.owner) || w.cutoff > 0 && clock.now() >= w.cutoff
+  return rpcMail.halting(lspActor.ACTOR, w.owner) || lspServerManager.cutOff(w)
 }
 
 function assertStartAllowed(mut w: lspServerManager.World, i: int) fails lspServerManager.LspError {
@@ -125,8 +125,7 @@ function start(mut w: lspServerManager.World, i: int) uses files, shell, network
     fail wrapped
   }
   const k = lspServerManager.find(w, name)
-  w.servers[k].startTime = clock.now()
-  w.servers[k].lastActivityAt = w.servers[k].startTime
+  w.servers[k].lastActivityAt = clock.awake()
   w.servers[k].initFailures = 0
   w.servers[k].crashRecoveries = 0
   w.servers[k].missingComponentCall = 0
@@ -139,7 +138,7 @@ function initialize(mut w: lspServerManager.World, i: int, params: string, start
   const name = w.servers[i].name
   const id = lspClient.post(w, i, "initialize", params)
   const budget = startupTimeout > 0 ? startupTimeout : DEFAULT_STARTUP_TIMEOUT_MS
-  const deadline = clock.now() + budget
+  const deadline = clock.awake() + budget
   while (true) {
     const k = lspServerManager.find(w, name)
     const reply = lspClient.taken(w, k, id)
@@ -160,7 +159,7 @@ function initialize(mut w: lspServerManager.World, i: int, params: string, start
       const fault4 = lspServerManager.failure(w.servers[k].startError)
       fail fault4
     }
-    if (clock.now() >= deadline) {
+    if (clock.awake() >= deadline) {
       const fault5 = lspServerManager.failure(prompts.lspDidNotInitialize(name, budget))
       fail fault5
     }
@@ -236,7 +235,7 @@ function aborted(method: string, server: string): lspServerManager.LspError {
 function waitForIndex(mut w: lspServerManager.World, i: int, method: string) uses files, shell, network, clock fails lspServerManager.LspError {
   const name = w.servers[i].name
   const budget = w.servers[i].config.startupTimeout > 0 ? w.servers[i].config.startupTimeout : RUST_INDEX_WAIT_MS
-  const deadline = clock.now() + budget
+  const deadline = clock.awake() + budget
   while (true) {
     const k = lspServerManager.find(w, name)
     if (w.servers[k].quiescent) {
@@ -246,7 +245,7 @@ function waitForIndex(mut w: lspServerManager.World, i: int, method: string) use
       const fault6 = aborted(method, name)
       fail fault6
     }
-    if (clock.now() >= deadline || w.servers[k].channel.ended) {
+    if (clock.awake() >= deadline || w.servers[k].channel.ended) {
       const fault7 = lspServerManager.failure(prompts.LSP_RUST_STILL_INDEXING)
       fail fault7
     }
@@ -300,16 +299,16 @@ function sendRequest(mut w: lspServerManager.World, i: int, method: string, para
     const fault8 = lspServerManager.failure(prompts.lspNotHealthy(name, s.state, s.lastError))
     fail fault8
   }
-  w.servers[k].lastActivityAt = clock.now()
+  w.servers[k].lastActivityAt = clock.awake()
   const budget = s.config.requestTimeout > 0 ? s.config.requestTimeout : DEFAULT_REQUEST_TIMEOUT_MS
-  const deadline = clock.now() + budget
+  const deadline = clock.awake() + budget
   if (halted(w)) {
     const fault9 = aborted(method, name)
     fail fault9
   }
   let lastFailure = ""
   for (let attempt = 0; attempt <= TRANSIENT_RETRIES; attempt += 1) {
-    const remaining = deadline - clock.now()
+    const remaining = deadline - clock.awake()
     if (remaining <= 0) {
       const fault10 = timedOut(method, name, budget)
       fail fault10
@@ -346,7 +345,7 @@ function sendRequest(mut w: lspServerManager.World, i: int, method: string, para
         lspClient.cancel(w, k2, id)
         const fault11 = aborted(method, name)
         fail fault11
-      } else if (clock.now() >= deadline) {
+      } else if (clock.awake() >= deadline) {
         lspClient.cancel(w, k2, id)
         const fault12 = timedOut(method, name, budget)
         fail fault12
@@ -367,7 +366,7 @@ function sendRequest(mut w: lspServerManager.World, i: int, method: string, para
       for (let n = 0; n < attempt; n += 1) {
         backoff = backoff * 2
       }
-      const left = deadline - clock.now()
+      const left = deadline - clock.awake()
       clock.sleep(math.max(0, math.min(backoff, left)))
       continue
     }
@@ -385,7 +384,7 @@ function sendNotification(mut w: lspServerManager.World, i: int, method: string,
     const fault14 = lspServerManager.failure(prompts.lspNotificationUnhealthy(method, s.name))
     fail fault14
   }
-  w.servers[i].lastActivityAt = clock.now()
+  w.servers[i].lastActivityAt = clock.awake()
   try {
     lspClient.notify(w, i, method, params)
   } catch (e: lspServerManager.LspError) {
@@ -395,10 +394,10 @@ function sendNotification(mut w: lspServerManager.World, i: int, method: string,
 }
 
 function idle(mut w: lspServerManager.World) uses files, shell, network, clock {
-  const now = clock.now()
+  const now = clock.awake()
   for (let i = 0; i < w.servers.length; i += 1) {
     const s = w.servers[i]
-    if (s.state == "running" && s.config.idleTimeoutMs > 0 && now - s.lastActivityAt >= s.config.idleTimeoutMs) {
+    if (s.state == "running" && s.config.idleTimeoutMs > 0 && now - (s.lastActivityAt ?? now) >= s.config.idleTimeoutMs) {
       stop(w, i)
     }
   }

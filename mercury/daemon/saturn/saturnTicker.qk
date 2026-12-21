@@ -387,14 +387,15 @@ function fireDue(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWorke
     if (heldAtStart.includes(schedule.id)) {
       continue
     }
-    const dueAt = saturn.saturnStandingOf(schedule, null).nextFireMs
-    if (dueAt == null) {
+    const first = saturn.saturnStandingOf(schedule, null).nextFireMs
+    if (first == null) {
       continue
     }
-    if (dueAt > now) {
-      soonestDue(report, dueAt)
+    if (first > now) {
+      soonestDue(report, first)
       continue
     }
+    const dueAt = saturn.latestDueMs(schedule.when, first, now, windowMs)
     const by = `saturn:${schedule.id}`
     const lateMs = now - dueAt
     const action = schedule.action
@@ -637,14 +638,15 @@ function tickBox(ports: SaturnTickerPortsV1, now: int, windowMs: int, mut report
       saturnBoxSchedules.spendBoxOneShot(schedule.id)
       continue
     }
-    const dueAt = saturn.saturnStandingOf(schedule, null).nextFireMs
-    if (dueAt == null) {
+    const first = saturn.saturnStandingOf(schedule, null).nextFireMs
+    if (first == null) {
       continue
     }
-    if (dueAt > now) {
-      soonestDue(report, dueAt)
+    if (first > now) {
+      soonestDue(report, first)
       continue
     }
+    const dueAt = saturn.latestDueMs(schedule.when, first, now, windowMs)
     const by = `saturn:box:${schedule.id}`
     const lateMs = now - dueAt
     const action = schedule.action
@@ -716,6 +718,8 @@ function tickSaturnOnce(ports: SaturnTickerPortsV1): SaturnTickReportV1 uses fil
   }
   const now = clock.now()
   const windowMs = saturnCatchupWindowMs()
+  saturn.stampSchedulesBefore(now)
+  saturnBoxSchedules.stampBoxSchedulesBefore(now)
   for (const rec of ports.records()) {
     const parked = isParkedRecord(rec)
     const movesBefore = moves(report)

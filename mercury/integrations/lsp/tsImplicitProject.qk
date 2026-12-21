@@ -93,7 +93,7 @@ function opened(mut w: lspServerManager.World, i: int, path: string) uses files,
   }
   const root = rootFor(w.cwd, path)
   const listed = w.implicitRoots.get(root)
-  const now = clock.now()
+  const now = clock.awake()
   if (listed != null && listed.generation == w.servers[i].generation && now - listed.at < RELIST_MS) {
     return
   }

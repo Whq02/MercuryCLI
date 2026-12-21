@@ -1,15 +1,10 @@
-const FUTURE_SKEW_GRACE_MS = 5000
 const RECENCY_CLOCK_SLACK_MS = 5000
 const BACKWARD_SCAN_BYTE_BUDGET = 2097152
 const LAST_USED_CACHE_CAP = 2048
 
 type IndexedSession = { sessionId: string, path: string, mtime: int, ctime: int, size: int }
 
-type ActivityLine = { kind: "match" | "future" | "skip", ms: int }
-
-type ActivityScan = { rawLastUsedMs: int | null, recheckAtMs: int | null }
-
-type LastUsed = { mtimeMs: int, size: int, rawLastUsedMs: int | null, recheckAtMs: int | null }
+type LastUsed = { mtimeMs: int, size: int, rawLastUsedMs: int | null }
 
 type Recency = { lastUsedMs: int | null, mtimeMs: int, createdMs: int, sessionId: string }
 
@@ -219,16 +214,6 @@ function isAuthFailureHuskText(text: string): bool {
   return outputs > 0
 }
 
-function earlierAt(a: int | null, b: int | null): int | null {
-  if (a == null) {
-    return b
-  }
-  if (b == null) {
-    return a
-  }
-  return min(a, b)
-}
-
 function clampAcceptedMs(raw: int | null, nowMs: int): int | null {
   return raw == null ? null : min(raw, nowMs)
 }
@@ -254,81 +239,50 @@ function isConversationActivityRecord(record: json.Value): bool {
   return !hasAnyFlag(annotations, skip) && !hasAnyFlag(meta, skip)
 }
 
-function parseConversationActivityLine(raw: string, nowMs: int): ActivityLine {
+function parseConversationActivityLine(raw: string): int | null {
   const line = raw.trim()
   if (line == "" || line.charCodeAt(0) != 123) {
-    return { kind: "skip", ms: 0 }
+    return null
   }
   const parsed = wirecore.parse(line)
   if (parsed == null || parsed.kind != "map" || !isConversationActivityRecord(parsed)) {
-    return { kind: "skip", ms: 0 }
+    return null
   }
   const occurred = wirecore.at(parsed, "occurredAt")
   if (occurred == null || occurred.kind != "string") {
-    return { kind: "skip", ms: 0 }
+    return null
   }
   const ms = dates.parse(occurred.string) catch {
-    return { kind: "skip", ms: 0 }
+    return null
   }
-  if (ms > nowMs + FUTURE_SKEW_GRACE_MS) {
-    return { kind: "future", ms: ms - FUTURE_SKEW_GRACE_MS }
-  }
-  return { kind: "match", ms }
+  return ms
 }
 
-function scanTailActivity(tail: string, nowMs: int): ActivityScan {
-  if (tail == "") {
-    return { rawLastUsedMs: null, recheckAtMs: null }
-  }
+function scanTailActivity(tail: string): int | null {
   const lines = tail.split("\n")
-  let earliestFuture: int | null = null
   for (let i = lines.length - 1; i >= 0; i -= 1) {
-    const res = parseConversationActivityLine(lines[i], nowMs)
-    if (res.kind == "future") {
-      earliestFuture = earlierAt(earliestFuture, res.ms)
+    const ms = parseConversationActivityLine(lines[i])
+    if (ms == null) {
       continue
     }
-    if (res.kind == "match") {
-      return { rawLastUsedMs: res.ms, recheckAtMs: earliestFuture }
-    }
+    return ms
   }
-  return { rawLastUsedMs: null, recheckAtMs: earliestFuture }
+  return null
 }
 
-function lastConversationActivityMs(tail: string, nowMs: int): int | null {
-  return clampAcceptedMs(scanTailActivity(tail, nowMs).rawLastUsedMs, nowMs)
-}
-
-function scanBackwardActivitySync(filePath: string, nowMs: int): ActivityScan uses files, clock {
+function scanBackwardActivitySync(filePath: string): int | null uses files, clock {
   let found: int | null = null
-  let recheckAtMs: int | null = null
   transcriptReader.scanTranscriptLinesBackward(filePath, (line: string): bool => {
-    const res = parseConversationActivityLine(line, nowMs)
-    if (res.kind == "future") {
-      recheckAtMs = earlierAt(recheckAtMs, res.ms)
-      return false
-    }
-    if (res.kind == "match") {
-      found = res.ms
-      return true
-    }
-    return false
+    found = parseConversationActivityLine(line)
+    return found != null
   }, BACKWARD_SCAN_BYTE_BUDGET)
-  return { rawLastUsedMs: found, recheckAtMs }
+  return found
 }
 
-function scanLastConversationActivityMsSync(filePath: string, nowMs: int): int | null uses files, clock {
-  return clampAcceptedMs(scanBackwardActivitySync(filePath, nowMs).rawLastUsedMs, nowMs)
-}
-
-function resolveLastUsedFromTailOrBackward(filePath: string, fileSize: int, tail: string, nowMs: int): ActivityScan uses files, clock {
-  const fromTail = scanTailActivity(tail, nowMs)
-  if (fromTail.rawLastUsedMs != null) {
-    return fromTail
-  }
-  if (fileSize > sessionStoragePortable.LITE_READ_BUF_SIZE || historyParts.historyHead(filePath).before > 0) {
-    const back = scanBackwardActivitySync(filePath, nowMs)
-    return { rawLastUsedMs: back.rawLastUsedMs, recheckAtMs: earlierAt(fromTail.recheckAtMs, back.recheckAtMs) }
+function resolveLastUsedFromTailOrBackward(filePath: string, fileSize: int, tail: string): int | null uses files, clock {
+  const fromTail = scanTailActivity(tail)
+  if (fromTail == null && (fileSize > sessionStoragePortable.LITE_READ_BUF_SIZE || historyParts.historyHead(filePath).before > 0)) {
+    return scanBackwardActivitySync(filePath)
   }
   return fromTail
 }
@@ -346,13 +300,13 @@ door function keepLastUsed(filePath: string, held: LastUsed) {
 
 function readSessionLastUsedMsCachedSync(filePath: string, mtimeMs: int, fileSize: int, preReadText: string | null, nowMs: int): int | null uses files, clock {
   const held = heldLastUsed(filePath)
-  if (held != null && held.mtimeMs == mtimeMs && held.size == fileSize && (held.recheckAtMs == null || nowMs < held.recheckAtMs) && (held.rawLastUsedMs == null || held.rawLastUsedMs <= nowMs + FUTURE_SKEW_GRACE_MS)) {
+  if (held != null && held.mtimeMs == mtimeMs && held.size == fileSize) {
     return clampAcceptedMs(held.rawLastUsedMs, nowMs)
   }
   const tail = preReadText ?? transcriptReader.readTranscriptTailSync(filePath, sessionStoragePortable.LITE_READ_BUF_SIZE)
-  const result = resolveLastUsedFromTailOrBackward(filePath, fileSize, tail, nowMs)
-  keepLastUsed(filePath, { mtimeMs, size: fileSize, rawLastUsedMs: result.rawLastUsedMs, recheckAtMs: result.recheckAtMs })
-  return clampAcceptedMs(result.rawLastUsedMs, nowMs)
+  const rawLastUsedMs = resolveLastUsedFromTailOrBackward(filePath, fileSize, tail)
+  keepLastUsed(filePath, { mtimeMs, size: fileSize, rawLastUsedMs })
+  return clampAcceptedMs(rawLastUsedMs, nowMs)
 }
 
 function compareSessionRecency(a: Recency, b: Recency): int {
@@ -415,7 +369,7 @@ function sessionLabelFacts(head: string, tail: string, builtIn: (name: string) =
     prRepository: sessionStoragePortable.extractLastJsonStringField(tail, "prRepository"),
     endedOnError: sessionStoragePortable.scanTailForEndedOnError(tail),
     lastTimestamp: sessionStoragePortable.extractLastJsonStringField(tail, "timestamp") ?? sessionStoragePortable.extractJsonStringField(head, "timestamp"),
-    lastUsedAt: lastConversationActivityMs(tail, nowMs),
+    lastUsedAt: clampAcceptedMs(scanTailActivity(tail), nowMs),
     isAuthFailureHusk: false
   }
 }
@@ -430,7 +384,7 @@ function readSessionLabelFacts(filePath: string, fileSize: int, builtIn: (name: 
   const hasSealed = facts.lastUsedAt == null || candidateHusk ? historyParts.historyHead(filePath).before > 0 : false
   let lastUsedAt = facts.lastUsedAt
   if (lastUsedAt == null && (fileSize > sessionStoragePortable.LITE_READ_BUF_SIZE || hasSealed)) {
-    lastUsedAt = scanLastConversationActivityMsSync(filePath, nowMs)
+    lastUsedAt = clampAcceptedMs(scanBackwardActivitySync(filePath), nowMs)
   }
   return { ...facts, lastUsedAt, isAuthFailureHusk: candidateHusk && !hasSealed }
 }

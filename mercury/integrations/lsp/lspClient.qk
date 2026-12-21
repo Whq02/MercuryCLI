@@ -344,14 +344,14 @@ type StopResult = { outcome: "exited" | "killed", elapsedMs: int, exitCode: int 
 function stopClient(mut w: lspServerManager.World, i: int, gracefulMs: int): StopResult | null uses files, shell, network, clock {
   w.servers[i].stopping = true
   const name = w.servers[i].name
-  const began = clock.now()
+  const began = clock.awake()
   const live = connected(w.servers[i])
   let graceful = ""
   let exited: int | null = null
   if (live) {
     const budget = gracefulMs > 0 ? gracefulMs : DEFAULT_GRACEFUL_TIMEOUT_MS
     const id = post(w, i, "shutdown", "null")
-    const deadline = clock.now() + budget
+    const deadline = clock.awake() + budget
     let answered = false
     while (!answered) {
       const k = lspServerManager.find(w, name)
@@ -360,7 +360,7 @@ function stopClient(mut w: lspServerManager.World, i: int, gracefulMs: int): Sto
       }
       if (taken(w, k, id) != null) {
         answered = true
-      } else if (clock.now() >= deadline) {
+      } else if (clock.awake() >= deadline) {
         graceful = prompts.lspShutdownTimedOut(name, budget)
         break
       } else {
@@ -397,5 +397,5 @@ function stopClient(mut w: lspServerManager.World, i: int, gracefulMs: int): Sto
   if (!live) {
     return null
   }
-  return { outcome: exited == null ? "killed" : "exited", elapsedMs: clock.now() - began, exitCode: exited }
+  return { outcome: exited == null ? "killed" : "exited", elapsedMs: clock.awake() - began, exitCode: exited }
 }

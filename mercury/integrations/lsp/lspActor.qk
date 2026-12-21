@@ -76,7 +76,7 @@ function step(mut w: lspServerManager.World) uses files, shell, network, clock {
     if (ticket != 0) clock.wait(ticket, clock.NO_DEADLINE)
     return
   }
-  const deadline = clock.now() + IDLE_STEP_MS
+  const deadline = clock.awake() + IDLE_STEP_MS
   let live: string[] = []
   for (const s of w.servers) {
     if (s.state == "running" && !s.channel.ended) live.push(s.name)
@@ -90,7 +90,7 @@ function step(mut w: lspServerManager.World) uses files, shell, network, clock {
       if (lspClient.pump(w, i, settled ? 0 : 1)) busy = true
     }
   }
-  const left = settled ? untilDue(w) : deadline - clock.now()
+  const left = settled ? untilDue(w) : deadline - clock.awake()
   if (!busy && left > 0) {
     const ticket = rpcMail.watch(ACTOR)
     if (ticket != 0) clock.wait(ticket, left)
@@ -99,14 +99,14 @@ function step(mut w: lspServerManager.World) uses files, shell, network, clock {
 }
 
 function untilDue(w: lspServerManager.World): int uses clock {
-  const now = clock.now()
+  const now = clock.awake()
   let soonest = clock.NO_DEADLINE
   for (const s of w.servers) {
     for (const due of s.publications.values()) {
       soonest = math.min(soonest, math.max(1, due - now))
     }
     if (s.state == "running" && s.config.idleTimeoutMs > 0) {
-      soonest = math.min(soonest, math.max(1, s.lastActivityAt + s.config.idleTimeoutMs - now))
+      soonest = math.min(soonest, math.max(1, (s.lastActivityAt ?? now) + s.config.idleTimeoutMs - now))
     }
   }
   return soonest
@@ -268,8 +268,8 @@ function delivered(mut w: lspServerManager.World, seat: string): lspDiagnosticRe
   for (const path of resynced.map(each => hostPaths.documentPath(each)).concat(pushed)) {
     waiting.set(path, lspDiagnosticRegistry.newestReportOf(w, path))
   }
-  const deadline = clock.now() + RESYNC_REPORT_WAIT_MS
-  while ((waiting.size > 0 || publishedDiagnostics.pulling(w, pulling)) && clock.now() < deadline) {
+  const deadline = clock.awake() + RESYNC_REPORT_WAIT_MS
+  while ((waiting.size > 0 || publishedDiagnostics.pulling(w, pulling)) && clock.awake() < deadline) {
     listened(w)
     for (const [path, before] of waiting) {
       if (lspDiagnosticRegistry.newestReportOf(w, path) != before && !(pushed.includes(path) && lspDiagnosticRegistry.writesAwaitingReport(w, seat).includes(path))) {

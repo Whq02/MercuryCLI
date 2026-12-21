@@ -9,7 +9,7 @@ function within(mut w: lspServerManager.World, name: string, method: string, par
   let k = lspServerManager.find(w, name)
   lspClient.requireConnection(w, k)
   const id = lspClient.post(w, k, method, params)
-  const deadline = clock.now() + ms
+  const deadline = clock.awake() + ms
   while (true) {
     k = lspServerManager.find(w, name)
     const reply = lspClient.taken(w, k, id)
@@ -26,7 +26,7 @@ function within(mut w: lspServerManager.World, name: string, method: string, par
       const fault = lspServerManager.failure(w.servers[k].startError)
       fail fault
     }
-    if (clock.now() >= deadline) {
+    if (clock.awake() >= deadline) {
       const fault = lspServerManager.failure(prompts.lspConfinedTimedOut(label, ms))
       fail fault
     }

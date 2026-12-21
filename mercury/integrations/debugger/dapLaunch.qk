@@ -64,7 +64,7 @@ function dialListener(host: string, port: int): int uses network fails dapClient
 
 function connectTcp(mut w: dapClient.World, i: int, host: string, port: int) uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const serial = w.sessions[i].serial
-  const deadline = clock.now() + CONNECT_DEADLINE_MS
+  const deadline = clock.awake() + CONNECT_DEADLINE_MS
   while (true) {
     const k = dapClient.find(w, serial)
     if (k < 0 || w.sessions[k].terminated) {
@@ -76,7 +76,7 @@ function connectTcp(mut w: dapClient.World, i: int, host: string, port: int) use
       return
     } catch (e: network.Unreachable | network.TimedOut | network.Untrusted) {
     }
-    if (clock.now() >= deadline) {
+    if (clock.awake() >= deadline) {
       fail dapClient.DapFailed { message: prompts.dapNeverOpened(host, port, CONNECT_DEADLINE_MS) }
     }
     dapClient.step(w, 100)
@@ -309,7 +309,7 @@ function launch(mut w: dapClient.World, i: int, opts: Options) uses files, netwo
   w.sessions[k].startMode = attach ? "attach" : "launch"
   const command = attach ? "attach" : "launch"
   const started = dapClient.post(w, k, command, startBody(w.sessions[k].spec, w.sessions[k].cwd, opts, attach))
-  const startedAt = clock.now()
+  const began = clock.awake()
   const saw = initialized(w, serial, opts.noDebug ? 2000 : 10000)
   k = dapClient.find(w, serial)
   if (!saw && !opts.noDebug) {
@@ -333,7 +333,7 @@ function launch(mut w: dapClient.World, i: int, opts: Options) uses files, netwo
     } catch (e: dapClient.DapFailed) {
     }
   }
-  const left = dapClient.START_TIMEOUT_MS - (clock.now() - startedAt)
+  const left = dapClient.START_TIMEOUT_MS - (clock.awake() - began)
   dapClient.answered(w, serial, started, command, left < 1 ? 1 : left)
   k = dapClient.find(w, serial)
   if (k >= 0 && w.sessions[k].spec.haltsAtEntry && !opts.stopOnEntry) {
@@ -360,7 +360,7 @@ function leaveEntry(mut w: dapClient.World, serial: int) uses files, network, cl
 }
 
 function initialized(mut w: dapClient.World, serial: int, limitMs: int): bool uses files, network, clock, shell, screen, random fails dapClient.DapCancelled {
-  const deadline = clock.now() + limitMs
+  const deadline = clock.awake() + limitMs
   while (true) {
     dapClient.check(w)
     const k = dapClient.find(w, serial)
@@ -373,7 +373,7 @@ function initialized(mut w: dapClient.World, serial: int, limitMs: int): bool us
     if (!dapClient.alive(w.sessions[k])) {
       return false
     }
-    const left = deadline - clock.now()
+    const left = deadline - clock.awake()
     if (left <= 0) {
       return false
     }
@@ -647,7 +647,7 @@ function childDance(mut w: dapClient.World, serial: int, requestKind: string, co
   k = dapClient.find(w, serial)
   w.sessions[k].capabilities = caps != null && caps.kind == "map" ? caps : new Map()
   const started = dapClient.post(w, k, requestKind, configuration)
-  const startedAt = clock.now()
+  const began = clock.awake()
   if (!initialized(w, serial, 10000)) {
     fail dapClient.DapFailed { message: dapAdapters.adapterSilenceMessage(prompts.DAP_CHILD_NEVER_INITIALIZED, key) }
   }
@@ -675,6 +675,6 @@ function childDance(mut w: dapClient.World, serial: int, requestKind: string, co
     dapClient.request(w, dapClient.find(w, serial), "configurationDone", "{}", dapClient.REQUEST_TIMEOUT_MS)
   } catch (e: dapClient.DapFailed) {
   }
-  const left = dapClient.START_TIMEOUT_MS - (clock.now() - startedAt)
+  const left = dapClient.START_TIMEOUT_MS - (clock.awake() - began)
   dapClient.answered(w, serial, started, requestKind, left < 1 ? 1 : left)
 }

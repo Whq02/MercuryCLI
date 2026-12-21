@@ -20,6 +20,7 @@ type Entry = {
 }
 
 const LEDGER_FILES_CAP = 300
+const LEDGER_SCAN_BYTES = 2097152
 const HANDOFF_TEXT_CAP = 8000
 const INTERRUPTED_OUTCOME = "interrupted"
 
@@ -123,6 +124,43 @@ function readLedger(path: string): Entry[] uses files {
   }
   entries.sort((a, b) => a.ordinal - b.ordinal)
   return entries
+}
+
+function heldAfter(root: string, sessionId: string, usedAt: int, now: int): string[] uses files, shell, clock {
+  const key = mnemePaths.mnemeProjectKeyFor(root)
+  const path = key == null ? null : mnemePaths.lineagePath(key)
+  if (path == null) {
+    return []
+  }
+  let own: Entry | null = null
+  let after: Entry[] = []
+  transcriptReader.scanTranscriptLinesBackward(path, (line: string): bool => {
+    const parsed = json.parse(line) catch {
+      return false
+    }
+    const entry = asEntry(parsed)
+    if (entry == null) {
+      return false
+    }
+    if (entry.sessionId == sessionId) {
+      own = entry
+      return true
+    }
+    if (!after.some(later => later.sessionId == entry.sessionId)) {
+      after.push(entry)
+    }
+    return false
+  }, LEDGER_SCAN_BYTES)
+  if (own == null) {
+    return []
+  }
+  const closed = own.endedAt != null
+  return after.filter(later => usedAt >= now || (closed && endedBefore(later, usedAt))).map(later => later.sessionId)
+}
+
+function endedBefore(entry: Entry, at: int): bool {
+  const ended = entry.endedAt == null ? null : entryPage.msOf(entry.endedAt)
+  return ended != null && ended < at
 }
 
 function ledgerEntryOf(entries: Entry[], sessionId: string): Entry | null {

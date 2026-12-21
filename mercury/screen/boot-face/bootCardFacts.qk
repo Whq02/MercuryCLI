@@ -202,6 +202,25 @@ function readStoreDirFacts(store: string, skip: string, rankByUse: bool, minLast
   return { card, newest }
 }
 
+function lastHeld(cwd: string, store: string, newest: Newest, passed: string[], nowMs: int): Newest uses files, shell, clock {
+  const used = newest.lastUsedMs
+  if (used == null) {
+    return newest
+  }
+  for (const id of ledger.heldAfter(cwd, sessionIdOf(newest.file), used, nowMs)) {
+    const file = paths.join(filesPath.style(), store, `${id}.jsonl`)
+    const st = files.stat(file) catch {
+      continue
+    }
+    if (passed.includes(id) || readHuskCheck(file, st.size).husk) {
+      continue
+    }
+    const mtime = st.modified / 1000000
+    return { file, mtime, lastUsedMs: sessionIndex.readSessionLastUsedMsCachedSync(file, mtime, st.size, null, nowMs) }
+  }
+  return newest
+}
+
 function transcriptCwd(file: string): string | null uses files {
   const head = readHead(file, 4096) catch {
     return null
@@ -268,8 +287,8 @@ function scanBootFaceFacts(cwd: string, excludeSessionId: string, nowMs: int): B
   if (ownStore != null) {
     own = readStoreDirFacts(ownStore, skip, true, null, false, held, nowMs)
   }
-  if (own != null && own.newest != null) {
-    const cwdProject = factOf(cwd, own, own.newest, nowMs)
+  if (ownStore != null && own != null && own.newest != null) {
+    const cwdProject = factOf(cwd, own, lastHeld(cwd, ownStore, own.newest, [...held, excludeSessionId], nowMs), nowMs)
     return { cwdProject, recentLast: cwdProject, pickerProjects: [] }
   }
   const root = transcriptsPaths.getProjectsDir()

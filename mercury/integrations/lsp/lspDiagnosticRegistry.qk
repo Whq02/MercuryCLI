@@ -11,7 +11,7 @@ type Hunk = { oldStart: int, oldLines: int, newLines: int }
 
 type Baseline = { serverName: string, report: int, prior: diagnosticTracking.Diagnostic[], steps: Hunk[][], docVersion: int }
 
-type Awaiting = { owner: string, docVersion: int, at: int, pull: string }
+type Awaiting = { owner: string, docVersion: int, at: clock.Awake, pull: string }
 
 type Pending = { serverName: string, files: diagnosticTracking.DiagnosticFile[], timestamp: int, owner: string }
 
@@ -192,12 +192,12 @@ function claimDiagnosticsLook(mut w: lspServerManager.World, path: string, seat:
 }
 
 function armAwaitingWrite(mut w: lspServerManager.World, lane: string, fileKey: string, docVersion: int, pull: string) uses clock {
-  bounded(w.awaiting, fileKey, { owner: lane, docVersion, at: clock.now(), pull }, MAX_TRACKED_FILES)
+  bounded(w.awaiting, fileKey, { owner: lane, docVersion, at: clock.awake(), pull }, MAX_TRACKED_FILES)
 }
 
 function writesAwaitingReport(mut w: lspServerManager.World, seat: string): string[] uses clock {
   const lane = laneOf(seat)
-  const now = clock.now()
+  const now = clock.awake()
   let paths: string[] = []
   let stale: string[] = []
   for (const [fileKey, entry] of w.awaiting) {
