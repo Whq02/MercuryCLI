@@ -37,7 +37,7 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
   if (flagRegistry.flagEnv("MERCURY_DEMO") != null || !screen.isTerminal()) {
     return "done"
   }
-  terminalProfile.fitMarks()
+  terminalProfile.fitTerminal()
   const cwd = filesCwd.getOriginalCwd()
   const trustedBefore = trust.checkHasTrustDialogAccepted()
   const pathTrusted = trust.isPathTrusted(cwd)

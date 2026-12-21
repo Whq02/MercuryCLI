@@ -184,7 +184,7 @@ function escBackHint(facts: useComposerState.Facts): string {
   const hint = facts.escapeOwned ? "" : escRung.escRungHint(rung)
   const background = facts.shellRunning && rung == "in-flight" ? keyHintLabel.keyHintLabel("\u{21e7}b backgrounds", facts.system) : ""
   const sends = facts.sendNow && rung == "in-flight" ? sendNowChord.SEND_NOW_HINT : ""
-  return `${hint != "" ? `${hint}${itemGap.GAP}` : ""}${background != "" ? `${background}${itemGap.GAP}` : ""}${sends != "" ? `${sends}${itemGap.GAP}` : ""}${keyHintLabel.keyHintLabel("\u{21e7}\u{2190} back", facts.system)}`
+  return `${hint != "" ? `${hint}${itemGap.GAP}` : ""}${background != "" ? `${background}${itemGap.GAP}` : ""}${sends != "" ? `${sends}${itemGap.GAP}` : ""}${keyHintLabel.boardKey(facts.system)} back`
 }
 
 type Receipt = { text: string, at: int }
@@ -197,7 +197,7 @@ function heldReceipt(receipt: Receipt | null, now: int): string {
 
 function backHintOf(facts: useComposerState.Facts): string {
   const crewmate = facts.crewmate
-  return crewmate != null && crewmate.viewed ? keyHintLabel.keyHintLabel("\u{21e7}\u{2190} back", facts.system) : escBackHint(facts)
+  return crewmate != null && crewmate.viewed ? `${keyHintLabel.boardKey(facts.system)} back` : escBackHint(facts)
 }
 
 function modelWordsOf(facts: useComposerState.Facts): string {

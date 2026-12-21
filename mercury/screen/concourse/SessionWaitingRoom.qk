@@ -91,8 +91,12 @@ function press(mut r: Room, key: keys.Key, now: int) uses files, shell {
   }
 }
 
+function backKey(system: string): string {
+  return keys.readsLinuxConsole() ? "esc" : keyHintLabel.keyHintLabel("\u{21e7}\u{2190}", system)
+}
+
 function headerLine(r: Room, cols: int, t: mercuryTokens.Tokens): string {
-  const right = color.paint(keyHintLabel.keyHintLabel("\u{21e7}\u{2190} back to sessions ", r.system), t.textMuted)
+  const right = color.paint(`${backKey(r.system)} back to sessions `, t.textMuted)
   const room = max(0, cols - wrap.width(right))
   const left = wrap.clip(color.paint(" SESSION MANAGER \u{2039} ", t.textMuted) + color.bold(r.title, t.accent) + color.paint(`${itemGap.GAP}${r.project}`, t.textMuted), room, "\u{2026}")
   return glyphs.padTo(left, room) + right
@@ -122,7 +126,7 @@ function bodyLines(r: Room, width: int, t: mercuryTokens.Tokens): string[] {
   const record = r.record
   if (record != null && record.state == "failed") {
     out.push("")
-    out.push(wrap.clip(color.paint(`\u{2715} ${record.reason ?? "the launch failed"}${itemGap.GAP}${keyHintLabel.keyHintLabel("\u{21e7}\u{2190} back to sessions", r.system)}`, t.failureText), width, "\u{2026}"))
+    out.push(wrap.clip(color.paint(`\u{2715} ${record.reason ?? "the launch failed"}${itemGap.GAP}${backKey(r.system)} back to sessions`, t.failureText), width, "\u{2026}"))
   }
   return out
 }

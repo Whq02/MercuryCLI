@@ -76,8 +76,11 @@ function stopName(stop: StripStop): string {
 function stripKeyMapHintOf(at: StripStop, present: StripStop[], system: string): string {
   let parts: string[] = []
   const left = stripMove(at, "left", present).to
+  if (keys.readsLinuxConsole()) {
+    return left == "concourse" ? `${keyHintLabel.boardKey(system)} ${stopName(left)}` : ""
+  }
   if (left != null) {
-    parts.push(`${keyHintLabel.keyHintLabel("\u{21e7}\u{2190}", system)} ${stopName(left)}`)
+    parts.push(`${keyHintLabel.boardKey(system)} ${stopName(left)}`)
   }
   const right = stripMove(at, "right", present)
   const to = right.to

@@ -80,7 +80,14 @@ const DISABLE_MODIFY_OTHER_KEYS = "\x1b[>4m"
 
 type KeyboardModes = { on: string, off: string }
 
+function isLinuxConsole(): bool uses shell {
+  return shell.env("TERM") == "linux"
+}
+
 function isExtendedCsiSafe(): bool uses shell {
+  if (isLinuxConsole()) {
+    return false
+  }
   const version = shell.env("VTE_VERSION") ?? ""
   const first = version.length > 0 ? version.charCodeAt(0) : 0
   return first < 48 || first > 57 || leading(version) >= 5300

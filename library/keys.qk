@@ -26,6 +26,16 @@ const UNFOCUSING = "\x1b[?1004l"
 const SCROLLING = "\x1b[?1007h"
 const UNSCROLLING = "\x1b[?1007l"
 
+let linuxConsole = false
+
+door function readLinuxConsole(on: bool) {
+  linuxConsole = on
+}
+
+door function readsLinuxConsole(): bool {
+  return linuxConsole
+}
+
 function start(limit: int): Reader {
   return { pending: "", pasting: false, pasted: [], size: 0, limit: limit, cursor: false, extended: false }
 }
@@ -378,6 +388,9 @@ function escaped(s: string, at: int, size: int, extended: bool): Key | null {
   }
   if (inner.name == "text") {
     return typed(inner.text, inner.ctrl, true, inner.shift)
+  }
+  if (inner.name == "tab" && readsLinuxConsole()) {
+    return { ...inner, shift: true }
   }
   return { ...inner, alt: true }
 }

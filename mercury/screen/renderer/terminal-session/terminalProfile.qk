@@ -99,8 +99,10 @@ function plainConsole(): bool uses files, shell {
   return !(set("WT_SESSION") || program == "vscode" || (capabilities.syncOutputCapabilityNow() && !minttyLike))
 }
 
-function fitMarks() uses files, shell {
-  compositor.plainMarks(plainConsole() ? glyphs.PLAIN : [])
+function fitTerminal() uses files, shell {
+  const console = capabilities.isLinuxConsole()
+  keys.readLinuxConsole(console)
+  compositor.plainMarks(console ? [...glyphs.PLAIN, ...glyphs.CONSOLE] : plainConsole() ? glyphs.PLAIN : [])
 }
 
 function unrecognisedTerminalNotice(): string | null uses files, shell, screen, clock {

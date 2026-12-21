@@ -4,3 +4,7 @@ function keyHintLabel(hint: string, system: string): string {
   }
   return hint.split("\u{2303}").join("ctrl+").split("\u{21e7}").join("shift+").split("\u{2325}").join("alt+").split("\u{2318}").join("super+")
 }
+
+function boardKey(system: string): string {
+  return keys.readsLinuxConsole() ? "ctrl+x c" : keyHintLabel("\u{21e7}\u{2190}", system)
+}

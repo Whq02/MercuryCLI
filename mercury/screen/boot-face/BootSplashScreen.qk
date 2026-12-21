@@ -474,7 +474,7 @@ type Home = {
 }
 
 function readHome(cwd: string, host: string, now: int): Home uses files, shell, secrets, clock {
-  terminalProfile.fitMarks()
+  terminalProfile.fitTerminal()
   const motion = motionGovernor.readMotion()
   return {
     facts: bootCardFacts.scanBootFaceFacts(cwd, host, now),
