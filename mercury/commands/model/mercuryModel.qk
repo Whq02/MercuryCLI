@@ -447,6 +447,21 @@ function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: 
   if (keyLane != null) {
     return routed(pickerSelect.selectKeyLane(keyLane), chatting)
   }
+  if (modelOptions.isProviderActionRow(id)) {
+    const row = now.options.find(option => option.value == id)
+    const family = modelOptions.signInFamilyOfRow(id)
+    if (row == null || family == null) {
+      return "done"
+    }
+    const reading = pickerSelect.rowReadsAgain(row)
+    if (reading != null) {
+      say(reading)
+      refresh(true)
+      return "done"
+    }
+    const road = pickerSelect.rowSignsIn(row, family)
+    return road == null ? "done" : routed(road, chatting)
+  }
   const from = pickerApply.seatOf(chatting)
   const probe = modelTransition.settleModelSelection(from, id, false, "idle")
   if (probe.kind == "applied") {

@@ -4,6 +4,9 @@ type PickRoad = { flip: bool, door?: string }
 
 type Routed = { words: string, run: string }
 
+const RETRIES_NOW = "\u{21b5} retries now"
+const RUNS_LOGINS = "\u{21b5} runs /logins"
+
 function readAgain(id: string): string | null {
   if (id == modelOptions.ANTHROPIC_CONNECT_OPTION_VALUE) {
     return accountSlots.credentialed("anthropic") ? "Claude \u{2014} reading the live model list again\u{2026}" : null
@@ -14,6 +17,19 @@ function readAgain(id: string): string | null {
   const why = openaiCatalogue.getGptSeatAvailability().why
   const account = openaiCatalogue.resolveOpenaiAccount()
   return account != null && (why == "catalogue-pending" || why == "catalogue-error") ? `GPT \u{2014} refreshing the live catalogue from the ${account.label}\u{2026}` : null
+}
+
+function providerOf(row: modelOptions.ModelOption): string {
+  const dash = row.label.indexOf(" \u{2014} ")
+  return dash < 0 ? row.label : row.label.slice(0, dash)
+}
+
+function rowReadsAgain(row: modelOptions.ModelOption): string | null {
+  return row.description.includes(RETRIES_NOW) ? `${providerOf(row)} \u{2014} reading the live model list again\u{2026}` : null
+}
+
+function rowSignsIn(row: modelOptions.ModelOption, family: string): Routed | null {
+  return row.description.includes(RUNS_LOGINS) ? { words: `${providerOf(row)} sign-in \u{2014} running /logins ${family}; the picker re-opens when it settles`, run: `/logins ${family} --return=/model` } : null
 }
 
 function connectClaude(): Routed {
