@@ -1,4 +1,4 @@
-type X11 = { fd: int, sequence: int, root: int, rootWidth: int, rootHeight: int, lsbFirst: bool, minKeycode: int, maxKeycode: int, pending: int[], atoms: Map<string, int>, extensions: Map<string, int>, monitors: Map<int, string> }
+type X11 = { fd: int, sequence: int, root: int, rootWidth: int, rootHeight: int, lsbFirst: bool, minKeycode: int, maxKeycode: int, pending: int[] }
 
 type Sent = { sequence: int, opcode: int }
 
@@ -164,36 +164,68 @@ function receiveExactly(fd: int, mut pending: int[], size: int): int[] uses netw
   return taken
 }
 
-let connection: X11 | null = null
-let checkedOut = -1
+let idle: X11 | null = null
+let atoms: Map<string, int> = new Map()
+let extensions: Map<string, int> = new Map()
+let monitors: Map<int, string> = new Map()
 
-door function borrowed(): X11 | null uses network {
-  if (checkedOut >= 0) {
-    network.close(checkedOut)
-    checkedOut = -1
-  }
-  const x = connection
-  if (x != null) {
-    checkedOut = x.fd
-    connection = null
-  }
+door function borrowed(): X11 | null {
+  const x = idle
+  idle = null
   return x
 }
 
-door function opened(fd: int) {
-  checkedOut = fd
+door function parked(fd: int, sequence: int, root: int, rootWidth: int, rootHeight: int, lsbFirst: bool, minKeycode: int, maxKeycode: int) uses network {
+  if (idle == null) {
+    idle = { fd, sequence, root, rootWidth, rootHeight, lsbFirst, minKeycode, maxKeycode, pending: [] }
+  } else {
+    network.close(fd)
+  }
 }
 
-door function returned(x: X11) {
-  connection = x
-  checkedOut = -1
+door function reached() {
+  atoms = new Map()
+  extensions = new Map()
+  monitors = new Map()
+}
+
+door function atomOf(name: string): int | null {
+  return atoms.get(name)
+}
+
+door function atomLearned(name: string, value: int) {
+  atoms.set(name, value)
+}
+
+door function extensionOf(name: string): int | null {
+  return extensions.get(name)
+}
+
+door function extensionLearned(name: string, opcode: int) {
+  extensions.set(name, opcode)
+}
+
+door function monitorOf(value: int): string | null {
+  return monitors.get(value)
+}
+
+door function monitorLearned(value: int, name: string) {
+  monitors.set(value, name)
 }
 
 door function finishReads() uses network {
-  const x = borrowed()
+  const x = idle
+  idle = null
   if (x != null) {
     network.close(x.fd)
-    opened(-1)
+  }
+}
+
+function returned(x: X11) uses network {
+  if (x.pending.length > 0) {
+    network.close(x.fd)
+  } else {
+    parked(x.fd, x.sequence, x.root, x.rootWidth, x.rootHeight, x.lsbFirst, x.minKeycode, x.maxKeycode)
   }
 }
 
@@ -222,7 +254,15 @@ function connect(): X11 uses files, shell, network fails X11Fault {
       fail X11Fault { note: `the X server could not be reached: ${host}:${6000 + which} did not answer` }
     }
   }
-  opened(fd)
+  const x = greeted(fd, number, screen) catch (e: X11Fault) {
+    network.close(fd)
+    fail e
+  }
+  reached()
+  return x
+}
+
+function greeted(fd: int, number: string, screen: int): X11 uses files, shell, network fails X11Fault {
   const auth = cookie(number)
   let hello: int[] = [0x6c, 0]
   put16(hello, 11)
@@ -270,7 +310,7 @@ function connect(): X11 uses files, shell, network fails X11Fault {
   if (root == 0) {
     fail X11Fault { note: "the X server names no root window" }
   }
-  return { fd, sequence: 0, root, rootWidth, rootHeight, lsbFirst, minKeycode, maxKeycode, pending, atoms: new Map(), extensions: new Map(), monitors: new Map() }
+  return { fd, sequence: 0, root, rootWidth, rootHeight, lsbFirst, minKeycode, maxKeycode, pending }
 }
 
 function send(mut x: X11, request: int[]) uses network fails X11Fault {
@@ -358,27 +398,29 @@ function namedRequest(opcode: int, name: string): int[] {
 }
 
 function extension(mut x: X11, name: string): int uses network fails X11Fault {
-  const cached = x.extensions.get(name)
+  const cached = extensionOf(name)
   if (cached != null) return cached
   const got = reply(x, namedRequest(98, name))
   if (got.head[8] == 0) {
     fail X11Fault { note: `the X server has no ${name} extension` }
   }
-  x.extensions.set(name, got.head[9])
+  extensionLearned(name, got.head[9])
   return got.head[9]
 }
 
 const WINDOW_ATOMS = ["_NET_ACTIVE_WINDOW", "UTF8_STRING", "_NET_WM_NAME", "_NET_WM_PID"]
 
 function atom(mut x: X11, name: string): int uses network fails X11Fault {
-  const known = x.atoms.get(name)
+  const known = atomOf(name)
   if (known != null) return known
   const sent = issue(x, WINDOW_ATOMS.map(key => namedRequest(16, key)))
+  let found = 0
   for (let i = 0; i < sent.length; i += 1) {
-    const answer = receiveReply(x, sent[i])
-    x.atoms.set(WINDOW_ATOMS[i], u32(answer.head, 8))
+    const value = u32(receiveReply(x, sent[i]).head, 8)
+    atomLearned(WINDOW_ATOMS[i], value)
+    if (WINDOW_ATOMS[i] == name) found = value
   }
-  return x.atoms.get(name) ?? 0
+  return found
 }
 
 function atomName(mut x: X11, value: int): string uses network fails X11Fault {
@@ -387,12 +429,12 @@ function atomName(mut x: X11, value: int): string uses network fails X11Fault {
 }
 
 function monitorName(mut x: X11, value: int): string uses network {
-  const known = x.monitors.get(value)
+  const known = monitorOf(value)
   if (known != null) return known
   const named = atomName(x, value) catch {
     return `monitor-${value}`
   }
-  x.monitors.set(value, named)
+  monitorLearned(value, named)
   return named
 }
 
@@ -423,6 +465,15 @@ function permissions(): desktopDriver.DesktopPermissions uses files, shell, netw
 
 function displays(): X11Display[] uses files, shell, network fails X11Fault {
   let x = connect()
+  const out = displaysOn(x) catch (e: X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  returned(x)
+  return out
+}
+
+function displaysOn(mut x: X11): X11Display[] uses network fails X11Fault {
   const randr = extension(x, "RANDR")
   let payload = words([x.root])
   payload.push(1, 0, 0, 0)
@@ -450,16 +501,23 @@ function displays(): X11Display[] uses files, shell, network fails X11Fault {
     }
     out[atOrigin].primary = true
   }
-  returned(x)
   return out
 }
 
 function capture(display: X11Display, index: int): png.Pixels32 uses files, shell, network fails X11Fault {
   let x = connect()
+  const pixels = captureOn(x, display, index) catch (e: X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  returned(x)
+  return pixels
+}
+
+function captureOn(mut x: X11, display: X11Display, index: int): png.Pixels32 uses network fails X11Fault {
   const width = Math.round(display.width)
   const height = Math.round(display.height)
   if (width == 0 || height == 0) {
-    returned(x)
     fail X11Fault { note: `no display ${index} area to capture` }
   }
   let payload = words([x.root])
@@ -474,7 +532,6 @@ function capture(display: X11Display, index: int): png.Pixels32 uses files, shel
   const expected = width * height * 4
   if ((depth != 24 && depth != 32) || size < expected) {
     skipBody(x, size)
-    returned(x)
     if (depth != 24 && depth != 32) {
       fail X11Fault { note: `the root window has depth ${depth}; 24 or 32 expected` }
     }
@@ -501,7 +558,6 @@ function capture(display: X11Display, index: int): png.Pixels32 uses files, shel
     left -= bytes.length
   }
   skipBody(x, size - expected)
-  returned(x)
   return { width, height, bytes: parts.join(""), stride: width * 4, red: r, green: g, blue: b }
 }
 
@@ -522,11 +578,19 @@ function textOf(bytes: int[]): string {
 
 function frontmost(): X11Window uses files, shell, network fails X11Fault {
   let x = connect()
+  const found = frontmostOn(x) catch (e: X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  returned(x)
+  return found
+}
+
+function frontmostOn(mut x: X11): X11Window uses network fails X11Fault {
   const active = atom(x, "_NET_ACTIVE_WINDOW")
   const held = property(x, x.root, active, ATOM_WINDOW, 1)
   const window = held.length >= 4 ? u32(held, 0) : 0
   if (window == 0) {
-    returned(x)
     fail X11Fault { note: "no frontmost application" }
   }
   return windowInfo(x, window)
@@ -537,7 +601,12 @@ function ownWindow(id: int): X11Window uses files, shell, network fails X11Fault
     fail X11Fault { note: nativeHost.NO_TERMINAL_IDENTITY }
   }
   let x = connect()
-  return windowInfo(x, id)
+  const found = windowInfo(x, id) catch (e: X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  returned(x)
+  return found
 }
 
 function windowInfo(mut x: X11, window: int): X11Window uses network fails X11Fault {
@@ -569,17 +638,18 @@ function windowInfo(mut x: X11, window: int): X11Window uses network fails X11Fa
     }
   }
   if (parts.length == 0) {
-    returned(x)
     fail X11Fault { note: "the active window has no class" }
   }
   const identity = parts.length > 1 ? parts[1] : parts[0]
-  returned(x)
   return { windowId: `${window}`, identity, title: titleBytes.length == 0 ? null : textOf(titleBytes), pid: pidBytes.length >= 4 ? u32(pidBytes, 0) : null, bounds }
 }
 
 function cursor(): desktopDriver.DesktopPoint uses files, shell, network fails X11Fault {
   let x = connect()
-  const got = reply(x, request(38, 0, words([x.root])))
+  const got = reply(x, request(38, 0, words([x.root]))) catch (e: X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
   returned(x)
   return { x: 0.0 + i16(got.head, 16), y: 0.0 + i16(got.head, 18) }
 }
@@ -599,10 +669,18 @@ function input(root: int, xtest: int, kind: int, detail: int, at: desktopDriver.
 
 function withXtest(run: (x: X11, xtest: int) => X11 uses network fails X11Fault): void uses files, shell, network fails X11Fault {
   let x = connect()
+  const used = xtestOn(x, run) catch (e: X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  returned(used)
+}
+
+function xtestOn(mut x: X11, run: (x: X11, xtest: int) => X11 uses network fails X11Fault): X11 uses network fails X11Fault {
   const xtest = extension(x, "XTEST")
-  x = run(x, xtest)
-  reply(x, request(43, 0, []))
-  returned(x)
+  let held = run(x, xtest)
+  reply(held, request(43, 0, []))
+  return held
 }
 
 type Presses = { button: int, count: int }
@@ -611,11 +689,18 @@ function postPointer(mut x: X11, mut events: int[][]) uses network fails X11Faul
   events.push(request(43, 0, []))
   const sent = issue(x, events)
   receiveReply(x, sent[sent.length - 1])
-  returned(x)
 }
 
 function pointAndPress(to: desktopDriver.DesktopPoint, presses: Presses[]) uses files, shell, network fails X11Fault {
   let x = connect()
+  pressedOn(x, to, presses) catch (e: X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  returned(x)
+}
+
+function pressedOn(mut x: X11, to: desktopDriver.DesktopPoint, presses: Presses[]) uses network fails X11Fault {
   const xtest = extension(x, "XTEST")
   let events = [input(x.root, xtest, MOTION_NOTIFY_EVENT, 0, to)]
   for (const group of presses) {
@@ -639,6 +724,14 @@ function buttonNumber(button: desktopDriver.DesktopButton): int {
 
 function mouseButton(button: desktopDriver.DesktopButton, down: bool) uses files, shell, network fails X11Fault {
   let x = connect()
+  buttonOn(x, button, down) catch (e: X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  returned(x)
+}
+
+function buttonOn(mut x: X11, button: desktopDriver.DesktopButton, down: bool) uses network fails X11Fault {
   const xtest = extension(x, "XTEST")
   let events = [input(x.root, xtest, down ? BUTTON_PRESS_EVENT : BUTTON_RELEASE_EVENT, buttonNumber(button), null)]
   postPointer(x, events)
