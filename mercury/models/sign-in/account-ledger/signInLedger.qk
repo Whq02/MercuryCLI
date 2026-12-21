@@ -172,6 +172,9 @@ function recordSignOut(families: string[]): bool uses files, shell, clock, rando
   let counted: string[] = []
   for (const family of families) {
     const name = normaliseFamily(family)
+    if (name == "anthropic") {
+      theirStore.cancelManagedKey()
+    }
     if (name == null || !countsSignOuts(name)) {
       continue
     }
