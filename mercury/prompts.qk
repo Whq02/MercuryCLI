@@ -981,6 +981,10 @@ const FOLDED_RESULT_KEY = "[result folded into the summary above"
 
 function foldedResult(bytes: string, where: string): string { return `${FOLDED_RESULT_KEY}: ${bytes} bytes from ${where}; the summary carries what it said \u{2014} run the tool again for the content]` }
 
+const UNREAD_RESULT_KEY = "[result not read"
+
+function unreadResult(bytes: string, where: string): string { return `${UNREAD_RESULT_KEY}: ${bytes} bytes from ${where}; the compaction removed this result before you read it, and the summary does not carry it \u{2014} run the tool again for the content]` }
+
 const PART_SUMMARY_MARKER = "[earlier turns folded into this summary for the compaction]"
 
 function turnAskNote(sender: "operator" | "lead"): string { return `The ${sender}'s message that started this turn follows, word for word.` }

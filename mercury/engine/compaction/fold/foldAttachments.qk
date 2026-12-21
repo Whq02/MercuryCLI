@@ -10,7 +10,7 @@ function collectPreservedReadPaths(preserved: dialog.Turn[], resultIds: string[]
         continue
       }
       const text = part.text
-      if (text.includes(prompts.FILE_UNCHANGED_STUB) || text.startsWith(prompts.FOLDED_RESULT_KEY) || text.startsWith(toolLimits.REPEATED_RESULT_TAG)) {
+      if (text.includes(prompts.FILE_UNCHANGED_STUB) || text.startsWith(prompts.FOLDED_RESULT_KEY) || text.startsWith(prompts.UNREAD_RESULT_KEY) || text.startsWith(toolLimits.REPEATED_RESULT_TAG)) {
         stubs.push(part.id)
       } else if (resultIds != null && resultIds.includes(part.id) && !part.failed && text != "" && !text.startsWith(toolResultStorage.PERSISTED_OUTPUT_TAG) && !text.startsWith(toolResultStorage.TOOL_RESULT_CLEARED_MESSAGE)) {
         shown.push(part.id)

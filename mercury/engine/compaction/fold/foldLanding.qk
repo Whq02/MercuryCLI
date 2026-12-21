@@ -9,6 +9,15 @@ function estimate(history: dialog.Turn[], keep: int, n: foldTail.Needs, folded: 
   return n.base + verbatimTail.askTokens(n.ask, from, n.density) + verbatimTail.verbatimTailTokens(verbatimTail.withFoldedResults(history.slice(from), folded), n.density)
 }
 
+function holds(tokens: int, n: foldTail.Needs, before: int): bool {
+  const ceiling = n.ceiling
+  if (ceiling == null || tokens < ceiling) {
+    return true
+  }
+  const wall = n.wall
+  return wall != null && tokens < before && tokens < wall
+}
+
 function landFold(history: dialog.Turn[], choice: foldTail.Choice, n: foldTail.Needs, before: int, splitRounds: int): Landed fails foldLimits.Failed {
   const chosen = choice.tail
   let folded: Map<string, string> = new Map()
@@ -31,7 +40,7 @@ function landFold(history: dialog.Turn[], choice: foldTail.Choice, n: foldTail.N
     const target = choice.foldTarget ?? room
     const from = history.length - landed.keep
     for (const result of verbatimTail.foldableResults(history.slice(from))) {
-      if (landed.truePostFoldTokenCount < target) {
+      if (result.unread ? holds(landed.truePostFoldTokenCount, n, before) : landed.truePostFoldTokenCount < target) {
         break
       }
       const placeholder = verbatimTail.foldedResultPlaceholder(result)
