@@ -71,9 +71,10 @@ function tailscaleProgram(): string uses files, shell fails Lacking {
 
 function run(args: string[], timeout: int): Ran uses files, shell fails Lacking {
   const program = tailscaleProgram()
-  const words = [program].concat(args).map(word => shellQuote.quote([word])).join(" ")
+  let env = shell.environ()
+  env.set("TAILSCALE_BE_CLI", "1")
   try {
-    const out = shell.run(`TAILSCALE_BE_CLI=1 ${words} < /dev/null`, { timeout: timeout, env: shell.environ() })
+    const out = shell.run([program, ...args], { timeout: timeout, env })
     return { code: out.code, stdout: out.stdout, stderr: out.stderr, timedOut: out.timedOut }
   } catch (e: shell.NotStarted) {
     return { code: -1, stdout: "", stderr: "", timedOut: false }
