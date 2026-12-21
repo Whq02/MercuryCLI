@@ -4,14 +4,14 @@ type Nested = { seq: int, name: string, target: string, ok: bool, error: string,
 
 type BridgeScreenshot = { imagePath: string, inlinePath?: string, inlineMediaType?: string }
 
-type Bridge = { use: tool.Use, cwd: string, made: evalContracts.EvalBridgeCall[], calls: Nested[], reads: int, readsFailed: int, samples: sampleContracts.SampleItem[], screenshot: BridgeScreenshot | null }
+type Bridge = { use: tool.Use, cwd: string, nested: string, made: evalContracts.EvalBridgeCall[], calls: Nested[], reads: int, readsFailed: int, samples: sampleContracts.SampleItem[], screenshot: BridgeScreenshot | null }
 
 type Answer = { ok: bool, value: json.Value, error: string, errorKind: string, code: int | null, target: string }
 
 type Reentry = { answer: Answer, call?: evalContracts.EvalBridgeCall, screenshot?: BridgeScreenshot }
 
-function opened(use: tool.Use, cwd: string): Bridge {
-  return { use, cwd, made: [], calls: [], reads: 0, readsFailed: 0, samples: [], screenshot: null }
+function opened(use: tool.Use, cwd: string, nested: string = ""): Bridge {
+  return { use, cwd, nested, made: [], calls: [], reads: 0, readsFailed: 0, samples: [], screenshot: null }
 }
 
 function answered(value: json.Value): Answer {
@@ -87,13 +87,13 @@ function callId(): string uses random {
   return `evalb_${uuid.randomUUID()}`
 }
 
-function reentered(use: tool.Use, name: string, input: json.Value, raw?: bool): Reentry uses files, shell, screen, network, clock, random, secrets {
+function reentered(use: tool.Use, name: string, input: json.Value, raw?: bool, nested: string = ""): Reentry uses files, shell, screen, network, clock, random, secrets {
   if (name.toLowerCase() == "eval") {
     return { answer: refused("Eval cannot re-enter itself — run the code in this cell instead", "error") }
   }
   const target = callTargetOf(name, input, use.seat)
   const began = clock.now()
-  const id = callId()
+  const id = nested == "" ? callId() : nested
   const rawInput = json.stringify(input)
   const part = dialog.call(id, name, rawInput)
   runnerRows.nestedCall(use.id, part, began)
@@ -103,7 +103,12 @@ function reentered(use: tool.Use, name: string, input: json.Value, raw?: bool): 
   }
   bridgeProgress.called(use.id, id, name, target, began)
   const t = tools.all(use.seat).find(candidate => tool.toolMatchesName(candidate, name) && use.offered.includes(candidate.name))
-  const result = t == null ? dialog.result(id, prompts.UNKNOWN_TOOL, true) : tools.invokeNamed(t, dialog.call(id, t.name, rawInput), use.seat, use.allowed, use.target, use.model, use.offered, use.history, null, "", { parent: use.id, raw })
+  let result = dialog.result(id, prompts.UNKNOWN_TOOL, true)
+  if (t != null) {
+    const nested = dialog.call(id, t.name, rawInput)
+    result = tools.invokeNamed(t, nested, use.seat, use.allowed, use.target, use.model, use.offered, use.history, null, "", { parent: use.id, raw })
+    toolExecution.observeSettled(use.seat, t.name, nested, result, began)
+  }
   const now = clock.now()
   runnerRows.nestedResult(use.id, result, now)
   bridgeProgress.settled(use.id, id, dialog.failedOf(result), now)
@@ -155,7 +160,7 @@ function reentered(use: tool.Use, name: string, input: json.Value, raw?: bool): 
 }
 
 function reenterTool(mut b: Bridge, name: string, input: json.Value, raw?: bool): Answer uses files, shell, screen, network, clock, random, secrets {
-  const r = reentered(b.use, name, input, raw)
+  const r = reentered(b.use, name, input, raw, b.nested)
   if (r.call != null) {
     b.made.push(r.call)
   }
@@ -258,8 +263,8 @@ function completion(b: Bridge, payload: Map<string, json.Value>): Answer uses fi
 
 type Served = { reply: string, bridge: Bridge }
 
-function serveAlone(use: tool.Use, cwd: string, kind: string, payload: json.Value): Served uses files, shell, screen, network, clock, random, secrets {
-  let own = opened(use, cwd)
+function serveAlone(use: tool.Use, cwd: string, kind: string, payload: json.Value, nested: string): Served uses files, shell, screen, network, clock, random, secrets {
+  let own = opened(use, cwd, nested)
   const reply = serve(own, kind, payload)
   return { reply, bridge: own }
 }

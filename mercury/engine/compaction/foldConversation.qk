@@ -116,6 +116,7 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   }
   transcriptMessages.ensureRows(history)
   const owner = resolveOwner.processOwnerForLane(input.seat == "" ? null : input.seat)
+  runCoordinator.syncVerification(owner, filesCwd.getCwd(input.seat))
   const boundary = transcriptMessages.mint()
   const handedIn = foldLedger.rowsOf(history)
   const priorLedger = input.ledger
