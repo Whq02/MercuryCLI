@@ -243,9 +243,9 @@ function idle(mut world: Map<string, Live>) uses files, network, shell, clock, r
     }
     let live = found
     let channel = live.channel
-    const pumped = rpcChild.pump(channel, 1, clock.now() + 1) catch (e: rpcChild.Overdue) {
-      continue
-    }
+    const before = channel.held
+    const pumped = rpcChild.glance(channel, 1)
+    moved = moved || channel.held != before
     live.channel = channel
     remember(live, pumped.stderr)
     if (pumped.stderr != "") {
@@ -255,7 +255,7 @@ function idle(mut world: Map<string, Live>) uses files, network, shell, clock, r
       route(name, live, frame)
       moved = true
     }
-    if (!live.channel.ended && live.max > 0 && live.channel.buffer.length > live.max) {
+    if (!live.channel.ended && live.max > 0 && live.channel.held > live.max) {
       live.oversized = live.max
       let open = live.channel
       rpcChild.close(open)

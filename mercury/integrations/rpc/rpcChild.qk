@@ -3,12 +3,12 @@ const BODY_MOST = 67108864
 const KEPT_ERRORS = 4096
 const READ = 65536
 
-type Channel = { framing: string, child: int, fd: int, buffer: string, errors: string, ended: bool, code: int, why: string }
+type Channel = { framing: string, child: int, fd: int, pieces: string[], held: int, wanted: int, errors: string, ended: bool, code: int, why: string }
 
 type Pumped = { frames: string[], stderr: string, stdout: string }
 
 function closed(framing: string): Channel {
-  return { framing, child: -1, fd: -1, buffer: "", errors: "", ended: true, code: -1, why: "" }
+  return { framing, child: -1, fd: -1, pieces: [], held: 0, wanted: 1, errors: "", ended: true, code: -1, why: "" }
 }
 
 function start(command: string, framing: string, env: Map<string, string>, confined: bool): Channel uses shell {
@@ -56,15 +56,19 @@ function send(mut c: Channel, body: string): bool uses shell, network {
 type Overdue = { until: int }
 
 function pump(mut c: Channel, limitMs: int, until: int): Pumped uses shell, network, clock fails Overdue {
+  const left = until - clock.now()
+  if (left <= 0 && !c.ended && c.held < c.wanted) {
+    fail Overdue { until }
+  }
+  return glance(c, limitMs < left ? limitMs : left)
+}
+
+function glance(mut c: Channel, limitMs: int): Pumped uses shell, network {
   let out: Pumped = { frames: frames(c), stderr: "", stdout: "" }
   if (out.frames.length > 0 || c.ended) {
     return out
   }
-  const left = until - clock.now()
-  if (left <= 0) {
-    fail Overdue { until }
-  }
-  take(c, out, limitMs < 1 ? 1 : limitMs < left ? limitMs : left)
+  take(c, out, limitMs < 1 ? 1 : limitMs)
   out.frames = frames(c)
   return out
 }
@@ -84,7 +88,7 @@ function take(mut c: Channel, mut out: Pumped, wait: int) uses shell, network {
       if (got.length == 0) {
         end(c, -1, "")
       } else {
-        c.buffer += String.fromCharCode(...got)
+        feed(c, String.fromCharCode(...got))
       }
     } catch (e: network.TimedOut) {
     } catch (e: network.Closed) {
@@ -99,7 +103,7 @@ function take(mut c: Channel, mut out: Pumped, wait: int) uses shell, network {
       if (got.code >= 0) {
         end(c, got.code, "")
       } else {
-        c.buffer += got.stdout
+        feed(c, got.stdout)
         keep(c, got.stderr)
         out.stderr = got.stderr
       }
@@ -148,39 +152,63 @@ function side(mut c: Channel, mut out: Pumped, wait: int) uses shell {
   }
 }
 
+function feed(mut c: Channel, piece: string) {
+  if (piece == "") {
+    return
+  }
+  c.pieces.push(piece)
+  c.held += piece.length
+  if (c.framing == "line" && piece.includes("\n")) {
+    c.wanted = c.held
+  }
+}
+
 function frames(mut c: Channel): string[] {
+  if (c.held < c.wanted) {
+    return []
+  }
   let found: string[] = []
-  while (true) {
+  const all = c.pieces.join("")
+  let at = 0
+  let wanted = 1
+  while (at < all.length) {
     if (c.framing == "line") {
-      const end = c.buffer.indexOf("\n")
+      const end = all.indexOf("\n", at)
       if (end < 0) {
-        return found
+        wanted = all.length - at + 1
+        break
       }
-      const line = c.buffer.slice(0, end).trimEnd()
-      c.buffer = c.buffer.slice(end + 1)
+      const line = all.slice(at, end).trimEnd()
+      at = end + 1
       if (line != "") {
         found.push(line)
       }
-    } else {
-      const head = c.buffer.indexOf("\r\n\r\n")
-      if (head < 0) {
-        if (c.buffer.length > HEADER_MOST) {
-          c.buffer = ""
-        }
-        return found
-      }
-      const size = length(c.buffer.slice(0, head))
-      if (size < 0 || size > BODY_MOST) {
-        c.buffer = c.buffer.slice(head + 4)
+      continue
+    }
+    const head = all.indexOf("\r\n\r\n", at)
+    if (head < 0) {
+      if (all.length - at > HEADER_MOST) {
+        at = all.length
       } else {
-        if (c.buffer.length < head + 4 + size) {
-          return found
-        }
-        found.push(c.buffer.slice(head + 4, head + 4 + size))
-        c.buffer = c.buffer.slice(head + 4 + size)
+        wanted = all.length - at + 1
       }
+      break
+    }
+    const body = head + 4
+    const size = length(all.slice(at, head))
+    if (size < 0 || size > BODY_MOST) {
+      at = body
+    } else if (all.length < body + size) {
+      wanted = body + size - at
+      break
+    } else {
+      found.push(all.slice(body, body + size))
+      at = body + size
     }
   }
+  c.pieces = at < all.length ? [all.slice(at)] : []
+  c.held = all.length - at
+  c.wanted = wanted
   return found
 }
 
