@@ -1,4 +1,4 @@
-type Receipt = { files: schema.Source[], starts: int[], links: string[], faces: Map<string, string>[], observed: string[], bodies: int[], changing: Map<int, bool>, shared: Map<int, bool>, changed: Map<int, bool>, waits: Map<int, bool>, floated: Map<int, int>, inferred: Map<int, string> }
+type Receipt = { door: string, files: schema.Source[], starts: int[], links: string[], faces: Map<string, string>[], observed: string[], bodies: int[], changing: Map<int, bool>, shared: Map<int, bool>, changed: Map<int, bool>, waits: Map<int, bool>, floated: Map<int, int>, inferred: Map<int, string> }
 
 type Sources = { before: schema.Source[], now: schema.Source[] }
 
@@ -146,7 +146,7 @@ function observed(t: schema.Tree, parsed: int, count: int): string[] {
 
 function record(t: schema.Tree, parsed: int, sourceCount: int): Receipt {
   const spans = bodies(t, parsed, sourceCount)
-  return { files: t.files.slice(0, sourceCount), starts: t.starts, links: dependencies(t, parsed, sourceCount), faces: surface(t, parsed, sourceCount), observed: observed(t, parsed, sourceCount), bodies: spans, changing: t.changing, shared: t.shared, changed: t.changed, waits: t.waits, floated: t.floated, inferred: t.inferred }
+  return { door: "", files: t.files.slice(0, sourceCount), starts: t.starts, links: dependencies(t, parsed, sourceCount), faces: surface(t, parsed, sourceCount), observed: observed(t, parsed, sourceCount), bodies: spans, changing: t.changing, shared: t.shared, changed: t.changed, waits: t.waits, floated: t.floated, inferred: t.inferred }
 }
 
 function batch(tree: Sources, job: Job): int[] {
@@ -290,8 +290,11 @@ function apply(mut t: schema.Tree, old: Receipt, dirty: Map<int, bool>) {
   }
 }
 
-function examine(t: schema.Tree, prior: Receipt, timing: times.Meter): front.Front uses clock {
+function examine(t: schema.Tree, prior: Receipt, timing: times.Meter, ask: probe.Ask): front.Front uses clock {
   let dirty = edits({ before: prior.files, now: t.files })
+  for (let i = 0; i < t.files.length; i += 1) {
+    if (ask.uses.indexOf(t.files[i].path) >= 0) { dirty.set(i, true) }
+  }
   if (dirty.size == 0) {
     const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
     return { program: nothing, error: "", lacks: "", claims: false, meter: timing, doors: [], receipt: prior }
@@ -299,19 +302,20 @@ function examine(t: schema.Tree, prior: Receipt, timing: times.Meter): front.Fro
   while (true) {
     let next = t
     apply(next, prior, dirty)
-    const checked = front.examine(next, true, false, timing, { path: "", at: 0, review: true })
+    const checked = front.examine(next, true, false, timing, ask)
     const fresh = checked.receipt
     if (checked.error != "" || fresh == null || !invalidated(prior, fresh, dirty)) { return checked }
   }
 }
 
-function review(t: schema.Tree, prior: Receipt | null, timing: times.Meter): front.Front uses clock {
+function review(t: schema.Tree, prior: Receipt | null, timing: times.Meter, wanted: string[]): front.Front uses clock {
+  const ask: probe.Ask = { uses: wanted, review: true, seat: false }
   if (prior != null && prior.files.length == t.files.length && prior.starts.length >= t.files.length) {
     let matches = true
     for (let i = 0; i < t.files.length && matches; i += 1) {
       matches = prior.files[i].path == t.files[i].path && prior.files[i].supplied == t.files[i].supplied
     }
-    if (matches) { return examine(t, prior, timing) }
+    if (matches) { return examine(t, prior, timing, ask) }
   }
-  return front.examine(t, true, false, timing, { path: "", at: 0, review: true })
+  return front.examine(t, true, false, timing, ask)
 }
