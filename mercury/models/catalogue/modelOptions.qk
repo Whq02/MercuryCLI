@@ -162,6 +162,9 @@ function previousGenerationRows(family: builtInModelTable.ModelFamily): ModelOpt
 function tierRows(order: builtInModelTable.ModelFamily[]): ModelOption[] {
   let rows: ModelOption[] = []
   for (const family of order) {
+    for (const key of builtInModelTable.newerGenerationKeys(family)) {
+      rows.push(literalRow(builtInModelTable.firstPartyOf(key)))
+    }
     rows.push(aliasRow(family))
     for (const row of previousGenerationRows(family)) {
       rows.push(row)

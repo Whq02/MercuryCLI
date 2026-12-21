@@ -12,6 +12,8 @@ const FAMILIES: ModelFamily[] = ["fable", "opus", "sonnet", "haiku"]
 
 const FAMILY_GENERATIONS: Map<string, string[]> = routePins.FAMILY_GENERATIONS.value
 
+const FAMILY_HEADS: Map<string, string> = routePins.FAMILY_HEADS.value
+
 function configOf(key: string): ModelConfig | null {
   return ALL_MODEL_CONFIGS.find(config => config.key == key)
 }
@@ -20,12 +22,18 @@ function firstPartyOf(key: string): string {
   return configOf(key)?.firstParty ?? key
 }
 
-function newestGenerationKey(family: ModelFamily): string {
-  return FAMILY_GENERATIONS[family][0]
+function headGenerationKey(family: ModelFamily): string {
+  return FAMILY_HEADS[family]
+}
+
+function newerGenerationKeys(family: ModelFamily): string[] {
+  const keys = FAMILY_GENERATIONS[family]
+  return keys.slice(0, keys.indexOf(headGenerationKey(family)))
 }
 
 function previousGenerationKeys(family: ModelFamily): string[] {
-  return FAMILY_GENERATIONS[family].slice(1)
+  const keys = FAMILY_GENERATIONS[family]
+  return keys.slice(keys.indexOf(headGenerationKey(family)) + 1)
 }
 
 function canonicalModelIds(): string[] {
@@ -243,7 +251,7 @@ function familyHeadOf(id: string): string | null {
   if (declaredStem(parsed.stem) != null) {
     return null
   }
-  return newestGenerationKey(parsed.family)
+  return headGenerationKey(parsed.family)
 }
 
 function familyDefaultsModel(id: string): string {

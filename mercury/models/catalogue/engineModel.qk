@@ -106,6 +106,10 @@ function renderModelChip(model: string): string {
 
 const ALIASES: Map<string, string> = cataloguePins.ALIASES.value
 
+function aliasTarget(word: string): string | null {
+  return builtInModelTable.isFamily(word) ? builtInModelTable.firstPartyOf(builtInModelTable.headGenerationKey(word)) : ALIASES.get(word)
+}
+
 function declaredIds(): string[] {
   return [...DISPLAY_NAMES.keys()]
 }
@@ -163,7 +167,7 @@ function parseUserSpecifiedModelRaw(input: string): string {
 function parseUserSpecifiedModelCore(input: string, catalogueFold: bool): string {
   const bare = normalizeModelStringForAPI(input.trim()).trim()
   const reattach = hasContext1mSuffix(input.trim()) ? CONTEXT_SUFFIX : ""
-  const alias = ALIASES.get(bare.toLowerCase())
+  const alias = aliasTarget(bare.toLowerCase())
   if (alias != null) {
     return `${alias}${reattach}`
   }

@@ -27,3 +27,5 @@ const CLAUDE_3_SONNET: fallbackPins.Observation<string> = { source: "src/models/
 const CLAUDE_MYTHOS_5_2: fallbackPins.Observation<string> = { source: "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages", observedAt: "2026-12-19", value: "claude-mythos-5-2" }
 const INLINE_TOOLS_BETA: fallbackPins.Observation<string> = { source: "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages", observedAt: "2026-12-19", value: "inline-tools-2026-09-15" }
 const TURN_SCOPE_BETA: fallbackPins.Observation<string> = { source: "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages", observedAt: "2026-12-19", value: "mid-conversation-system-clear-at-2026-08-21" }
+const CLAUDE_OPUS_5_6: fallbackPins.Observation<string> = { source: "https://platform.claude.com/docs/en/models/opus-5-6/overview", observedAt: "2026-12-21", value: "claude-opus-5-6" }
+const CLAUDE_SONNET_5_6: fallbackPins.Observation<string> = { source: "https://platform.claude.com/docs/en/models/sonnet-5-6/overview", observedAt: "2026-12-21", value: "claude-sonnet-5-6" }

@@ -389,13 +389,13 @@ function modelNarratesInThinkingBlocks(model: string): bool uses files, shell {
   if (canonical == firstPartyIds.CLAUDE_FABLE_5.value) {
     return !firstParty.includes("mythos")
   }
-  return canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value || canonical == firstPartyIds.CLAUDE_FABLE_5_2.value || canonical == firstPartyIds.CLAUDE_FABLE_5_1.value
+  return canonical == firstPartyIds.CLAUDE_OPUS_5_6.value || canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_6.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value || canonical == firstPartyIds.CLAUDE_FABLE_5_2.value || canonical == firstPartyIds.CLAUDE_FABLE_5_1.value
 }
 
 function modelThinkingDisplayDefaultsOmitted(model: string): bool uses files, shell {
   const firstParty = model.toLowerCase()
   const canonical = modelNames.getCanonicalName(firstParty)
-  return canonical == firstPartyIds.CLAUDE_FABLE_5_2.value || canonical == firstPartyIds.CLAUDE_FABLE_5_1.value || canonical == firstPartyIds.CLAUDE_FABLE_5.value || canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_OPUS_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5.value || canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || firstParty.includes(firstPartyIds.CLAUDE_OPUS_4_8.value) || firstParty.includes(firstPartyIds.CLAUDE_OPUS_4_7.value)
+  return canonical == firstPartyIds.CLAUDE_FABLE_5_2.value || canonical == firstPartyIds.CLAUDE_FABLE_5_1.value || canonical == firstPartyIds.CLAUDE_FABLE_5.value || canonical == firstPartyIds.CLAUDE_OPUS_5_6.value || canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_OPUS_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_6.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5.value || canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || firstParty.includes(firstPartyIds.CLAUDE_OPUS_4_8.value) || firstParty.includes(firstPartyIds.CLAUDE_OPUS_4_7.value)
 }
 
 function modelThinkingAlwaysOn(model: string): bool uses files, shell {
@@ -435,7 +435,7 @@ function modelThinkingAlwaysOn(model: string): bool uses files, shell {
     return false
   }
   const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
-  return canonical.includes("fable-5") || canonical.includes("mythos-5") || canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value
+  return canonical.includes("fable-5") || canonical.includes("mythos-5") || canonical == firstPartyIds.CLAUDE_OPUS_5_6.value || canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_6.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value
 }
 
 function getModelKnowledgeCutoff(modelId: string): string | null uses files, shell {
@@ -454,6 +454,9 @@ function getModelKnowledgeCutoff(modelId: string): string | null uses files, she
   }
   if (modelNames.getCanonicalName(modelId) == firstPartyIds.CLAUDE_HAIKU_5_5.value) {
     return "June 2026"
+  }
+  if (modelId.includes(firstPartyIds.CLAUDE_OPUS_5_6.value) || modelId.includes(firstPartyIds.CLAUDE_SONNET_5_6.value)) {
+    return "October 2026"
   }
   if (modelId.includes(firstPartyIds.CLAUDE_OPUS_5_5.value) || modelId.includes(firstPartyIds.CLAUDE_SONNET_5_5.value)) {
     return "June 2026"
@@ -577,7 +580,7 @@ function modelSupportsForcedToolChoice(model: string): bool uses files, shell {
     return true
   }
   const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
-  return canonical != firstPartyIds.CLAUDE_FABLE_5_2.value && canonical != firstPartyIds.CLAUDE_FABLE_5_1.value && canonical != firstPartyIds.CLAUDE_OPUS_5_5.value && canonical != firstPartyIds.CLAUDE_SONNET_5_5.value
+  return canonical != firstPartyIds.CLAUDE_FABLE_5_2.value && canonical != firstPartyIds.CLAUDE_FABLE_5_1.value && canonical != firstPartyIds.CLAUDE_OPUS_5_6.value && canonical != firstPartyIds.CLAUDE_OPUS_5_5.value && canonical != firstPartyIds.CLAUDE_SONNET_5_6.value && canonical != firstPartyIds.CLAUDE_SONNET_5_5.value
 }
 
 function modelSupportsStructuredOutputs(model: string): bool uses files, shell {
@@ -594,8 +597,8 @@ function modelSupportsMidConversationSystem(model: string): bool uses shell, fil
   return [
     firstPartyIds.CLAUDE_FABLE_5.value, firstPartyIds.CLAUDE_FABLE_5_1.value, firstPartyIds.CLAUDE_FABLE_5_2.value,
     firstPartyIds.CLAUDE_MYTHOS_5.value, firstPartyIds.CLAUDE_MYTHOS_5_1.value, firstPartyIds.CLAUDE_MYTHOS_5_2.value,
-    firstPartyIds.CLAUDE_OPUS_4_8.value, firstPartyIds.CLAUDE_OPUS_5.value, firstPartyIds.CLAUDE_OPUS_5_5.value,
-    firstPartyIds.CLAUDE_SONNET_5_5.value, firstPartyIds.CLAUDE_HAIKU_5_5.value
+    firstPartyIds.CLAUDE_OPUS_4_8.value, firstPartyIds.CLAUDE_OPUS_5.value, firstPartyIds.CLAUDE_OPUS_5_5.value, firstPartyIds.CLAUDE_OPUS_5_6.value,
+    firstPartyIds.CLAUDE_SONNET_5_5.value, firstPartyIds.CLAUDE_SONNET_5_6.value, firstPartyIds.CLAUDE_HAIKU_5_5.value
   ].includes(name)
 }
 
@@ -604,5 +607,5 @@ function modelSupportsMessageEffort(model: string): bool uses shell, files {
     return false
   }
   const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
-  return canonical == firstPartyIds.CLAUDE_FABLE_5_2.value || canonical == firstPartyIds.CLAUDE_FABLE_5_1.value || canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_OPUS_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value || canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value
+  return canonical == firstPartyIds.CLAUDE_FABLE_5_2.value || canonical == firstPartyIds.CLAUDE_FABLE_5_1.value || canonical == firstPartyIds.CLAUDE_OPUS_5_6.value || canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_OPUS_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_6.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value || canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value
 }

@@ -11,22 +11,22 @@ function firstPartyString(key: string): string uses files, shell {
 
 function getDefaultOpusModel(): string uses files, shell {
   const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_OPUS_MODEL") ?? ""
-  return pin != "" ? pin : firstPartyString(builtInModelTable.newestGenerationKey("opus"))
+  return pin != "" ? pin : firstPartyString(builtInModelTable.headGenerationKey("opus"))
 }
 
 function getDefaultSonnetModel(): string uses files, shell {
   const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_SONNET_MODEL") ?? ""
-  return pin != "" ? pin : firstPartyString(builtInModelTable.newestGenerationKey("sonnet"))
+  return pin != "" ? pin : firstPartyString(builtInModelTable.headGenerationKey("sonnet"))
 }
 
 function getDefaultHaikuModel(): string uses files, shell {
   const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_HAIKU_MODEL") ?? ""
-  return pin != "" ? pin : firstPartyString(builtInModelTable.newestGenerationKey("haiku"))
+  return pin != "" ? pin : firstPartyString(builtInModelTable.headGenerationKey("haiku"))
 }
 
 function getDefaultFableModel(): string uses files, shell {
   const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_FABLE_MODEL") ?? ""
-  return pin != "" ? pin : firstPartyString(builtInModelTable.newestGenerationKey("fable"))
+  return pin != "" ? pin : firstPartyString(builtInModelTable.headGenerationKey("fable"))
 }
 
 function canonicalName(id: string): string {

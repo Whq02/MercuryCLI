@@ -42,13 +42,15 @@ const LAUNCH_FAMILIES: LaunchFamily[] = [
   { substring: "mythos-5-1", flag: "fable51", launchDefault: "high" },
   { substring: "fable", flag: "fable5", launchDefault: "high" },
   { substring: "mythos-5", flag: "fable5", launchDefault: "high" },
+  { substring: "sonnet-5-6", flag: "sonnet56", launchDefault: "high" },
   { substring: "sonnet-5-5", flag: "sonnet55", launchDefault: "high" },
   { substring: "sonnet-5", flag: "sonnet5", launchDefault: "high" },
+  { substring: "opus-5-6", flag: "opus56", launchDefault: "high" },
   { substring: "opus-5-5", flag: "opus55", launchDefault: "high" },
   { substring: "opus-5", flag: "opus5", launchDefault: "high" }
 ]
 
-const LAUNCH_FLAGS = ["opus47", "opus48", "fable5", "fable51", "fable52", "sonnet55", "sonnet5", "opus55", "opus5"]
+const LAUNCH_FLAGS = ["opus47", "opus48", "fable5", "fable51", "fable52", "sonnet56", "sonnet55", "sonnet5", "opus56", "opus55", "opus5"]
 
 const FAMILY_PROBES: FamilyProbe[] = cataloguePins.FAMILY_PROBES.value
 
