@@ -172,6 +172,14 @@ what each extension needs, who maintains it, and the licence.
 
 ## Installing and managing extensions
 
+On the first start of Mercury 2.0, the main profile takes over the current installed
+copies it can load from Mercury 1.1. Approval and switches stay as they were.
+A changed copy needs a new install. Extensions that define agents cannot run in 2.0.
+The first chat or terminal `mercury extensions list` names the copies left behind.
+It offers an install command only for a compatible copy it can check in the source.
+Check the approval card before you accept it. Private extension data, earlier
+versions and pending updates stay in the 1.1 home.
+
 - `mercury extensions add <url|path|archive>` (or `a` on the sources tab): classify,
   blocklist check, fetch, validate, label, record. Adding never installs.
 - `i` / `mercury extensions install <name>[@label]`: fetch the copy, then show the approval

@@ -18,6 +18,7 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
   }
   skills(paths.join(style, theirs, SKILLS), paths.join(style, ours, SKILLS))
   record.takenOver(record.doorFolderIn(theirs), record.familyDoorFolder())
+  extensionTransfer.takeOver(theirs, ours)
   if (folders.exists(globalConfig.getGlobalMercuryFile())) {
     theirStore.retryManagedKey(theirs)
     return
