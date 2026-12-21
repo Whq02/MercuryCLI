@@ -103,30 +103,7 @@ function layoutOf(file: string, text: string, ids: string[] | null): Prepared | 
   return { text, end, index: index.join(""), carry, carrySize }
 }
 
-function archive(file: string, part: string, text: string) uses files, shell, clock, random fails durablePublish.DurablePublishError {
-  const live = files.stat(file) catch {
-    fileStore.publishAtomicSync(part, text, { mode: 0o600 })
-    return
-  }
-  if (live.size == text.length) {
-    try {
-      files.link(file, part)
-      return
-    } catch (e: files.Exists) {
-      const held = files.stat(part) catch {
-        fileStore.publishAtomicSync(part, text, { mode: 0o600 })
-        return
-      }
-      if (held.device == live.device && held.inode == live.inode) {
-        return
-      }
-    } catch (e: files.Denied | files.NotFound) {
-    }
-  }
-  fileStore.publishAtomicSync(part, text, { mode: 0o600 })
-}
-
-function sealHistoryPart(file: string, text: string, line: string, boundary: Map<string, json.Value>, ready?: Prepared): string | null uses files, shell, clock, random fails durablePublish.DurablePublishError {
+function sealHistoryPart(file: string, text: string, line: string, after: string[], boundary: Map<string, json.Value>, ready?: Prepared): string | null uses files, shell, clock, random fails durablePublish.DurablePublishError {
   const segment = rowGraph.segmentOf(entryCodec.recordToEntry(boundary))
   const ids = segment?.keptUuids
   if (segment != null && ids == null) {
@@ -154,13 +131,16 @@ function sealHistoryPart(file: string, text: string, line: string, boundary: Map
   for (const [k, v] of entryCodec.entryToRecord(header, ctx)) {
     marker.set(k, v)
   }
-  archive(file, part, text)
+  fileStore.publishAtomicSync(part, text, { mode: 0o600 })
   fileStore.publishAtomicSync(`${part}.index`, layout.index, { mode: 0o600 })
   let contents: string[] = [`${json.stringify(entryCodec.value(marker))}\n`]
   for (const row of layout.carry) {
     contents.push(text.slice(row.at, row.at + row.len))
   }
   contents.push(`${line}\n`)
+  for (const row of after) {
+    contents.push(`${row}\n`)
+  }
   const sealed = contents.join("")
   fileStore.publishAtomicSync(file, sealed, { mode: 0o600 })
   return sealed
