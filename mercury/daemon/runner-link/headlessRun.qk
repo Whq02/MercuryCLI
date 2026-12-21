@@ -33,6 +33,7 @@ type RunnerChildSpec = {
   extraArgv: string[],
   respawnExtraArgv: string[] | null,
   stripEnv: string[],
+  session?: string,
   sessionPin: SessionPin | null,
   partialRows: bool,
 }

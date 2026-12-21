@@ -112,6 +112,7 @@ function buildConcourseWorkerSpec(args: SpecArgs): headlessRun.RunnerChildSpec u
     extraArgv,
     respawnExtraArgv: args.warm ? extraArgv : ["--resume", args.sessionId].concat(args.runnerArgv),
     stripEnv: concourseWorkerStripEnv(),
+    session: args.warm ? null : args.sessionId,
     sessionPin: null,
     partialRows: true
   }
