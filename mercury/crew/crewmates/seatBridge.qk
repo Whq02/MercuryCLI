@@ -83,10 +83,24 @@ door function keptSeat(seat: AttachedSeat, transport: ExternalSeatTransport) {
   live.set(seat.seatId, { seat, transport })
 }
 
-door function changedSeat(seat: AttachedSeat) {
-  const held = live.get(seat.seatId)
+door function seatLifecycleChanged(seatId: string, lifecycle: SeatLifecycle) {
+  const held = live.get(seatId)
   if (held != null) {
-    live.set(seat.seatId, { seat, transport: held.transport })
+    live.set(seatId, { seat: { ...held.seat, lifecycle }, transport: held.transport })
+  }
+}
+
+door function seatIdentified(seatId: string, agentId: string, externalSessionId: string) {
+  const held = live.get(seatId)
+  if (held != null) {
+    live.set(seatId, { seat: { ...held.seat, agentId, externalSessionId }, transport: held.transport })
+  }
+}
+
+door function seatRenegotiated(seatId: string, protocol: string, revision: string, capabilities: crewCapabilities.CapabilitySetV1) {
+  const held = live.get(seatId)
+  if (held != null) {
+    live.set(seatId, { seat: { ...held.seat, protocol, revision, capabilities, lifecycle: "connected" }, transport: held.transport })
   }
 }
 
@@ -192,7 +206,7 @@ function seatLifecycle(seatId: string, state: SeatLifecycle) uses files, shell, 
   if (held == null) {
     return
   }
-  changedSeat({ ...held.seat, lifecycle: state })
+  seatLifecycleChanged(seatId, state)
   if (state == "connected") {
     return
   }
@@ -231,7 +245,7 @@ function seatSessionIdentity(seatId: string, externalSessionId: string) uses fil
     crewIdentity.registerAgentSession({ sessionId: externalSessionId, agentId: seat.agentId })
     const placeholder = sessionOf(seat)
     seat = { ...seat, externalSessionId }
-    changedSeat(seat)
+    seatIdentified(seatId, seat.agentId, externalSessionId)
     descriptor.publishSessionDescriptor({ agentId: seat.agentId, sessionId: externalSessionId })
     if (placeholder != externalSessionId) {
       descriptor.retireSessionDescriptor(placeholder)
@@ -301,8 +315,9 @@ function renegotiateSeat(seatId: string): AttachedSeat | null uses files, shell,
   withdrawSeatAsks(seatId)
   crewCapabilities.invalidateCapabilities(seatId, "renegotiation")
   const handshake = held.transport.handshake()
-  const seat: AttachedSeat = { ...held.seat, revision: handshake.revision, protocol: handshake.protocol, capabilities: crewCapabilities.recordCapabilities(seatId, held.seat.adapterKind, handshake.revision, handshake.declared), lifecycle: "connected" }
-  changedSeat(seat)
+  const capabilities = crewCapabilities.recordCapabilities(seatId, held.seat.adapterKind, handshake.revision, handshake.declared)
+  seatRenegotiated(seatId, handshake.protocol, handshake.revision, capabilities)
+  const seat: AttachedSeat = { ...held.seat, revision: handshake.revision, protocol: handshake.protocol, capabilities, lifecycle: "connected" }
   const sessionId = seat.externalSessionId
   if (sessionId != null) {
     try {

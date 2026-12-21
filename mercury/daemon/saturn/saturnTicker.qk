@@ -192,12 +192,11 @@ function moves(r: SaturnTickReportV1): int {
   return r.fired + r.held + r.missed + r.replayed + r.dropped
 }
 
-door function chainOf(sessionId: string): loopFire.LoopFireChainStateV1 {
-  return loopChains.get(sessionId) ?? loopFire.freshLoopFireChainState()
-}
-
-door function keepChain(sessionId: string, chain: loopFire.LoopFireChainStateV1) {
+door function resolvedFire(sessionId: string, prompt: string, workspaceId: string): string uses files, shell {
+  let chain = loopChains.get(sessionId) ?? loopFire.freshLoopFireChainState()
+  const resolved = loopFire.resolveLoopFireForWorkspace(prompt, workspaceId, chain)
   loopChains.set(sessionId, chain)
+  return resolved
 }
 
 function replayEnvelope(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWorkerRecordV1, envelope: saturn.SaturnFireEnvelopeV1, parked: bool, by: string, firedAtMs: int, facts: SaturnFireFactsV1): SaturnEffect uses files, shell, screen, network, clock, random, secrets {
@@ -212,9 +211,7 @@ function replayEnvelope(ports: SaturnTickerPortsV1, rec: concourseRecord.Concour
   if (prompt.length == 0) {
     return { ok: false, detail: "malformed envelope: fire without a prompt" }
   }
-  let chain = chainOf(rec.sessionId)
-  const resolved = loopFire.resolveLoopFireForWorkspace(prompt, rec.workspaceId, chain)
-  keepChain(rec.sessionId, chain)
+  const resolved = resolvedFire(rec.sessionId, prompt, rec.workspaceId)
   return ports.deliver({
     sessionId: rec.sessionId,
     workspaceId: rec.workspaceId,
