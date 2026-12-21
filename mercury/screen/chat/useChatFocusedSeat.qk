@@ -2,9 +2,9 @@ const NAP = 100
 const REST = 2000
 const STALE_MS = 5000
 
-type SeatView = { agent: string, file: string, stamp: string }
+type SeatView = { agent: string, file: string, stamp: string, window: crewmateTranscriptReader.Window | null }
 
-const NO_SEAT_VIEW: SeatView = { agent: "", file: "", stamp: "" }
+const NO_SEAT_VIEW: SeatView = { agent: "", file: "", stamp: "", window: null }
 
 function displayedLive(id: string): seatLive.SessionLiveV1 {
   const live = daemonConnector.sessionLive(id)
@@ -122,7 +122,7 @@ function seatViewed(id: string, viewing: string | null, was: SeatView, now: int)
     const record = daemonConnector.recordPathOf(id)
     const meta = crew.seatMetas(record).find(seat => seat.agentId == viewing)
     if (meta == null) {
-      return { agent: viewing, file: "", stamp: "" }
+      return { agent: viewing, file: "", stamp: "", window: null }
     }
     file = crewmateTranscriptReader.crewmateTranscriptFileIn(record, meta.name)
   }
@@ -133,21 +133,21 @@ function seatViewed(id: string, viewing: string | null, was: SeatView, now: int)
       return was
     }
     chat.talked(viewing, crewmateTranscriptReader.turnsOf(held.text))
-    return { agent: viewing, file, stamp }
+    return { agent: viewing, file, stamp, window: null }
   }
   const stat = files.stat(file) catch {
     if (was.agent != viewing || was.stamp != "absent") {
       chat.talked(viewing, [])
     }
-    return { agent: viewing, file, stamp: "absent" }
+    return { agent: viewing, file, stamp: "absent", window: null }
   }
   const stamp = `${stat.size}:${stat.modified}`
   if (was.agent == viewing && was.stamp == stamp) {
     return was
   }
-  const window = crewmateTranscriptReader.transcriptWindow(file)
+  const window = crewmateTranscriptReader.transcriptAfter(file, was.agent == viewing && was.file == file ? was.window : null)
   chat.talked(viewing, window == null ? [] : window.turns)
-  return { agent: viewing, file, stamp }
+  return { agent: viewing, file, stamp, window }
 }
 
 function savedSeats(record: string): helmLanesModelTypes.CrewSeat[] uses files, clock {
