@@ -103,7 +103,7 @@ function rewindSession(sessionId: string, mode: string, userMessageId: string, d
     return refusedRewind(mode, "no-answer", `${failure.words} \u{2014} nothing is assumed restored`)
   }
   if (failure.kind == "older") {
-    return refusedRewind(mode, "runner-older", "the session's runner predates the rewind verb \u{2014} /daemon restart when ready, then reopen the session")
+    return refusedRewind(mode, "runner-older", `the session's runner predates the rewind verb \u{2014} ${product.binaryName()} daemon restart when ready, then reopen the session`)
   }
   return refusedRewind(mode, "restore-failed", failure.words)
 }
@@ -126,7 +126,7 @@ function controlSessionCrewmate(sessionId: string, agentId: string, verb: string
     daemonLogStamp.say(`[daemon] seat ${verb} applied: ${rec.runnerId} \u{2192} ${agentId}`)
     return appliedDetail(reply.result)
   }
-  return crewVerbRefusal(reply.failure, "the session's runner predates the crew stop and resume verbs \u{2014} /daemon restart when ready, then reopen the session")
+  return crewVerbRefusal(reply.failure, `the session's runner predates the crew stop and resume verbs \u{2014} ${product.binaryName()} daemon restart when ready, then reopen the session`)
 }
 
 function genericSeatVerbKey(action: string): string | null {
@@ -147,12 +147,12 @@ function isGenericSeatVerb(action: string): bool {
 
 function emptyDetailOlderDetail(action: string): string {
   if (action == sessionVerbs.daemonAction("backgroundShell")) {
-    return `this session's runner predates shift+B${itemGap.GAP}/daemon restart, then reopen the session`
+    return `this session's runner predates shift+B${itemGap.GAP}${product.binaryName()} daemon restart, then reopen the session`
   }
   if (action == sessionVerbs.daemonAction("sendNow")) {
-    return `this session's runner predates ctrl+s s${itemGap.GAP}/daemon restart, then reopen the session`
+    return `this session's runner predates ctrl+s s${itemGap.GAP}${product.binaryName()} daemon restart, then reopen the session`
   }
-  return `this session's runner predates ${action}${itemGap.GAP}/daemon restart, then reopen the session`
+  return `this session's runner predates ${action}${itemGap.GAP}${product.binaryName()} daemon restart, then reopen the session`
 }
 
 function forwardGenericSeatVerb(sessionId: string, action: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
@@ -184,7 +184,7 @@ function readSessionRecord(sessionId: string, path: string, from: int): SeatVerb
   if (reply.ok) {
     return said("applied", json.stringify(reply.result))
   }
-  return crewVerbRefusal(reply.failure, `this session's runner predates the record link${itemGap.GAP}/daemon restart, then reopen the session`)
+  return crewVerbRefusal(reply.failure, `this session's runner predates the record link${itemGap.GAP}${product.binaryName()} daemon restart, then reopen the session`)
 }
 
 function pauseSessionGate(sessionId: string, paused: bool): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
@@ -199,7 +199,7 @@ function pauseSessionGate(sessionId: string, paused: bool): SeatVerbReply uses f
     daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("pauseGate")} applied: ${rec.runnerId} \u{2192} ${paused ? "closed" : "open"}`)
     return appliedDetail(reply.result)
   }
-  return crewVerbRefusal(reply.failure, `this session's runner predates the pause gate${itemGap.GAP}/daemon restart, then reopen the session`)
+  return crewVerbRefusal(reply.failure, `this session's runner predates the pause gate${itemGap.GAP}${product.binaryName()} daemon restart, then reopen the session`)
 }
 
 function tellSessionCompanion(sessionId: string, took: json.Value): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
@@ -213,7 +213,7 @@ function tellSessionCompanion(sessionId: string, took: json.Value): SeatVerbRepl
   if (reply.ok) {
     return said("applied", "")
   }
-  return crewVerbRefusal(reply.failure, `this session's runner predates the screen's companion${itemGap.GAP}/daemon restart, then reopen the session`)
+  return crewVerbRefusal(reply.failure, `this session's runner predates the screen's companion${itemGap.GAP}${product.binaryName()} daemon restart, then reopen the session`)
 }
 
 function postSessionBoard(sessionId: string, clientOpId: string, channel: string, target: string | null, text: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
@@ -233,7 +233,7 @@ function postSessionBoard(sessionId: string, clientOpId: string, channel: string
     const posted = wirecore.at(reply.result, "ok")
     return said(posted != null && posted.kind == "bool" && posted.bool ? "applied" : "refused", json.stringify(reply.result))
   }
-  return crewVerbRefusal(reply.failure, `this session's runner predates the owner's board posts${itemGap.GAP}/daemon restart, then reopen the session`)
+  return crewVerbRefusal(reply.failure, `this session's runner predates the owner's board posts${itemGap.GAP}${product.binaryName()} daemon restart, then reopen the session`)
 }
 
 function withdrawSessionSend(sessionId: string, clientMessageId: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
@@ -248,7 +248,7 @@ function withdrawSessionSend(sessionId: string, clientMessageId: string): SeatVe
   params.set("id", jsonvalue.text(clientMessageId))
   const reply = asked(rec, params, { verb: "withdrawSend", label: "withdraw", deadlineMs: null, refreshFacts: true, olderDetail: null })
   if (!reply.ok) {
-    return crewVerbRefusal(reply.failure, "the session's runner predates the recall \u{2014} /daemon restart when ready, then reopen the session")
+    return crewVerbRefusal(reply.failure, `the session's runner predates the recall \u{2014} ${product.binaryName()} daemon restart when ready, then reopen the session`)
   }
   const withdrawn = wirecore.at(reply.result, "withdrawn")
   if (withdrawn != null && withdrawn.kind == "bool" && withdrawn.bool) {
@@ -295,7 +295,7 @@ function listSessionMcpTools(sessionId: string, name: string): SeatVerbReply use
   params.set("name", jsonvalue.text(name))
   const reply = asked(rec, params, { verb: "mcpTools", label: "MCP tools list", deadlineMs: null, refreshFacts: false, olderDetail: null })
   if (!reply.ok) {
-    return crewVerbRefusal(reply.failure, "the session's runner predates the MCP tools list \u{2014} /daemon restart when ready, then reopen the session")
+    return crewVerbRefusal(reply.failure, `the session's runner predates the MCP tools list \u{2014} ${product.binaryName()} daemon restart when ready, then reopen the session`)
   }
   let out = said("applied", "")
   out.more.set("mcpTools", reply.result)

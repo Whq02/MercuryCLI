@@ -4,12 +4,15 @@ type CopyeditCell = { text: string, tone: CopyeditTone }
 
 type KeyedCell = { key: string, text: string, tone: CopyeditTone, width: int }
 
+function paraphraseOption(): string {
+  return `For this machine there is /paraphrase, which sends your text to Scribbr's site to rewrite it: run ${product.binaryName()} extensions enable paraphrase@mercury in a terminal, then use /paraphrase.`
+}
+
 const COPYEDIT_WORDS = {
   local: "Copyedit rewrites your text on this machine.",
   slow: "No GPU on this machine can hold an engine: a rewrite will be slow here.",
   nothingFits: "No engine fits the memory of this machine.",
   unreadGpu: "Mercury cannot read this machine's GPU, and a rewrite on the processor alone is slow.",
-  paraphrase: "For this machine there is /paraphrase, which sends your text to Scribbr's site to rewrite it: enable paraphrase in /extensions (press space on paraphrase), then use /paraphrase.",
   off: "Off",
   offWords: "turn Copyedit off",
   footer: `\u{2191}\u{2193} select${itemGap.GAP}\u{21b5} pick${itemGap.GAP}esc closes`,
@@ -52,15 +55,15 @@ function copyeditAdvice(facts: copyeditFacts.CopyeditFacts): string[] {
     return []
   }
   if (!facts.rows.some(candidate => candidate.fit.fits)) {
-    return [COPYEDIT_WORDS.nothingFits, COPYEDIT_WORDS.paraphrase]
+    return [COPYEDIT_WORDS.nothingFits, paraphraseOption()]
   }
   if (facts.machine.gpuState == "unreadable" || (facts.machine.gpuState == null && facts.machine.gpuBytes == null)) {
-    return [COPYEDIT_WORDS.unreadGpu, COPYEDIT_WORDS.paraphrase]
+    return [COPYEDIT_WORDS.unreadGpu, paraphraseOption()]
   }
   if (facts.slow) {
-    return [COPYEDIT_WORDS.slow, COPYEDIT_WORDS.paraphrase]
+    return [COPYEDIT_WORDS.slow, paraphraseOption()]
   }
-  return [COPYEDIT_WORDS.paraphrase]
+  return [paraphraseOption()]
 }
 
 function copyeditLabelWidth(facts: copyeditFacts.CopyeditFacts): int {

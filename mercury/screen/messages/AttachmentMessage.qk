@@ -110,7 +110,7 @@ function HookOutputBlock(output: string, hookName: string, hookEvent: string, ve
       rows.push(ThemedText.dimColor(`\u{2026} +${lines.length - 1} ${lines.length == 2 ? "line" : "lines"} `) + CtrlOToExpand.CtrlOToExpand(true))
     }
   }
-  return rows.concat(AttachmentLine(`hook ${hookName}${itemGap.GAP}${hookEvent}${itemGap.GAP}/hooks`, width))
+  return rows.concat(AttachmentLine(`hook ${hookName}${itemGap.GAP}${hookEvent}`, width))
 }
 
 function hookRows(tok: mercuryTokens.Tokens, hook: dialog.HookRow, verbose: bool, isTranscriptMode: bool, width: int): string[] {

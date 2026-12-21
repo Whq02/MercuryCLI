@@ -68,12 +68,12 @@ function whole(v: json.Value | null): int | null {
 
 function versionNoteFor(proto: int | null): string uses files, shell {
   if (proto == null) {
-    return `${itemGap.GAP}pre-handshake build \u{2014} /daemon restart when ready`
+    return `${itemGap.GAP}pre-handshake build \u{2014} ${product.binaryName()} daemon restart when ready`
   }
   if (proto == protocol.MERCURY_DAEMON_PROTO) {
     return ""
   }
-  return `${itemGap.GAP}protocol v${proto} (this Mercury speaks v${protocol.MERCURY_DAEMON_PROTO}) \u{2014} /daemon restart when ready`
+  return `${itemGap.GAP}protocol v${proto} (this Mercury speaks v${protocol.MERCURY_DAEMON_PROTO}) \u{2014} ${product.binaryName()} daemon restart when ready`
 }
 
 function ping(key: string): PingVerdict uses files, shell, network, clock {

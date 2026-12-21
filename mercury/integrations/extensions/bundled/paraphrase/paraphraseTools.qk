@@ -11,7 +11,7 @@ const PARAPHRASE_PROMPT = paraphraseWords.DESCRIPTION.text
 
 const OWN_RULE_REASON = "Paraphrase asks before it sends text unless you allowed it yourself: in your own or local settings, in this session, or on the command line."
 
-const SWITCHED_OFF_SENTENCE = "Paraphrase is switched off, so nothing was sent; it works again once paraphrase is turned on in /extensions."
+const SWITCHED_OFF_SENTENCE = "Paraphrase is switched off, so nothing was sent."
 
 const STATUS_DESCRIPTION = paraphraseStatusWords.DESCRIPTION.today
 

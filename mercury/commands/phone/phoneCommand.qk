@@ -11,9 +11,9 @@ const STANDS_UNREACHED = "The phone\u{2019}s door is on, but your phone cannot r
 const ABOUT_TAILSCALE = "Tailscale, the free app that links your phone and this computer privately,"
 const GET_TAILSCALE = "https://tailscale.com/download"
 const MAGIC_DNS = "https://login.tailscale.com/admin/dns"
-const OLDER_DAEMON = "Mercury\u{2019}s daemon is still from the version before, which cannot let your phone reach Mercury: type /daemon restart to move it to this version, then /phone on again."
+function olderDaemon(): string { return `Mercury\u{2019}s daemon is still from the version before, which cannot let your phone reach Mercury: run ${product.binaryName()} daemon restart in a terminal, then use /phone on again.` }
 const KEPT_BY_THE_VERSION_BEFORE = "The phone\u{2019}s door is open on this computer, kept by a Mercury daemon of the version before: it moves to this version when that daemon restarts."
-const BEFORE_THE_FAMILY = "This profile\u{2019}s Mercury daemon is from the version before: type /daemon restart to move it to this version, then /phone on again."
+function beforeTheFamilyWords(): string { return `This profile\u{2019}s Mercury daemon is from the version before: run ${product.binaryName()} daemon restart in a terminal, then use /phone on again.` }
 const OFF_FIRST = "The phone\u{2019}s door is off: type /phone on first."
 const VIEW = "phone"
 const ORDER = "phone:"
@@ -68,7 +68,7 @@ function doorOf(reply: protocol.DaemonReply): json.Value {
 }
 
 function refusedSaying(reply: protocol.DaemonReply): string {
-  return reply.code == "EUNKNOWN" ? OLDER_DAEMON : reply.error
+  return reply.code == "EUNKNOWN" ? olderDaemon() : reply.error
 }
 
 function flag(value: json.Value, key: string): bool {
@@ -96,7 +96,7 @@ function quoted(titles: string[]): string {
 function keptWords(held: keeper.PortKeeper, port: int): string | null uses files, shell {
   if (held.by == "the version before") return KEPT_BY_THE_VERSION_BEFORE
   if (held.by == "a daemon of the family") {
-    return `The phone\u{2019}s door is open on this computer, kept by profile ${held.profile}\u{2019}s Mercury daemon, which did not answer: type /phone in a moment to see where it stands, and if it still does not answer, /daemon restart in a window of profile ${held.profile}.`
+    return `The phone\u{2019}s door is open on this computer, kept by profile ${held.profile}\u{2019}s Mercury daemon, which did not answer: type /phone in a moment to see where it stands, and if it still does not answer, run ${product.binaryName()} daemon restart in a terminal for profile ${held.profile}.`
   }
   if (held.by == "this version") {
     return held.profile == profiles.currentProfileId() ? null : `The phone\u{2019}s door is open on this computer, kept by profile ${held.profile}\u{2019}s Mercury daemon: type /phone in a moment to see where it stands.`
@@ -290,7 +290,7 @@ function standing(): string uses files, shell, network, clock, random, secrets f
       where = where.concat(unremovedWords(at))
     }
   }
-  return where.concat([phonesWords(pairing.pairedPhonesIn(at)), older ? OLDER_DAEMON : beforeTheFamily ? BEFORE_THE_FAMILY : `${THE_WORDS}.`]).join("\n")
+  return where.concat([phonesWords(pairing.pairedPhonesIn(at)), older ? olderDaemon() : beforeTheFamily ? beforeTheFamilyWords() : `${THE_WORDS}.`]).join("\n")
 }
 
 function turnedOn(agreed: bool): Said uses files, shell, network, clock, random, secrets, screen fails record.Unreadable {
@@ -305,10 +305,10 @@ function turnedOn(agreed: bool): Said uses files, shell, network, clock, random,
   }
   const stands = doorOf(known)
   if (!flag(stands, "oneSwitch")) {
-    return said(OLDER_DAEMON)
+    return said(olderDaemon())
   }
   if (!flag(stands, "family")) {
-    return said(wirecore.text(stands, "state") == "open" ? KEPT_BY_THE_VERSION_BEFORE : BEFORE_THE_FAMILY)
+    return said(wirecore.text(stands, "state") == "open" ? KEPT_BY_THE_VERSION_BEFORE : beforeTheFamilyWords())
   }
   const settings = doorPlace.phoneSettings()
   let ask = keeper.doorAsk("open")

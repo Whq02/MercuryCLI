@@ -216,7 +216,7 @@ function hostStart(row: copyeditEngine.CopyeditEngineRow, stopped: () => bool): 
   stopOrphanedCopyeditEngines(cwd)
   const freeBytes = availableMemory.readAvailableRamBytes()
   if (localFitEvaluate.localStartShort(copyeditFit.copyeditStartNeed(fit.neededBytes), freeBytes)) {
-    return refusedStart(`${row.label} ${copyeditFit.copyeditShortWords(fit.neededBytes, freeBytes)} \u{2014} close other apps and run Copyedit again, or use /paraphrase, which sends the text to Scribbr's site (enable paraphrase in /extensions).`)
+    return refusedStart(`${row.label} ${copyeditFit.copyeditShortWords(fit.neededBytes, freeBytes)} \u{2014} close other apps and run Copyedit again, or use /paraphrase, which sends the text to Scribbr's site.`)
   }
   if (stopped()) {
     return refusedStart("")

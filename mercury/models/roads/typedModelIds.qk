@@ -10,7 +10,7 @@ type ModelListsRow = { status: "ok" | "warn" | "unknown" | "info", evidence: str
 
 type CachedList = { ids: string[], fetchedAtMs: int, lastError?: string, lastAttemptAtMs?: int }
 
-const MODEL_LISTS_FIX = "pick from the live rows in /model \u{2014} a typed id the list lacks is refused before the wire; /bug reports the stale ids"
+const MODEL_LISTS_FIX = "pick from the live rows in /model \u{2014} a typed id the list lacks is refused before the wire"
 const MODEL_LISTS_READ_HINT = "/model or a chat naming the family reads it"
 const MODEL_LISTS_UNREAD_EVIDENCE = "no list read in this process \u{2014} /model or a chat naming the family reads it; the release-day check reads every list"
 

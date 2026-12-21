@@ -62,9 +62,9 @@ function prepareCommand(run: CommandHookRun, sessionId: string): Prepared uses f
     try {
       files.stat(run.source.root)
     } catch (e: NotFound) {
-      fail Unprepared { detail: `Extension folder does not exist: ${run.source.root} (${run.source.id} \u{2014} /extensions shows its state)` }
+      fail Unprepared { detail: `Extension folder does not exist: ${run.source.root} (${run.source.id} \u{2014} ${product.binaryName()} extensions list)` }
     } catch (e: Denied) {
-      fail Unprepared { detail: `Extension folder EACCES: permission denied: ${run.source.root} (${run.source.id} \u{2014} /extensions shows its state)` }
+      fail Unprepared { detail: `Extension folder EACCES: permission denied: ${run.source.root} (${run.source.id} \u{2014} ${product.binaryName()} extensions list)` }
     }
     const rootPath = toHookPath(run.source.root)
     const dataPath = toHookPath(extensionPaths.getExtensionDataDir(run.source.id))

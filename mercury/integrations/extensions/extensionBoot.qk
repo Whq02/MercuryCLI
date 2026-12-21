@@ -56,7 +56,7 @@ function extensionReadinessRows(): readiness.ReadinessRecord[] uses files, shell
   const state: readiness.ReadinessState = summary.status == "fail" ? "failed" : summary.status == "warn" && !row.onlyPlatformUnavailable ? "degraded" : "ready"
   let rows = [readiness.record("extension:health", "extension", "extensions", state, row.onlyPlatformUnavailable ? `${summary.evidence} (bundled extensions with no release for this platform)` : summary.evidence, source)]
   for (const broken of row.brokenReasons.slice(0, 3)) {
-    rows.push(readiness.record(`extension:${broken.id}:broken`, "extension", broken.id, "failed", broken.reason, source, "/extensions shows the reason; x uninstalls a copy whose folder is gone"))
+    rows.push(readiness.record(`extension:${broken.id}:broken`, "extension", broken.id, "failed", broken.reason, source, `Run ${product.binaryName()} extensions list.`))
   }
   return rows
 }

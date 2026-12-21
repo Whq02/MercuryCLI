@@ -4,7 +4,7 @@ const MEDIA_EXTENSION_ID = "mercury-media@mercury"
 const MEDIA_SERVER_NAME = "ext:mercury-media:engine"
 const HOST_ID = regex.compile("\\A[a-zA-Z0-9][a-zA-Z0-9._-]*\\z", "")
 const UNREADABLE = "Media setup returned an unreadable response."
-const RUNTIME_MISSING = `Media runtime missing${itemGap.GAP}/imagesetup`
+const RUNTIME_MISSING = "Media runtime missing"
 
 type MediaKind = "image" | "video"
 
@@ -100,7 +100,7 @@ function chosenFits(catalogue: mediaCatalogue.MediaCatalogue, kind: MediaKind, i
   if (id == null || catalogue.models.some(row => row.id == id && row.kind == kind && row.control == null && row.upscaler == null)) {
     return
   }
-  fail MediaFailed { message: `Choose a ${kind} model from /imagesetup.` }
+  fail MediaFailed { message: `No ${kind} model selected.` }
 }
 
 function saveMediaSettings(patch: MediaSettings) uses files, shell, clock, random fails MediaFailed {
@@ -150,7 +150,7 @@ function saveMediaSettings(patch: MediaSettings) uses files, shell, clock, rando
 
 function hostHealth(root: string, id: string): MediaHealth uses files, shell {
   const host = hostStore.readHostRecord(id) catch {
-    return { status: "warn", evidence: `Media runtime state could not be read (${UNREADABLE})${itemGap.GAP}/imagesetup`, fix: "/imagesetup" }
+    return { status: "warn", evidence: `Media runtime state could not be read (${UNREADABLE})` }
   }
   if (host == null || host.status == "TERMINATED") {
     return { status: "warn", evidence: llmhostWords.LLM_HOST_WORDS.terminatedPod, fix: "/llmhost" }
@@ -159,21 +159,21 @@ function hostHealth(root: string, id: string): MediaHealth uses files, shell {
     return { status: "warn", evidence: llmhostWords.LLM_HOST_WORDS.stoppedDisk, fix: "/llmhost" }
   }
   const text = files.read(paths.join(filesPath.style(), root, "host.json")) catch {
-    NotFound => return { status: "warn", evidence: RUNTIME_MISSING, fix: "/imagesetup" }
-    e => return { status: "warn", evidence: `Media runtime state could not be read (EACCES: permission denied, open '${paths.join(filesPath.style(), root, "host.json")}')${itemGap.GAP}/imagesetup`, fix: "/imagesetup" }
+    NotFound => return { status: "warn", evidence: RUNTIME_MISSING }
+    e => return { status: "warn", evidence: `Media runtime state could not be read (EACCES: permission denied, open '${paths.join(filesPath.style(), root, "host.json")}')` }
   }
   const saved = wirecore.parse(text)
   if (saved == null) {
-    return { status: "warn", evidence: `Media runtime state could not be read (${jsonfault.message(text) ?? UNREADABLE})${itemGap.GAP}/imagesetup`, fix: "/imagesetup" }
+    return { status: "warn", evidence: `Media runtime state could not be read (${jsonfault.message(text) ?? UNREADABLE})` }
   }
   const installed = flagOf(saved, "installed") ?? false
-  return installed ? { status: "ok", evidence: textOf(saved, "location") ?? "" } : { status: "warn", evidence: RUNTIME_MISSING, fix: "/imagesetup" }
+  return installed ? { status: "ok", evidence: textOf(saved, "location") ?? "" } : { status: "warn", evidence: RUNTIME_MISSING }
 }
 
 function mediaHealth(given: MediaSettings): MediaHealth uses files, shell {
   if (given.imageModel != null || given.videoModel != null) {
     const root = mediaRoot(given) catch (e: MediaFailed) {
-      return { status: "warn", evidence: `Media runtime state could not be read (${e.message})${itemGap.GAP}/imagesetup`, fix: "/imagesetup" }
+      return { status: "warn", evidence: `Media runtime state could not be read (${e.message})` }
     }
     return { status: "warn", evidence: `Default media models live in ${paths.join(filesPath.style(), root, "config.json")}${itemGap.GAP}/config`, fix: "Remove media.imageModel and media.videoModel from Mercury settings; choose the slots in /config." }
   }
@@ -181,31 +181,31 @@ function mediaHealth(given: MediaSettings): MediaHealth uses files, shell {
     return { status: "off", evidence: "off" }
   }
   const root = mediaRoot(given) catch (e: MediaFailed) {
-    return { status: "warn", evidence: `Media runtime state could not be read (${e.message})${itemGap.GAP}/imagesetup`, fix: "/imagesetup" }
+    return { status: "warn", evidence: `Media runtime state could not be read (${e.message})` }
   }
   if ((given.host ?? "") != "") {
     return hostHealth(root, given.host ?? "")
   }
   const folder = catch files.stat(root)
   if (!folder.ok) {
-    return { status: "warn", evidence: `Media folder missing${itemGap.GAP}/imagesetup`, fix: "/imagesetup" }
+    return { status: "warn", evidence: "Media folder missing" }
   }
   const text = files.read(paths.join(filesPath.style(), root, "runtime.json")) catch {
-    NotFound => return { status: "warn", evidence: RUNTIME_MISSING, fix: "/imagesetup" }
-    e => return { status: "warn", evidence: `Media runtime state could not be read (EACCES: permission denied, open '${paths.join(filesPath.style(), root, "runtime.json")}')${itemGap.GAP}/imagesetup`, fix: "/imagesetup" }
+    NotFound => return { status: "warn", evidence: RUNTIME_MISSING }
+    e => return { status: "warn", evidence: `Media runtime state could not be read (EACCES: permission denied, open '${paths.join(filesPath.style(), root, "runtime.json")}')` }
   }
   const record = wirecore.parse(text)
   if (record == null) {
-    return { status: "warn", evidence: `Media runtime state could not be read (${jsonfault.message(text) ?? UNREADABLE})${itemGap.GAP}/imagesetup`, fix: "/imagesetup" }
+    return { status: "warn", evidence: `Media runtime state could not be read (${jsonfault.message(text) ?? UNREADABLE})` }
   }
   const binary = textOf(record, "binary") ?? textOf(record, "server") ?? ""
   if (binary == "") {
-    return { status: "warn", evidence: RUNTIME_MISSING, fix: "/imagesetup" }
+    return { status: "warn", evidence: RUNTIME_MISSING }
   }
   const style = filesPath.style()
   const found = catch files.stat(paths.isAbsolute(style, binary) ? binary : paths.join(filesPath.style(), root, binary))
   if (!found.ok) {
-    return { status: "warn", evidence: RUNTIME_MISSING, fix: "/imagesetup" }
+    return { status: "warn", evidence: RUNTIME_MISSING }
   }
   return { status: "ok", evidence: root }
 }
