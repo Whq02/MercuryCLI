@@ -138,16 +138,22 @@ function prime(path: string) uses files, shell, clock, random {
   durablePublish.durableAtomicPublishSync(snapshotPathFor(path), json.stringify(view.snap), { mode: 0o600, parent: "must-stand" }) catch { return }
 }
 
-function beforeTurn(path: string, before: string): transcriptReader.Past uses clock fails json.BadJson | json.Mismatch {
+function beforeTurn(path: string, end: int): transcriptReader.Past uses files, clock fails json.BadJson | json.Mismatch {
   const hit = cached(path)
-  if (hit != null && hit.snap.byteCursor <= before.length) {
+  if (hit != null && hit.snap.byteCursor <= end && !transcriptReader.held(path) && hit.snap.prefixDigest == prefixDigest(path, hit.snap.byteCursor)) {
     const cut = hit.snap.byteCursor
-    if (hit.snap.prefixDigest == hash.sha256Hex(before.slice(max(0, cut - DIGEST_TAIL_BYTES), cut))) {
-      if (cut == before.length) return hit.result
+    if (cut == end) return hit.result
+    const after = files.notesFrom(path, cut) catch { return recalled(path, end) }
+    if (after.from == cut && after.end >= end) {
       let fold = hit.snap.fold
-      transcriptsFold.stepAll(fold, before.slice(cut))
+      transcriptsFold.stepAll(fold, after.text.slice(0, end - cut))
       return transcriptsFold.finished(fold).past
     }
   }
+  return recalled(path, end)
+}
+
+function recalled(path: string, end: int): transcriptReader.Past uses files, clock fails json.BadJson | json.Mismatch {
+  const before = transcriptReader.upTo(path, end) catch { return transcriptReader.empty() }
   return transcriptsFold.recall(before)
 }

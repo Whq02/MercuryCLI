@@ -9,19 +9,20 @@ door function firstOpen(record: string): bool {
 }
 
 function open(record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
-  let found = transcriptReader.read(record)
-  if (found == null) {
+  let whole = transcriptReader.readWhole(record)
+  if (whole == null) {
     return null
   }
   const sessionId = transcriptsPaths.sessionIdOf(record)
-  if (sessionId != null && lastRowSession(found.text) != sessionId && branchManifest.completeBranchSession(record) > 0) {
-    found = transcriptReader.read(record)
-    if (found == null) {
+  if (sessionId != null && lastRowSession(whole.text) != sessionId && branchManifest.completeBranchSession(record) > 0) {
+    whole = transcriptReader.readWhole(record)
+    if (whole == null) {
       return null
     }
   }
+  let found = whole.read
   if (firstOpen(record)) {
-    const settled = transcriptsFold.recovery(found.text) catch (e) {
+    const settled = transcriptsFold.recovery(whole.text) catch (e) {
       chat.say(`record: ${record} is damaged`)
       return null
     }
@@ -38,14 +39,15 @@ function open(record: string, setting: string): transcriptsWriter.Kept | null us
       }
     }
     if (settled.length > 0 || found.begun != "") {
-      found = transcriptReader.read(record)
-      if (found == null) {
+      whole = transcriptReader.readWhole(record)
+      if (whole == null) {
         return null
       }
+      found = whole.read
     }
   }
-  restoreInvokedSkills(found.text)
-  if (found.text.includes("\"bound_prefix\"")) {
+  restoreInvokedSkills(whole.text)
+  if (whole.text.includes("\"bound_prefix\"")) {
     boundPrefixRecord.restoreBoundPrefixFromMessages(transcriptReader.past(record).history, {})
   }
   const kept: transcriptsWriter.Kept = { record: record, setting: setting, status: found.status, last: found.last, effort: "" }

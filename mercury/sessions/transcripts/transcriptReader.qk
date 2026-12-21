@@ -1,6 +1,6 @@
 type Asked = { turn: int, at: int, line: string }
 
-type Read = { text: string, turn: int, status: int, last: string, begun: string, start: int }
+type Read = { turn: int, status: int, last: string, begun: string, start: int, end: int }
 
 type Past = {
   history: dialog.Turn[],
@@ -115,31 +115,58 @@ door function keepCursor(record: string, cursor: ReadCursor) {
   cursors.set(record, cursor)
 }
 
-function read(record: string): Read | null uses files, shell, screen, clock, random {
+function held(record: string): bool {
+  return processState.isSessionPersistenceDisabled() || heldRecords.heldOf(record) != null
+}
+
+function upTo(record: string, end: int): string uses files fails files.NotFound | files.Denied {
+  return (recordText(record) ?? "").slice(0, end)
+}
+
+type Opened = { read: Read, text: string }
+
+function readWhole(record: string): Opened | null uses files, shell, screen, clock, random {
   const text = opened(record)
   if (text == null) {
     return null
   }
-  let read: Read = { text: text, turn: 0, status: 0, last: "", begun: "", start: 0 }
-  let line = ""
-  let today = false
-  let at = 0
-  let damaged = false
+  return { read: parsed(record, text, { turn: 0, status: 0, last: "", begun: "", start: 0, end: 0 }, "", false), text }
+}
+
+function read(record: string): Read | null uses files, shell, screen, clock, random {
   const cursor = cursorOf(record)
-  if (cursor != null && text.startsWith(cursor.read.text)) {
-    read = { ...cursor.read, text }
-    at = cursor.read.text.length
-    if (at == text.length) return read
-    line = cursor.line
-    today = cursor.today
+  if (cursor != null && !held(record)) {
+    const notes = files.notesFrom(record, cursor.read.end) catch {
+      return null
+    }
+    if (notes.from == cursor.read.end) {
+      return notes.text == "" ? cursor.read : parsed(record, notes.text, cursor.read, cursor.line, cursor.today)
+    }
   }
+  if (cursor != null && held(record)) {
+    const text = recordText(record) catch {
+      return null
+    }
+    if (text != null && text.length >= cursor.read.end) {
+      return text.length == cursor.read.end ? cursor.read : parsed(record, text.slice(cursor.read.end), cursor.read, cursor.line, cursor.today)
+    }
+  }
+  return readWhole(record)?.read
+}
+
+function parsed(record: string, text: string, from: Read, before: string, wasToday: bool): Read uses files, shell, screen, clock, random {
+  let read = from
+  let line = before
+  let today = wasToday
+  let at = from.end
+  let damaged = false
   let nextPiece = at + transcriptBytes.PIECE_BYTES
-  for (const each of text.slice(at).split("\n")) {
+  for (const each of text.split("\n")) {
     if (at >= nextPiece) {
       clock.sleep(0)
       nextPiece = at + transcriptBytes.PIECE_BYTES
     }
-    const from = at
+    const begins = at
     at += each.length + 1
     if (each != "") {
       const value = json.parse(each) catch {
@@ -159,7 +186,7 @@ function read(record: string): Read | null uses files, shell, screen, clock, ran
       if (kind == "session-meta" && metaKind == "turn-start") {
         if (own != null) {
           read.begun = begun(own)
-          read.start = from
+          read.start = begins
           read.turn = transcriptsFold.number(own.get("turn"))
           line = entryCodec.str(own.get("line"))
           today = false
@@ -188,6 +215,7 @@ function read(record: string): Read | null uses files, shell, screen, clock, ran
       }
     }
   }
+  read.end = from.end + text.length
   if (!damaged && text.endsWith("\n")) {
     keepCursor(record, { read, line, today })
   }
