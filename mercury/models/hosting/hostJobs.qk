@@ -96,10 +96,12 @@ function hostLogTail(record: hostStore.HostRecord): string uses files {
   if (log == null) {
     return ""
   }
-  const text = files.read(log) catch {
+  const size = files.stat(log).size catch {
     return ""
   }
-  const tail = text.length > 16384 ? text.slice(text.length - 16384) : text
+  const tail = files.part(log, max(0, size - 16384), 16384) catch {
+    return ""
+  }
   return tail.replaceAll("MERCURY_STEP ", "").replaceAll("\r", "\n").split("\n").filter(line => line != "").slice(-3).join(itemGap.GAP)
 }
 

@@ -426,7 +426,7 @@ function hasValidHead(gitDir: string): bool uses files {
     if (facts.kind != "file" || facts.size > GITDIR_FILE_MAX_BYTES) {
       return false
     }
-    const head = files.read(headPath).slice(0, 255)
+    const head = files.part(headPath, 0, 255)
     return regex.find(REF_HEAD, head, 0) != null || regex.find(SHA_HEAD, head, 0) != null
   } catch (e: NotFound | Denied) {
     return false

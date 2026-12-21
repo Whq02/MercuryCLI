@@ -144,7 +144,7 @@ function showAction(operands: string[], given: Map<string, string[]>): int uses 
   }
   let head = ""
   try {
-    head = files.read(imagePath)
+    head = files.part(imagePath, 0, 12)
   } catch (e: files.NotFound) {
     screen.error(`Cannot read ${imagePath}: ENOENT: no such file or directory, open '${imagePath}'`)
     return 1
