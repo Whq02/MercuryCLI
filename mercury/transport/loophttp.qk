@@ -47,6 +47,7 @@ function localDirect(host: string, port: int): bool uses network {
   return via != null && !isLoopbackHost(via.host)
 }
 const RECEIVE = 65536
+const PIECE = 65536
 const IDLE = 300000
 const LONGEST = 0x7fffffff
 
@@ -114,7 +115,9 @@ function send(mut c: Connection, sent: httpagent.Sent) uses network {
     if (c.fd < 0) {
       c.fd = tunnel.open(sent.host, sent.port, until - now, sent.addresses, sent.direct)
     }
-    network.send(c.fd, sent.message, until - network.now())
+    for (let at = 0; at < sent.message.length; at += PIECE) {
+      network.send(c.fd, sent.message.slice(at, at + PIECE).bytes(), until - network.now())
+    }
   } catch (e: network.TimedOut) {
     stop(c, "timeout", `${c.host} timed out before the request was sent`)
   } catch (e: network.Unreachable) {
