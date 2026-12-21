@@ -309,7 +309,7 @@ function create(client: LambdaClient, offer: runpod.HostOffer, publicKey: string
   if (!hostHttp.isOpenSshKey(publicKey) || publicKey.trim().length > 4096) {
     fail hostStore.HostFailed { message: "Lambda needs one OpenSSH public key of 4096 characters or fewer." }
   }
-  hostHttp.reconcile(client.api, pods(client), clock.now())
+  hostHttp.reconcile(client.api, pods(client))
   const key = registerKey(client, publicKey)
   let body: Map<string, json.Value> = new Map()
   body.set("region_name", region)
@@ -322,7 +322,7 @@ function create(client: LambdaClient, offer: runpod.HostOffer, publicKey: string
     if (ambiguous(() => {
       fail sent.failure
     })) {
-      hostHttp.remember(client.api, name, clock.now())
+      hostHttp.remember(client.api, name)
     }
     fail sent.failure
   }

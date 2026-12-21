@@ -13,27 +13,29 @@ failure HostVendorNetworkError { message: string, reason: string }
 
 type VendorApi = { label: string, key: string, base: string, origin: string, account: string, allowedPaths: string[], refusals: int[], paced: bool, headers?: Map<string, string>, secrets: string[], textResponses: bool }
 
-type Gate = { nextRequest: int, nextLaunch: int, blockedUntil: int }
+type Gate = { request: clock.Mark, launch: clock.Mark }
 
 type Sent = { status: int, text: string }
 
 growing with vendorAccounts let gates: Map<string, Gate> = new Map()
 growing with vendorAccounts let policies: Map<string, string> = new Map()
 let busy: string[] = []
-let uncertain: Map<string, Map<string, int>> = new Map()
+let uncertain: Map<string, Map<string, clock.Mark>> = new Map()
 
-door function gateOf(account: string): Gate {
-  return gates.get(account) ?? { nextRequest: 0, nextLaunch: 0, blockedUntil: 0 }
+door function turnLeft(account: string, launch: bool): int {
+  const now = clock.mark()
+  const gate = gates.get(account) ?? { request: now, launch: now }
+  const left = max(gate.request - now, launch ? gate.launch - now : 0)
+  if (left <= 0) {
+    gates.set(account, { request: now + REQUEST_GAP_MS, launch: launch ? now + LAUNCH_GAP_MS : gate.launch })
+  }
+  return left
 }
 
-door function gateTaken(account: string, launch: bool, now: int) {
-  const gate = gates.get(account) ?? { nextRequest: 0, nextLaunch: 0, blockedUntil: 0 }
-  gates.set(account, { ...gate, nextRequest: now + REQUEST_GAP_MS, nextLaunch: launch ? now + LAUNCH_GAP_MS : gate.nextLaunch })
-}
-
-door function throttled(account: string, until: int) {
-  const gate = gates.get(account) ?? { nextRequest: 0, nextLaunch: 0, blockedUntil: 0 }
-  gates.set(account, { ...gate, blockedUntil: max(gate.blockedUntil, until) })
+door function throttled(account: string, ms: int) {
+  const now = clock.mark()
+  const gate = gates.get(account) ?? { request: now, launch: now }
+  gates.set(account, { ...gate, request: now + max(gate.request - now, ms) })
 }
 
 door function notePolicy(account: string, policy: string) {
@@ -56,11 +58,11 @@ door function releaseSerial(account: string) {
   busy = busy.filter(each => each != account)
 }
 
-door function pendingCreates(account: string): Map<string, int> {
+door function pendingCreates(account: string): Map<string, clock.Mark> {
   return uncertain.get(account) ?? new Map()
 }
 
-door function keepPending(account: string, pending: Map<string, int>) {
+door function keepPending(account: string, pending: Map<string, clock.Mark>) {
   if (pending.size == 0) {
     uncertain.delete(account)
   } else {
@@ -151,28 +153,24 @@ function take(api: VendorApi, launch: bool) uses clock {
   if (!api.paced) {
     return
   }
-  while (true) {
-    const gate = gateOf(api.account)
-    const wait = max(max(gate.nextRequest, gate.blockedUntil), launch ? gate.nextLaunch : 0) - clock.now()
-    if (wait <= 0) {
-      break
-    }
-    clock.sleep(min(wait, 1000))
+  let left = turnLeft(api.account, launch)
+  while (left > 0) {
+    clock.sleep(min(left, 1000))
+    left = turnLeft(api.account, launch)
   }
-  gateTaken(api.account, launch, clock.now())
 }
 
 function throttle(api: VendorApi, retryAfter: string | null, now: int) {
   const text = (retryAfter ?? "").trim()
   const seconds = float(text)
-  let until = now + 1000
+  let wait = 1000
   if (text != "" && seconds == null) {
     const at = catch dates.parse(text)
-    until = at.ok ? at.value : now + 1000
+    wait = at.ok ? at.value - now : 1000
   } else if (seconds != null && seconds > 0.0) {
-    until = now + Math.round(seconds * 1000.0)
+    wait = Math.round(seconds * 1000.0)
   }
-  throttled(api.account, until)
+  throttled(api.account, wait)
 }
 
 function serial<T, D, F>(api: VendorApi, work: () => T uses D fails F): T uses clock, D fails F {
@@ -187,26 +185,25 @@ function serial<T, D, F>(api: VendorApi, work: () => T uses D fails F): T uses c
   return outcome.value
 }
 
-function remember(api: VendorApi, name: string, now: int) {
+function remember(api: VendorApi, name: string) uses clock {
   let pending = pendingCreates(api.account)
-  pending.set(name, now)
+  pending.set(name, clock.mark())
   keepPending(api.account, pending)
 }
 
-function reconcile(api: VendorApi, rows: runpod.HostPod[], now: int) fails HostCreateError {
+function reconcile(api: VendorApi, rows: runpod.HostPod[]) uses clock fails HostCreateError {
   let pending = pendingCreates(api.account)
   if (pending.size == 0) {
     return
   }
-  for (const name of pending.keys()) {
-    const at = pending.get(name) ?? 0
+  for (const [name, at] of pendingCreates(api.account)) {
     const found = rows.find(row => row.name == name)
     if (found != null) {
       pending.delete(name)
       keepPending(api.account, pending)
       fail HostCreateError { message: redact(api, `${api.label} created ${name} (ID ${found.id}) from the earlier unanswered request; it is billing. No new rental was sent; manage that instance in the ${api.label} instance list.`), outcome: "refused" }
     }
-    if (now - at < UNCERTAIN_CREATE_MS) {
+    if (clock.mark() - at < UNCERTAIN_CREATE_MS) {
       fail HostCreateError { message: redact(api, `The earlier ${api.label} request for ${name} got no clear answer and the instance list does not show it yet; no new rental was sent. Check the instance list again in a minute.`), outcome: "refused" }
     }
     pending.delete(name)

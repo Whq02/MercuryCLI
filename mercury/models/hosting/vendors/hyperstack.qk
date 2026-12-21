@@ -406,7 +406,7 @@ function create(client: HsClient, offer: runpod.HostOffer, publicKey: string, na
     fail hostStore.HostFailed { message: vm.UNPLACED_OFFER }
   }
   vm.validateVmCreate(publicKey, name, 50)
-  hostHttp.reconcile(client.api, pods(client), clock.now())
+  hostHttp.reconcile(client.api, pods(client))
   const prepared = prepare(client, publicKey, placement.region)
   let rule: Map<string, json.Value> = new Map()
   rule.set("direction", "ingress")
@@ -432,7 +432,7 @@ function create(client: HsClient, offer: runpod.HostOffer, publicKey: string, na
     if (lambda.ambiguous(() => {
       fail sent.failure
     })) {
-      hostHttp.remember(client.api, name, clock.now())
+      hostHttp.remember(client.api, name)
     }
     fail sent.failure
   }

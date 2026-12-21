@@ -380,7 +380,7 @@ function create(client: VerdaClient, offer: runpod.HostOffer, publicKey: string,
     fail hostStore.HostFailed { message: vm.UNPLACED_OFFER }
   }
   vm.validateVmCreate(publicKey, name, 63)
-  hostHttp.reconcile(client.api, pods(client), clock.now())
+  hostHttp.reconcile(client.api, pods(client))
   const images = call(client, `/images?instance_type=${webUrl.encodeURIComponent(placement.type)}`, "GET", null, false, imagesRead)
   if (!images.some(row => row.image_type == VERDA_IMAGE)) {
     fail hostStore.HostFailed { message: "Verda does not list the required CUDA 13 Docker image for this instance; nothing was rented." }
@@ -406,7 +406,7 @@ function create(client: VerdaClient, offer: runpod.HostOffer, publicKey: string,
     if (lambda.ambiguous(() => {
       fail sent.failure
     })) {
-      hostHttp.remember(client.api, name, clock.now())
+      hostHttp.remember(client.api, name)
     }
     fail sent.failure
   }

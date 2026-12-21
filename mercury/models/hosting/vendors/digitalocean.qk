@@ -301,7 +301,7 @@ function create(client: DoClient, offer: runpod.HostOffer, publicKey: string, na
     fail hostStore.HostFailed { message: vm.UNPLACED_OFFER }
   }
   vm.validateVmCreate(publicKey, name, 63)
-  hostHttp.reconcile(client.api, pods(client), clock.now())
+  hostHttp.reconcile(client.api, pods(client))
   const key = registerKey(client, publicKey)
   let body: Map<string, json.Value> = new Map()
   body.set("name", name)
@@ -317,7 +317,7 @@ function create(client: DoClient, offer: runpod.HostOffer, publicKey: string, na
     if (lambda.ambiguous(() => {
       fail sent.failure
     })) {
-      hostHttp.remember(client.api, name, clock.now())
+      hostHttp.remember(client.api, name)
     }
     fail sent.failure
   }

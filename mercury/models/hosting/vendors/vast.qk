@@ -384,7 +384,7 @@ function createComputeInstance(client: VastClient, offer: VastComputeOffer, publ
     fail refused("Vast.ai needs one OpenSSH public key.")
   }
   const onstart = vastHonestHostWatchdogOnstart(seconds, client.api.origin)
-  hostHttp.reconcile(client.api, pods(client), clock.now())
+  hostHttp.reconcile(client.api, pods(client))
   registerKey(client, publicKey)
   options.beforeCreate?.()
   let env: Map<string, json.Value> = new Map()
@@ -395,7 +395,7 @@ function createComputeInstance(client: VastClient, offer: VastComputeOffer, publ
   const body: json.Value = { image: options.image ?? VAST_RUNNER_IMAGE, disk: number(offer.diskGb), label: name, runtype: "ssh_direct", cancel_unavail: true, onstart, env }
   const made = hostHttp.request(client.api, `/api/v0/asks/${offer.id}/`, "PUT", body, true, contract) catch (e: hostHttp.HostCreateError) {
     if (e.outcome == "ambiguous") {
-      hostHttp.remember(client.api, name, clock.now())
+      hostHttp.remember(client.api, name)
     }
     fail e
   }
@@ -801,7 +801,7 @@ function rented(client: VastClient, offer: runpod.HostOffer, publicKey: string, 
       fail refused(`The kept volume lives on Vast.ai machine ${kept}; choose an offer on that machine. Nothing was created.`)
     }
   }
-  hostHttp.reconcile(client.api, pods(client), clock.now())
+  hostHttp.reconcile(client.api, pods(client))
   registerKey(client, publicKey)
   let body: Map<string, json.Value> = { image: offer.recipe.image, disk: offer.recipe.diskGb, label: name, runtype: "ssh_direct", cancel_unavail: true, onstart: ONSTART, env: { HF_HOME: "/workspace/huggingface" } }
   if (volume != null) {
@@ -809,7 +809,7 @@ function rented(client: VastClient, offer: runpod.HostOffer, publicKey: string, 
   }
   const made = hostHttp.request(client.api, `/api/v0/asks/${ask}/`, "PUT", body, true, contract) catch (e: hostHttp.HostCreateError) {
     if (e.outcome == "ambiguous") {
-      hostHttp.remember(client.api, name, clock.now())
+      hostHttp.remember(client.api, name)
     }
     fail e
   }

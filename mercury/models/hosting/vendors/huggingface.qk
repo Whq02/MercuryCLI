@@ -417,7 +417,7 @@ function create(client: HfClient, offer: runpod.HostOffer, name: string): runpod
     fail hostStore.HostFailed { message: "HF endpoint names need 1\u{2013}32 lowercase letters, digits or hyphens; no create was sent." }
   }
   const namespace = account(client)
-  hostHttp.reconcile(client.api, pods(client), clock.now())
+  hostHttp.reconcile(client.api, pods(client))
   const recipe = tuned(offer.recipe, clock.now())
   if (endpointRecipeReason(recipe) != null) {
     fail hostStore.HostFailed { message: "This recipe needs files or a cluster unavailable on Hugging Face Inference Endpoints; nothing was rented." }
@@ -474,12 +474,12 @@ function create(client: HfClient, offer: runpod.HostOffer, name: string): runpod
     if (lambda.ambiguous(() => {
       fail sent.failure
     })) {
-      hostHttp.remember(client.api, name, clock.now())
+      hostHttp.remember(client.api, name)
     }
     fail sent.failure
   }
   if (sent.value.name != name) {
-    hostHttp.remember(client.api, name, clock.now())
+    hostHttp.remember(client.api, name)
     fail hostHttp.ambiguous(client.api, null)
   }
   const id = identity(namespace, name)
