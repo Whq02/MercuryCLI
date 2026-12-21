@@ -1,9 +1,5 @@
-function quoted(text: string): string {
-  return `'${text.split("'").join("'\\''")}'`
-}
-
 function gitIn(cwd: string, args: string[]): shell.Output uses files, shell {
-  return shell.run(`cd ${quoted(cwd)} && ${quoted(gitExe.gitExe())} ${args.map(arg => quoted(arg)).join(" ")}`, { env: shell.environ() })
+  return shell.run([gitExe.gitExe(), ...args], { cwd, env: shell.environ() })
 }
 
 function isPathGitignored(filePath: string, cwd: string): bool uses files, shell {
