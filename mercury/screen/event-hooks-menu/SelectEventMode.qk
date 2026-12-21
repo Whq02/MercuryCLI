@@ -16,8 +16,7 @@ function start(f: HooksConfigMenu.Facts): Select.State {
   return Select.start(options(f), 5, null, null)
 }
 
-function SelectEventMode(f: HooksConfigMenu.Facts, list: Select.State, columns: int, exitNotice: string, t: mercuryTokens.Tokens): string[] {
-  const inner = max(1, columns - 3)
-  const rows = [...HooksConfigMenu.dimLines("This menu is read-only \u{2014} edit settings.json (or ask Mercury) to change hooks.", inner), ...Select.view(list, props(f), columns, inner)]
-  return Dialog.Dialog("Hooks", `${f.total} configured ${strings.plural(f.total, "hook", null)}`, rows, columns, true, exitNotice, t)
+function SelectEventMode(f: HooksConfigMenu.Facts, list: Select.State, inner: int): HooksConfigMenu.Card {
+  const note = HooksConfigMenu.dimLines("This menu is read-only \u{2014} edit settings.json (or ask Mercury) to change hooks.", inner)
+  return HooksConfigMenu.listed("Hooks", `${f.total} configured ${strings.plural(f.total, "hook", null)}`, note, list, props(f), inner)
 }
