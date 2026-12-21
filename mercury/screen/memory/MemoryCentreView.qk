@@ -163,22 +163,30 @@ function settled(mut c: Centre, rows: centreRefs.CentreRow[]) {
   c.loadError = null
 }
 
-function obey(): processSlashCommand.Answer uses files, shell, clock, random {
-  let c = snapshot()
+door function wantsTaken(): Want[] {
+  let c = centre ?? fresh(localtime.utc())
   const wants = c.wants
   c.wants = []
+  centre = c
+  return wants
+}
+
+function obey(): processSlashCommand.Answer uses files, shell, clock, random {
+  const wants = wantsTaken()
+  for (const w of wants) {
+    if (w.kind == "files") {
+      chat.popup(InstructionFileSelector.opening(false, memoryCentreLayout.MEMORY_POPUP_WIDTH, memoryCentreLayout.MEMORY_POPUP_ROWS))
+    }
+  }
+  let c = snapshot()
   let reload = false
   for (const w of wants) {
     if (w.kind == "reload") {
       reload = true
-      continue
+    } else if (w.kind != "files") {
+      centreActions.act(c, w)
+      reload = true
     }
-    if (w.kind == "files") {
-      chat.popup(InstructionFileSelector.opening(false, memoryCentreLayout.MEMORY_POPUP_WIDTH, memoryCentreLayout.MEMORY_POPUP_ROWS))
-      continue
-    }
-    centreActions.act(c, w)
-    reload = true
   }
   if (reload) {
     settled(c, centreRows.buildCentreRows(c.view, c.query, c.zone, c.sessionId))
