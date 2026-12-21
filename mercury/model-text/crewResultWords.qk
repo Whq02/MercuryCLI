@@ -321,8 +321,6 @@ const RANGE_ERROR: resultText.Pair = { today: "write [firstLine, lastLine], both
 
 const REVIEW_REALPATH: resultText.Pair = { today: "ENOENT: no such file or directory, realpath '{path}'", text: "ENOENT: no such file or directory, realpath '{path}'" }
 
-const REVIEW_BWRAP: resultText.Pair = { today: "Reviewer verification needs filesystem confinement: bubblewrap is unavailable; no command ran.", text: "Reviewer verification needs filesystem confinement. No bubblewrap available. No command ran." }
+const REVIEW_BWRAP: resultText.Pair = { today: "Reviewer verification needs filesystem confinement: bubblewrap is unavailable; no command ran.", text: "A reviewer runs a program only in its sandbox, and bubblewrap, which makes the sandbox on Linux, is not installed. No command ran." }
 
-const REVIEW_PLATFORM: resultText.Pair = { today: "Reviewer verification needs filesystem confinement, unavailable on this platform; no command ran.", text: "Reviewer verification needs filesystem confinement. This platform does not support it. No command ran." }
-
-const REVIEW_CHANGED: resultText.Pair = { today: "Reviewer verification changed after admission; no command ran.", text: "Reviewer verification changed after reviewer admission. No command ran." }
+const REVIEW_PLATFORM: resultText.Pair = { today: "Reviewer verification needs filesystem confinement, unavailable on this platform; no command ran.", text: "A reviewer runs a program only in its sandbox, and this system has no sandbox for it. No command ran." }
