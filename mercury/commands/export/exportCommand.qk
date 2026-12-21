@@ -267,7 +267,7 @@ function sessionName(record: string): string {
 }
 
 function content(chatting: chat.Chatting, asJson: bool): string | null uses files, shell, clock {
-  const cwd = shell.env("PWD") ?? "."
+  const cwd = filesCwd.getCwd("")
   const history = transcriptReader.history(chatting.kept.record)
   const document = transcriptExport(history, crewLines(history, chatting.kept.record), sessionName(chatting.kept.record), cwd) catch {
     return null
@@ -276,7 +276,7 @@ function content(chatting: chat.Chatting, asJson: bool): string | null uses file
 }
 
 function written(name: string, text: string): string uses files, shell {
-  const path = name.startsWith("/") ? name : `${shell.env("PWD") ?? "."}/${name}`
+  const path = filesPath.expandPath(name, filesCwd.getCwd(""))
   try {
     files.write(path, text)
     return path
@@ -325,7 +325,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
       return "done"
     }
     const stats = `${text == "" ? 0 : text.split("\n").length} lines${itemGap.GAP}${formatByteSize(text.length)}`
-    if (!chat.modal({ kind: "export", export: ExportDialog.open(stats, shell.env("PWD") ?? ".", suggested) })) {
+    if (!chat.modal({ kind: "export", export: ExportDialog.open(stats, filesPath.style(), filesCwd.getCwd(""), suggested) })) {
       processSlashCommand.refuseUnavailable(command)
     }
     return "done"

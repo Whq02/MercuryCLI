@@ -200,7 +200,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       catalogueOnDemand.readCataloguesForOtherFamilies("anthropic")
     }
     anthropicLimits.extractQuotaStatusFromError(fault, clock.now())
-    const row = apiErrorRows.getAssistantMessageFromError(fault, request.model, processState.getIsNonInteractiveSession(), clock.now())
+    const row = apiErrorRows.getAssistantMessageFromError(fault, request.model, runtimePosture.noScreen(), clock.now())
     reply.fault = { ...fault, message: row.content, failover: row.failover, error: row.error, imageSidePx: requestImages.statedManyImageLimit(row.errorDetails ?? fault.said ?? fault.message) }
     return reply
   }
@@ -727,6 +727,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       const line = (fault.status ?? 0) == 429 ? usageLimitWords(fault, label, request.model, subscription ? "chatgpt-subscription" : "api-key") : openaiCallModel.refusalWords(fault, label, subscription)
       const stayed = busy
       fault.message = stayed != null && busyRetry.takesBusyLadder(fault) ? openaiCallModel.busyPrefix("OpenAI", line, stayed.waitsMs.length, now - stayed.startedAtMs) : line
+      fault.error = openaiFaults.openaiFaultToTypedError(fault)
       reply.fault = fault
       return reply
     }

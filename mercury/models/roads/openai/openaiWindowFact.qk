@@ -4,7 +4,7 @@ door function activeSource(): string | null uses secrets, files, shell {
   if (openaiAccounts.subscribed()) {
     return "chatgpt-subscription"
   }
-  return compatRoadAccounts.keyed("openai") || modelaccess.variables("openai").some(name => secrets.env(name) != null) ? "api-key" : null
+  return compatRoadAccounts.keyed("openai") ? "api-key" : null
 }
 
 function activeOpenaiWindow(now: int): openaiLimitState.OpenaiLimitWindow uses secrets, files, shell {

@@ -5,12 +5,12 @@ const FILE = "file "
 const METHOD_OPTIONS = ["Copy to clipboard", "Save to file"]
 const FILENAME_LABEL = "Filename: "
 
-type Held = { step: "method" | "filename", position: int, field: input.Input, stats: string, cwd: string }
+type Held = { step: "method" | "filename", position: int, field: input.Input, stats: string, style: paths.Style, cwd: string }
 
 type Pressed = { held: Held | null, order: string }
 
-function open(stats: string, cwd: string, defaultFilename: string): Held {
-  return { step: "method", position: 0, field: input.insert(input.create(history.create(0)), defaultFilename), stats, cwd }
+function open(stats: string, style: paths.Style, cwd: string, defaultFilename: string): Held {
+  return { step: "method", position: 0, field: input.insert(input.create(history.create(0)), defaultFilename), stats, style, cwd }
 }
 
 function normalizeTxtFilename(filename: string): string {
@@ -40,12 +40,12 @@ function ExportDialog(h: Held, columns: int): composerSurface.Surface {
     lines.push(style.paint(`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} select${itemGap.GAP}esc cancel`, dim))
   } else {
     const drawn = BaseTextInput.BaseTextInput(h.field.text, h.field.at, max(1, inner - FILENAME_LABEL.length), 1, "", "", -1, true, null, [], null)
-    const cwd = h.cwd.endsWith("/") ? h.cwd.slice(0, h.cwd.length - 1) : h.cwd
+    const name = normalizeTxtFilename(h.field.text)
     lines.push(FILENAME_LABEL + (drawn.rows.length > 0 ? drawn.rows[0] : ""))
     row = 1 + 4
     column = 2 + FILENAME_LABEL.length + max(0, drawn.column)
     lines.push("")
-    lines.push(style.paint(wrap.clip(`Will write to: ${cwd}/${normalizeTxtFilename(h.field.text)}`, inner, "\u{2026}"), dim))
+    lines.push(style.paint(wrap.clip(`Will write to: ${name.startsWith("~") ? name : paths.join(h.style, h.cwd, name)}`, inner, "\u{2026}"), dim))
     lines.push("")
     lines.push(style.paint(`enter to save${itemGap.GAP}esc back`, dim))
   }

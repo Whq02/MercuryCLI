@@ -145,3 +145,7 @@ door function getRuntimePostureDoctrineLine(): string | null {
 door function sessionKindOf(): SessionKind {
   return sessionKind
 }
+
+function noScreen(): bool {
+  return processState.getIsNonInteractiveSession() && sessionKindOf() != "oculus"
+}

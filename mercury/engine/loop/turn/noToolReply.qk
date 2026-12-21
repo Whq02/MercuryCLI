@@ -12,7 +12,7 @@ const AGAIN: Settled = { kind: "again", status: 0 }
 const STANDS: Settled = { kind: "end", status: 0 }
 
 function runLeftAlone(seat: string): bool {
-  return seat != "" || (processState.getIsNonInteractiveSession() && runtimePosture.sessionKindOf() != "oculus")
+  return seat != "" || runtimePosture.noScreen()
 }
 
 function replyTextOf(parts: dialog.Part[]): string {

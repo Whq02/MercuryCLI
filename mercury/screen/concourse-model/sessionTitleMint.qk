@@ -1,4 +1,4 @@
-const HEAD_BYTES = 49152
+const HEAD_BYTES = 1048576
 
 const RETRY_MS = 900000
 
@@ -46,32 +46,28 @@ function textOf(content: json.Value): string {
   return texts.join(" ")
 }
 
-function transcriptHeadFacts(sessionId: string, workspaceId: string): HeadFacts uses files, shell {
-  const path = workerTranscript.workerTranscriptPath(sessionId, workspaceId)
-  const extent = historyParts.historyHead(path)
-  const size = min(extent.before + extent.end - extent.start, HEAD_BYTES)
-  const head = size == 0 ? "" : historyParts.historyRange(extent, 0, size)
+function transcriptHeadFacts(sessionId: string, workspaceId: string): HeadFacts uses files, shell, clock {
   let assistantTurns = 0
   let parts: string[] = []
-  for (const line of head.split("\n")) {
+  historyParts.historyLines(workerTranscript.workerTranscriptPath(sessionId, workspaceId), 0, HEAD_BYTES, line => {
     if (line.length < 8) {
-      continue
+      return false
     }
     const parsed = json.parse(line) catch {
-      continue
+      return false
     }
     if ((parsed == null || parsed.kind != "map")) {
-      continue
+      return false
     }
     const version = parsed.map.get("schemaVersion")
     const payload = parsed.map.get("payload")
     if (version == null || (version.kind != "int" && version.kind != "decimal") || payload == null || payload.kind != "map") {
-      continue
+      return false
     }
     const entry = entryCodec.recordToEntry(parsed.map)
     const kind = entryCodec.str(entry.get("type") ?? null)
     if (kind != "user" && kind != "assistant") {
-      continue
+      return false
     }
     const content = wirecore.at(entry.get("message") ?? null, "content")
     const blocks: json.Value[] = kind == "assistant" && content != null && content.kind == "list" && content.list.length > 0 ? content.list.map(block => ({ kind: "list", list: [block] })) : [content]
@@ -84,13 +80,11 @@ function transcriptHeadFacts(sessionId: string, workspaceId: string): HeadFacts 
         parts.push(collapsed(text).trim().slice(0, 300))
       }
       if (assistantTurns >= 2 && parts.length >= 3) {
-        break
+        return true
       }
     }
-    if (assistantTurns >= 2 && parts.length >= 3) {
-      break
-    }
-  }
+    return false
+  }) catch {}
   return { assistantTurns, description: parts.join("\n").slice(0, 1000) }
 }
 

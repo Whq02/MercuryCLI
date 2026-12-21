@@ -79,10 +79,17 @@ function seatWaitTick() uses files, shell, screen, network, clock, random, secre
   }
 }
 
-function couldNotStart(reason: string) uses screen, clock {
+function couldNotStart(reason: string) uses files, shell, screen, network, clock, random, secrets {
   chat.landingRefused(sessionSend.takeLanded(), clock.now())
-  seatReceipts.mintImmediateReceipt(`\u{25b2} the chat could not start \u{2014} ${reason}`, "warning", null)
-  chat.routeTo("face")
+  const words = `\u{25b2} the chat could not start \u{2014} ${reason}`
+  const left = focusedConnector.focusedSessionId()
+  if (left == "") {
+    seatReceipts.mintImmediateReceipt(words, "warning", null)
+    chat.routeTo("face")
+    return
+  }
+  daemonConnector.addDisplayRow(left, { kind: "seat_receipt", content: words, level: "warning", previous: "", applied: "", atMs: clock.now() })
+  hopInto(daemonConnector.recordPathOf(left), "bind")
 }
 
 function readThroughBirth(root: chat.RootWindow) uses files, shell, screen, network, clock, random, secrets {
@@ -118,6 +125,7 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
   }
   useFinishMarks.marked("", now)
   chat.hold(true)
+  const starting = bornSession.firstBirthPending()
   const landing = SurfaceRouter(start)
   if (landing.kind == "quit") {
     chat.hold(false)
@@ -130,7 +138,8 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
       if (landing.dir != "" && landing.dir != processState.getOriginalCwd()) {
         harnessGround.applyHarnessGround(landing.dir)
       }
-      hopInto(landing.record)
+      const started = starting && !bornSession.firstBirthPending() && landing.record == daemonConnector.recordPathOf(focusedConnector.focusedSessionId())
+      hopInto(landing.record, started ? "bind" : "switch")
     },
     "new" => {
       bornSession.startBirth(bornSession.newHere(), true)

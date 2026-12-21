@@ -1,6 +1,6 @@
 # Crewmates
 
-<!-- answers: how to work on two things at once with crewmates (subagents, parallel agents): start, watch, message, stop, pause, resume; which model they use and what they cost; where the report and the changes (worktree) are; what running, landed, parked, paused, held mean -->
+<!-- answers: how to work on two things at once with crewmates (subagents, parallel agents): start, watch, message, stop, pause, resume; which model they use and what they cost; where the report and the changes (worktree) are; what running, waiting, landed, parked, paused, held mean -->
 
 A crewmate is a separate agent that does one task for your chat. It has its own conversation and its own context. It works at the same time as the chat and as other crewmates. When it finishes, it gives the chat a report.
 
@@ -63,7 +63,7 @@ To use less, ask for only one crewmate, for effort `low`, or for a smaller model
 
 The card `crew` at the left side has one row for each crewmate. Click a row to open its conversation. Click `Mercury Lead` to go back to your chat. Without a mouse, press `tab` in the empty composer. Move with `↑` and `↓`. Press `↵`.
 
-A small window does not show the card. Use `/crewmates` to open a crewmate. To go back to your chat, open `/runs` and select `Mercury Lead`.
+A small window does not show the card. Use `/crewmates` to open a crewmate. To go back to your chat, open `/runs`, select `Mercury Lead` and press `↵`.
 
 `/crewmates` shows all crewmates of the chat, with state, model, tokens and time. It has these keys:
 
@@ -81,7 +81,7 @@ A small window does not show the card. Use `/crewmates` to open a crewmate. To g
 
 To undo `m`, open `/crewmates`, select the same crewmate and press `m` again. The chat then says `what you type goes to Mercury Lead again`.
 
-`/runs` shows only what runs now: crewmates and background commands. `↵` opens a row, and `x` `x` stops it.
+`/runs` shows only what runs now: crewmates and background commands. To stop a crewmate, use `/crewmates`.
 
 ## What the state of a crewmate means
 
@@ -110,7 +110,7 @@ The chat gets the report immediately and uses it for its answer. You find the re
 
 Click the row to open the report. `ctrl+o` opens all reports and all details of the chat. The report is also the last message in the conversation of the crewmate.
 
-If the row starts with `held`, the chat has not read the report. It reads the report with your next prompt.
+If the row starts with `held`, the chat has not read the report. It reads the report in its next turn. To start that turn, send a prompt.
 
 ## Write to a crewmate
 

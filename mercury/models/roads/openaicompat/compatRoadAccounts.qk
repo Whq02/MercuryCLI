@@ -28,7 +28,7 @@ door function commandKey(lane: string): string | null {
 
 door function keyed(lane: string): bool uses secrets, files, shell {
   try {
-    for (const name of route.lane(lane)?.envKeys ?? []) {
+    for (const name of modelaccess.variables(lane)) {
       if (secrets.env(name) == null) {
         continue
       }

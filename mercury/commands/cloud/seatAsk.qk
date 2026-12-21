@@ -58,11 +58,25 @@ function clipOneLine(text: string, maxChars: int): string {
   return chars.length <= maxChars ? flat : `${chars.slice(0, maxChars - 1).join("")}\u{2026}`
 }
 
+function cardLine(text: string, maxChars: int): string {
+  let parts: string[] = []
+  let left = maxChars
+  for (const part of text.split(itemGap.GAP)) {
+    if (left <= 0) {
+      break
+    }
+    const kept = clipOneLine(part, left)
+    parts.push(kept)
+    left -= kept.length + itemGap.GAP.length
+  }
+  return parts.join(itemGap.GAP)
+}
+
 function sanitizeCloudSeatCardPlan(raw: json.Value): CloudSeatCardPlan | null {
   if (!(raw is CloudSeatCardPlan)) {
     return null
   }
-  return { title: clipOneLine(raw.title, 240), subtitle: clipOneLine(raw.subtitle, 240), lines: raw.lines.slice(0, 16).map(line => clipOneLine(line, 400)), yesLabel: clipOneLine(raw.yesLabel, 200), cancelLabel: clipOneLine(raw.cancelLabel, 80), legend: clipOneLine(raw.legend, 200) }
+  return { title: cardLine(raw.title, 240), subtitle: cardLine(raw.subtitle, 240), lines: raw.lines.slice(0, 16).map(line => cardLine(line, 400)), yesLabel: cardLine(raw.yesLabel, 200), cancelLabel: cardLine(raw.cancelLabel, 80), legend: cardLine(raw.legend, 200) }
 }
 
 function buildCloudSeatCard(input: CloudSeatCardInput): CloudSeatCardPlan fails hostCosts.Refused {

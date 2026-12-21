@@ -368,7 +368,7 @@ function walled(target: route.Target, fault: dialog.Fault, label: string, door: 
   const code = fault.code ?? ""
   const wireSaid = said != "" ? `${code}: ${said}` : code
   debugLog.logForDebugging(`[compat:${target.family}] credential wall (${wall}) \u{2014} the wire said: ${wireSaid}${recovery == "retried" ? "; the stored token was refreshed and the call retried once first" : recovery == "no-new-credential" ? "; a token refresh was attempted first and produced no new credential" : ""}`, "debug")
-  const line = credentialWall.credentialWallLine(target.family, wall, processState.getIsNonInteractiveSession(), door == null ? null : label, door)
+  const line = credentialWall.credentialWallLine(target.family, wall, runtimePosture.noScreen(), door == null ? null : label, door)
   if (wall == "key-limit") {
     laneBillingState.recordLaneBillingRefusal(target.family, wireSaid, line, now)
   } else {

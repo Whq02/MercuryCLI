@@ -562,6 +562,8 @@ function BootSplashScreen(refused: string = ""): Landing uses files, shell, scre
     paint(f, clock.now())
   }
   startupProfiler.profileCheckpoint("home_frame_visible")
+  concurrentSessions.registerSession("interactive")
+  windowLeaves.armWindowLeaves()
   ensureDaemon.ensureAtBoot()
   f.root = await editor
   startupProfiler.profileCheckpoint("home_editor_ready")

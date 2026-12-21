@@ -89,7 +89,7 @@ function summarize() uses files, shell, clock, random, screen, secrets {
 }
 
 function detailOf(model: Model, items: rows.BoardItem[]): rows.BoardItem | null {
-  const wanted = model.detail ?? (model.skipList && items.length == 1 ? items[0].id : null)
+  const wanted = model.detail ?? (model.skipList && items.length == 1 && items[0].kind != "lead" ? items[0].id : null)
   for (const item of items) {
     if (item.id == wanted) {
       return item
