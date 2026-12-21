@@ -86,9 +86,11 @@ function retire(ticket: int): int uses files, shell, clock, network, random {
   return 0
 }
 
-door function put(key: string, kernel: procKernel.Kernel) uses clock, shell, network, files, random {
+door function put(key: string, kernel: procKernel.Kernel): procKernel.Kernel | null uses clock, shell, network, files, random {
+  const other = retained.get(key)?.kernel
   retained.set(key, { kernel, usedAt: (clock.ticks() / 1000000) })
   armSweep()
+  return other == null || other.child == kernel.child ? null : other
 }
 
 door function armSweep() uses clock, shell, network, files, random {
@@ -232,7 +234,10 @@ function runCell(input: evalCall.Input, use: tool.Use, cwd: string, confined: bo
         cut(key)
       }
     } else {
-      put(key, kernel)
+      const displaced = put(key, kernel)
+      if (displaced != null) {
+        procKernel.dispose(displaced)
+      }
     }
     if (died && cell.stopped == "") {
       const reason = `exit ${cell.exit}`
