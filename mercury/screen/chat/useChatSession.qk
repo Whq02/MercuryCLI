@@ -59,14 +59,14 @@ function left(record: string, status: int) uses files, shell, clock, random {
   lineage.close(status, transcriptReader.past(record).title, clock.now())
 }
 
-function warnedBeforeTurn(): dialog.Part[] uses files, shell, screen, clock, random {
+function warnedBeforeTurn(turnRecord: string | null): dialog.Part[] uses files, shell, screen, clock, random {
   const consent = projectConsent.projectChangeNotices(false)
   if (consent.approved) {
     changeDetector.notifyChange("projectSettings")
   }
-  const record = transcriptsPaths.getTranscriptPathForSession(processState.getSessionId())
+  const record = turnRecord ?? transcriptsPaths.getTranscriptPathForSession(processState.getSessionId())
   let shown: dialog.Part[] = []
-  for (const line of [...faultNotices.untoldSettingsFaultLines(), ...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...consent.lines, ...(record == null || record == "" ? [] : missingHistory.untoldMissingHistoryLines(record))]) {
+  for (const line of [...faultNotices.untoldSettingsFaultLines(), ...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...consent.lines, ...(record == null || record == "" ? [] : [...missingHistory.untoldMissingHistoryLines(record), ...cutTail.untoldCutTailLines(record)])]) {
     if (processState.getIsNonInteractiveSession() && !runnerRows.isArmed()) {
       warnAtBoot.warn(line)
     } else {
@@ -76,8 +76,8 @@ function warnedBeforeTurn(): dialog.Part[] uses files, shell, screen, clock, ran
   return shown
 }
 
-function promptHooks(prompt: dialog.Part[], mut turn: end.Turn): dialog.Part[] | null uses files, shell, screen, clock, random, network, secrets {
-  const warned = warnedBeforeTurn()
+function promptHooks(prompt: dialog.Part[], mut turn: end.Turn, record: string | null): dialog.Part[] | null uses files, shell, screen, clock, random, network, secrets {
+  const warned = warnedBeforeTurn(record)
   let words: string[] = []
   for (const part of prompt) {
     if (part.kind == "text" && part.meta != true) {
@@ -118,7 +118,7 @@ function once(target: route.Target, selector: string, allowCommands: bool, wake:
   const hooked = sessionStart.takeFirstPrompt()
   const prompt = attachmentDrain.noticeParts(hooked == null ? [wake] : [hooked, wake], clock.now())
   let turn = end.open()
-  const started = promptHooks(prompt, turn)
+  const started = promptHooks(prompt, turn, null)
   if (started == null) {
     end.finish(turn, 0, true)
     sessionStart.runSessionEndHooks("quit", processState.getSessionId())
@@ -150,7 +150,7 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
     status = processBashCommand.direct(note.line, note.id ?? "", request, session, allowed, target)
   } else {
     let turn = end.open()
-    const started = promptHooks(note.parts, turn)
+    const started = promptHooks(note.parts, turn, record)
     if (started == null) {
       const rows = end.finish(turn, 0, true)
       const nothing: dialog.Turn[] = rows.length == 0 ? [] : [{ role: "user", parts: rows, at: clock.now() }]

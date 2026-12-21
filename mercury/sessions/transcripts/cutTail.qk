@@ -1,0 +1,54 @@
+cache(256) let looked: Set<string> = new Set()
+cache(256) let untold: Map<string, int> = new Map()
+
+door function firstLook(record: string): bool {
+  if (looked.has(record)) {
+    return false
+  }
+  looked.add(record)
+  return true
+}
+
+door function keep(record: string, bytes: int) {
+  untold.set(record, bytes)
+}
+
+door function take(record: string): int {
+  const bytes = untold.get(record) ?? 0
+  untold.delete(record)
+  return bytes
+}
+
+function look(record: string) uses files, clock {
+  if (!firstLook(record)) {
+    return
+  }
+  const size = files.stat(record).size catch {
+    return
+  }
+  if (size == 0) {
+    return
+  }
+  const last = files.part(record, size - 1, 1) catch {
+    return
+  }
+  if (last == "\n") {
+    return
+  }
+  let bytes = 0
+  transcriptBytes.transcriptLinesInReverse(record, 0, size, -1, line => {
+    bytes = line.length
+    return true
+  }) catch {
+    return
+  }
+  if (bytes > 0) {
+    keep(record, bytes)
+  }
+}
+
+function untoldCutTailLines(record: string): string[] uses files, clock {
+  look(record)
+  const bytes = take(record)
+  return bytes == 0 ? [] : [`The last line of the record is not complete: the session goes on without its ${bytes} bytes.`]
+}

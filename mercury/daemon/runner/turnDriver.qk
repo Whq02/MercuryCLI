@@ -267,7 +267,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   const literal = item.kind == "input" && item.literal == true
   runnerRows.began(turnId, live.selector, ids != null && ids.length > 0 ? ids : [input?.mode == "prompt" && item.id != "" ? item.id : `${turnId}.m1`], clock.now())
   if (!live.wire) {
-    for (const line of [...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...discovery.untoldHeldInstructionLinkLines(), ...projectConsent.projectChangeNotices(true).lines, ...missingHistory.untoldMissingHistoryLines(live.record)]) {
+    for (const line of [...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...discovery.untoldHeldInstructionLinkLines(), ...projectConsent.projectChangeNotices(true).lines, ...missingHistory.untoldMissingHistoryLines(live.record), ...cutTail.untoldCutTailLines(live.record)]) {
       warnAtBoot.warn(line)
     }
   }
