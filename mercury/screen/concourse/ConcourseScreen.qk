@@ -342,6 +342,9 @@ function liveComposerGate(b: Board, sel: contracts.ConcourseRowV1 | null): strin
   if (sel.state == "attached") {
     return "with you \u{2014} type in its own chat"
   }
+  if (controlManifest.boardSelectionClassOf(sel) == "windowed") {
+    return "open in another window \u{2014} type in its own chat"
+  }
   if (sel.state == "stopped") {
     return `stopped \u{2014} nothing listens; ${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} archives it`
   }
@@ -776,7 +779,7 @@ function paintCompact(mut b: Board, rows: contracts.ConcourseRowV1[], cols: int,
   }
   const composer: ConcourseStrips.Composer = { width: max(0, geo.live.inner - 2), bandRows: geo.composerBand, focused: b.region == "live", draft: b.liveDraft, pending: false, note: null, restHint: door ? compactBoard.COMPACT_DOOR_REST_HINT : gate == "" && sel != null ? `message ${sel.title}` : "", contextLine: null, composerNote: null, keysHint: "", minimal: false, foot: false, termRows, caretOn: ((now / 530) % 2) == 0 }
   const doorShown = b.doorNoteAt > 0 && now - b.doorNoteAt < compactBoard.COMPACT_DOOR_NOTE_MS && b.doorCtx == doorContext(b)
-  const view: CompactConcourse.Compact = { cols, rows: termRows, region: b.region, sessionRows: rows, selectedId: b.boardSel, filtering: b.filtering, filter: b.filter, reduced: b.reduced, liveDraftHeld: b.liveDraft.text.trim().length > 0, verbsFire: b.region != "live" || b.liveDraft.text.length == 0, note, composerNote: doorShown ? compactBoard.COMPACT_DOOR_NOTE : null, newSession: !b.reduced, hover: b.hover, glyphs: glyphsOf(b, now), geo, mirror: drawn.ok ? drawn.value.rows : [], composer: geo.composerRows > 0 ? ConcourseStrips.ConcourseComposer(composer, b.system, t, theme) : [] }
+  const view: CompactConcourse.Compact = { cols, rows: termRows, region: b.region, sessionRows: rows, selectedId: b.boardSel, filtering: b.filtering, filter: b.filter, reduced: b.reduced, liveDraftHeld: b.liveDraft.text.trim().length > 0, verbsFire: (b.region != "live" || b.liveDraft.text.length == 0) && rowControlRefusal(b, sel) == "", note, composerNote: doorShown ? compactBoard.COMPACT_DOOR_NOTE : null, newSession: !b.reduced, hover: b.hover, glyphs: glyphsOf(b, now), geo, mirror: drawn.ok ? drawn.value.rows : [], composer: geo.composerRows > 0 ? ConcourseStrips.ConcourseComposer(composer, b.system, t, theme) : [] }
   return CompactConcourse.CompactConcourse(view, t)
 }
 
@@ -1446,6 +1449,7 @@ function rowControlRefusal(b: Board, sel: contracts.ConcourseRowV1 | null): stri
     "parked" => `parked${itemGap.GAP}\u{21b5} brings it back`,
     "queued" => `queued${itemGap.GAP}m queues a message${itemGap.GAP}${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} withdraws`,
     "attached" => "with you \u{2014} its own chat carries the controls",
+    "windowed" => "open in another window \u{2014} its own chat carries the controls",
     "stopped" => `stopped \u{2014} ${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} archives it`,
     "door" => "a door \u{2014} \u{21b5} is its move",
     "none" => "no session selected",
@@ -1884,7 +1888,9 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
     return true
   }
   if (plainText(key, "r")) {
-    if (sel != null && !sel.sessionId.startsWith("dispatch:") && sel.door == null && !sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+    if (controlManifest.boardSelectionClassOf(sel) == "windowed") {
+      noteControl(b, `board:row-control:${b.boardSel ?? "none"}`, { state: "refused", reason: rowControlRefusal(b, sel) })
+    } else if (sel != null && !sel.sessionId.startsWith("dispatch:") && sel.door == null && !sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
       b.composeContext = { kind: "rename", obligationId: "", sessionId: sel.sessionId, title: sel.title }
       b.region = "live"
     }

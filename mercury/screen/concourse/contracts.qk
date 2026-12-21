@@ -27,6 +27,7 @@ type ConcourseRowV1 = {
   newborn?: bool,
   transcriptPath?: string,
   foreignProject?: string,
+  inAnotherWindow?: bool,
   door?: RowDoor
 }
 
