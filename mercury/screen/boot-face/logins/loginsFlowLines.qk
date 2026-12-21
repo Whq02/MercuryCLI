@@ -1,9 +1,9 @@
-type OpenFlow = { kind: "pick" | "key" | "receipt" | "run" | "signin", pick: string, leg: string, note: string | null, storing: bool, page: string, receipt: string, ok: bool, whole: bool, family: string, way: string, plan?: string, typed: string, sel: int }
+type OpenFlow = { kind: "pick" | "key" | "receipt" | "run" | "signin", pick: string, leg: string, note: string | null, storing: bool, page: string, receipt: string, ok: bool, whole: bool, onward: bool, family: string, way: string, plan?: string, typed: string, sel: int }
 
 type Part = { text: string, kind: "line" | "para" | "clauses" | "url" | "note" }
 
 function blank(kind: "pick" | "key" | "receipt" | "run" | "signin"): OpenFlow {
-  return { kind, pick: "", leg: "", note: null, storing: false, page: "", receipt: "", ok: false, whole: false, family: "", way: "", typed: "", sel: 0 }
+  return { kind, pick: "", leg: "", note: null, storing: false, page: "", receipt: "", ok: false, whole: false, onward: false, family: "", way: "", typed: "", sel: 0 }
 }
 
 function pickFlow(pick: string): OpenFlow {
@@ -217,7 +217,7 @@ function loginsFlowPaneLines(flow: OpenFlow, draftLen: int, copied: bool, now: i
     "key" => paneOf(loginsPickLines.keyPromptParts(flow.leg, flow.note, draftLen, flow.storing, flow.page)),
     "run" => paneOf(runParts(flow, draftLen, copied, now)),
     "signin" => signInPaneLines(flow, copied),
-    _ => loginsAnthropicLines.receiptPaneLines(flow.receipt, flow.ok, false, flow.whole, retryable(flow))
+    _ => loginsAnthropicLines.receiptPaneLines(flow.receipt, flow.ok, flow.onward, flow.whole, retryable(flow))
   }
 }
 
@@ -227,7 +227,7 @@ function loginsFlowLegendOf(flow: OpenFlow, draftLen: int): string {
     "key" => flow.storing ? "checking\u{2026}" : flow.leg == "xai-management" || flow.leg == "mistral-admin" ? `\u{21b5} store key${itemGap.GAP}empty/esc skip` : `\u{21b5} store key${itemGap.GAP}esc back`,
     "run" => runLegend(flow, draftLen),
     "signin" => slotCard.legend(slotCard.current(), flow.typed.length),
-    _ => retryable(flow) ? `\u{21b5} retry${itemGap.GAP}esc close` : "\u{21b5} done"
+    _ => retryable(flow) ? `\u{21b5} retry${itemGap.GAP}esc close` : flow.onward ? "\u{21b5} continue" : "\u{21b5} done"
   }
 }
 
@@ -284,7 +284,7 @@ function loginsFlowStatusOf(flow: OpenFlow): string {
     "key" => flow.storing ? "checking the key" : `paste ${loginsPickLines.keyLegTitle(flow.leg)}`,
     "run" => runStatus(flow),
     "signin" => slotCard.current().title,
-    _ => retryable(flow) ? "the sign-in did not settle" : flow.ok ? `connected \u{2014} ${loginsAnthropicLines.signedInStatusWayOut(false)}` : "not connected \u{2014} \u{21b5} returns to the roster"
+    _ => retryable(flow) ? "the sign-in did not settle" : flow.ok ? `connected \u{2014} ${loginsAnthropicLines.signedInStatusWayOut(flow.onward)}` : "not connected \u{2014} \u{21b5} returns to the roster"
   }
 }
 
@@ -304,7 +304,7 @@ function loginsFlowNoticeOf(flow: OpenFlow, draftLen: int, copied: bool, now: in
   if (flow.kind == "key") {
     return wholeOf(loginsPickLines.keyPromptParts(flow.leg, flow.note, draftLen, flow.storing, flow.page))
   }
-  return wholeOf([{ text: flow.receipt, kind: "para" }, said(loginsAnthropicLines.receiptWayOut(flow.ok, false, retryable(flow)))])
+  return wholeOf([{ text: flow.receipt, kind: "para" }, said(loginsAnthropicLines.receiptWayOut(flow.ok, flow.onward, retryable(flow)))])
 }
 
 function pickGroupTitle(pick: string): string {

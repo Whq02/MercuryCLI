@@ -356,7 +356,7 @@ function signIn(mut b: Board) uses files, shell, screen, network, clock, random,
   const moving = !motion.reducedMotion && motionGovernor.idleMotionLevel(motion, "glyphs", true) != "off"
   const listed = providerRows()
   const family = b.familySel < listed.length ? listed[b.familySel].value : ""
-  BootLoginsScreen.BootLoginsScreen(core, moving, family, splashCore.gitTail(processState.getOriginalCwd()))
+  BootLoginsScreen.BootLoginsScreen(core, moving, family, splashCore.gitTail(processState.getOriginalCwd()), "after-receipt")
   b.previous = compositor.start()
   b.reader = keys.start(PASTE)
   advance(b)

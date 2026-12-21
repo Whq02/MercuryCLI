@@ -53,20 +53,20 @@ function wrapClauses(text: string, width: int): string[] {
   return out
 }
 
-function receiptPaneLines(receipt: string, ok: bool, backToPicker: bool, whole: bool, retry: bool): string[] {
+function receiptPaneLines(receipt: string, ok: bool, onward: bool, whole: bool, retry: bool): string[] {
   const wrapped = BootHealthScreen.wrapPlain(receipt, loginsFacts.DETAIL_W)
   const body = !whole && wrapped.length > RECEIPT_PANE_MAX ? [...wrapped.slice(0, RECEIPT_PANE_MAX - 1), "\u{2026}"] : wrapped
-  return [...body, receiptWayOut(ok, backToPicker, retry)]
+  return [...body, receiptWayOut(ok, onward, retry)]
 }
 
-function receiptWayOut(ok: bool, backToPicker: bool, retry: bool): string {
-  return retry ? `\u{21b5} retries${itemGap.GAP}esc closes` : signedInWayOut(ok && backToPicker)
+function receiptWayOut(ok: bool, onward: bool, retry: bool): string {
+  return retry ? `\u{21b5} retries${itemGap.GAP}esc closes` : signedInWayOut(ok && onward)
 }
 
-function signedInWayOut(backToPicker: bool): string {
-  return backToPicker ? "\u{21b5} done \u{2014} back to the picker" : "\u{21b5} done \u{2014} the roster refreshes"
+function signedInWayOut(onward: bool): string {
+  return onward ? "\u{21b5} continue" : "\u{21b5} done \u{2014} the roster refreshes"
 }
 
-function signedInStatusWayOut(backToPicker: bool): string {
-  return backToPicker ? "\u{21b5} returns to the picker" : "\u{21b5} returns to the roster"
+function signedInStatusWayOut(onward: bool): string {
+  return onward ? "\u{21b5} continue" : "\u{21b5} returns to the roster"
 }
