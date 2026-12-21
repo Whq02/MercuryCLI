@@ -968,6 +968,8 @@ const CERT_VERIFY_POLICY = 43
 const CERT_FREE_CHAIN = 44
 const CERT_FREE_CONTEXT = 45
 const CERT_CLOSE_STORE = 46
+const UNTIMELY = 1
+const IGNORE_DATE = 0x2000
 
 function syncTrust(h: block): int {
   if (load(h + rt_job.JOURNAL) != 0) return 0
@@ -1023,12 +1025,31 @@ function chained(cells: block, leaf: int, pool: int): int {
 }
 
 function trusted(cells: block, context: int): bool {
-  store(cells + 80, 16)
+  const fault = load(context) >> 32 & 0xffffffff
+  store(cells + 80, 16 | UNTIMELY << 32)
   store(cells + 88, cells + 96)
   store(cells + 96, 24 | 2 << 32)
+  store(cells + 104, IGNORE_DATE)
   store(cells + 120, 24)
-  if ((load(context) >> 32 & 0xffffffff) != 0 || (syscall(CERT_VERIFY_POLICY, 4, context, cells + 80, cells + 120, 0, 0) & 0xffffffff) == 0) return false
-  return (load(cells + 120) >> 32 & 0xffffffff) == 0
+  if ((fault & ~UNTIMELY) != 0 || (syscall(CERT_VERIFY_POLICY, 4, context, cells + 80, cells + 120, 0, 0) & 0xffffffff) == 0) return false
+  return (load(cells + 120) >> 32 & 0xffffffff) == 0 && (fault == 0 || outdated(cells, context))
+}
+
+function outdated(cells: block, context: block): bool {
+  const simple = load(load(context + 16))
+  const count = load(simple + 8) >> 32 & 0xffffffff
+  const elements = load(simple + 16)
+  syscall(GET_SYSTEM_TIME, cells, 0, 0, 0, 0, 0)
+  const at = load(cells)
+  let found = false
+  for (let i = 0; i < count; i += 1) {
+    const element = load(elements + 8 * i)
+    if ((load(element + 16) & UNTIMELY) == 0) continue
+    const cert = load(load(element + 8) + 24)
+    if (at >= load(cert + 64) && at <= load(cert + 72)) return false
+    found = true
+  }
+  return found
 }
 
 function path(h: block, out: list, chain: list, context: block) {
