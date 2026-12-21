@@ -21,9 +21,11 @@ function asked(given: json.Value): float fails tools.Refused {
 
 function countTrackedRunningTasks(seat: string): int {
   let running = 0
-  for (const crewmate of crew.seated()) {
-    if (crewmate.name != seat && crewmate.state == "running") {
-      running += 1
+  if (seat == "") {
+    for (const crewmate of crew.seated()) {
+      if (crewmate.state == "running") {
+        running += 1
+      }
     }
   }
   if (seat != "" || processState.isRunInputClosed()) {
