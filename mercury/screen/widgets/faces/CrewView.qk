@@ -277,6 +277,9 @@ function press(mut state: AppStateStore.AppState, key: keys.Key, columns: int, t
   const now = state.now
   const target: crewFacts.CrewmateFacts | null = rows.length == 0 ? null : rows[sel].facts
   const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  if (typed != "") {
+    select(state, rows, sel)
+  }
   if (typed == "x" && target != null && target.running) {
     const pressed = crewStopChord.pressCrewStop(state.crewView.stopArm, target.id, now)
     if (!pressed.fire) {
