@@ -1,25 +1,31 @@
-const MAX_ENTRIES = 1000
+const MOST_BYTES = 4194304
 
 type Cached = { content: string, modified: int, changed: int, size: int, device: int, inode: int }
 
 let entries: Map<string, Cached> = new Map()
+let bytes = 0
 
 door function readFile(path: string): string uses files fails syncFileRead.NotARegularFile {
-  try {
-    const seen = files.stat(path)
-    const cached = entries.get(path)
-    if (cached != null && cached.modified == seen.modified && cached.changed == seen.changed && cached.size == seen.size && cached.device == seen.device && cached.inode == seen.inode) {
-      return cached.content
-    }
-    const decoded = syncFileRead.readFileSyncWithMetadata(path)
-    const content = decoded.content.startsWith("\u{feff}") && filesFile.needsPowerShellBom(path) ? decoded.content.slice(3) : decoded.content
-    if (cached == null && entries.size >= MAX_ENTRIES) {
-      entries.delete(entries.keys()[0])
-    }
-    entries.set(path, { content, modified: seen.modified, changed: seen.changed, size: seen.size, device: seen.device, inode: seen.inode })
-    return content
-  } catch (e) {
-    entries.delete(path)
-    fail e
+  const seen = files.stat(path)
+  const cached = entries.get(path)
+  if (cached != null && cached.modified == seen.modified && cached.changed == seen.changed && cached.size == seen.size && cached.device == seen.device && cached.inode == seen.inode) {
+    return cached.content
   }
+  if (cached != null) {
+    bytes -= cached.content.length
+    entries.delete(path)
+  }
+  const decoded = syncFileRead.readFileSyncWithMetadata(path)
+  const content = decoded.content.startsWith("\u{feff}") && filesFile.needsPowerShellBom(path) ? decoded.content.slice(3) : decoded.content
+  if (content.length > MOST_BYTES) {
+    return content
+  }
+  while (bytes + content.length > MOST_BYTES) {
+    const oldest = entries.keys()[0]
+    bytes -= entries[oldest].content.length
+    entries.delete(oldest)
+  }
+  entries.set(path, { content, modified: seen.modified, changed: seen.changed, size: seen.size, device: seen.device, inode: seen.inode })
+  bytes += content.length
+  return content
 }
