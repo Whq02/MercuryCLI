@@ -31,6 +31,11 @@ function resolvedSection(section: SystemPromptSection): string | null uses files
   return value
 }
 
+function keptUnder(name: string, key: string): bool {
+  const saved = processState.getSystemPromptSectionCacheEntry(name)
+  return saved != null && (saved.key == key || saved.byKey.some(kept => kept.key == key))
+}
+
 function resolveSystemPromptSections(sections: SystemPromptSection[]): (string | null)[] uses files, clock, shell, screen, random fails files.Denied, shell.NotStarted {
   let out: (string | null)[] = []
   for (const section of sections) {
