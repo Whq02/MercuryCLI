@@ -177,8 +177,11 @@ function compatTerminalFaultText(labels: TerminalLabels, fault: dialog.Fault, ty
       return `${head} \u{2014} /model picks another model meanwhile.`
     }
     if (fault.retryMs >= 0) {
-      const window = recoveryBudget.providerWaitIsWindow(fault.retryMs, recoveryBudget.recoveryBudgetMs())
-      const asked = ` \u{2014} the provider asks for a ${recoveryBudget.providerWaitWords(fault.retryMs)} wait${window ? ", past the retry budget: a dispatched crewmate pauses until then" : ""}`
+      const wait = recoveryBudget.providerWaitWords(fault.retryMs)
+      if (recoveryBudget.providerWaitIsWindow(fault.retryMs, recoveryBudget.recoveryBudgetMs())) {
+        return `${head} \u{2014} the provider asks for a wait of ${wait}, longer than Mercury waits by itself. Send the message again after it, or /model picks another model meanwhile; a crewmate pauses until then.`
+      }
+      const asked = ` \u{2014} the provider asks for a ${wait} wait`
       if (fault.retryMs < 60000) {
         return `${head}${asked} \u{2014} retry in a moment, or /model picks another model meanwhile.`
       }
