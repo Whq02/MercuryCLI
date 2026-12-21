@@ -73,7 +73,7 @@ type CommitLog = { id: string, subject: string }
 
 type CommitLink = { path: string, target: string }
 
-type Row = { type: string, runner?: string, vendor?: string, expiresAt?: string, pricePerHour?: float, hostKeySaved?: HostKeySaved, shards?: int, completed?: int, passed?: int, running?: int, mode?: string, commit?: string, parallel?: int, text?: string, shard?: int, wallMs?: int, code?: int, words?: string, waitMs?: int, step?: string, reason?: string, elapsedMs?: int, estimatedComputeUsd?: float, estimatedSeconds?: int, offset?: int, calls?: int, spentUsd?: float, budgetUsd?: float, heldUsd?: float, waiting?: int, road?: string, from?: string, bytes?: int, why?: string, tool?: string, seconds?: int, exit?: int, uploaded?: string[], uploadedBytes?: int, models?: string[], modelBudgetUsd?: float, maxCalls?: int, ref?: string, row?: json.Value, kind?: string, about?: string, head?: string, commits?: int, failed?: string, uninspected?: string, log?: CommitLog[], steers?: string[], links?: CommitLink[], collides?: string[][], controlChars?: string[] }
+type Row = { type: string, runner?: string, vendor?: string, expiresAt?: string, pricePerHour?: float, hostKeySaved?: HostKeySaved, shards?: int, completed?: int, passed?: int, running?: int, mode?: string, commit?: string, parallel?: int, text?: string, shard?: int, wallMs?: int, code?: int, words?: string, waitMs?: int, step?: string, reason?: string, elapsedMs?: int, estimatedComputeUsd?: float, estimatedSeconds?: int, offset?: int, calls?: int, spentUsd?: float, budgetUsd?: float, heldUsd?: float, waiting?: int, uploaded?: string[], uploadedBytes?: int, models?: string[], modelBudgetUsd?: float, maxCalls?: int, ref?: string, row?: json.Value, kind?: string, about?: string, head?: string, commits?: int, failed?: string, uninspected?: string, log?: CommitLog[], steers?: string[], links?: CommitLink[], collides?: string[][], controlChars?: string[] }
 
 type ReplaySeed = { target: string, vendor: string, id: string, expires: string, rate: float | null }
 
@@ -94,8 +94,6 @@ type CloudSession = { action: string, term: Terminal, ci: CiView | null, agent: 
 failure DownFailed { message: string }
 
 const TICK_MS = 1000
-
-const NODE_DOWNLOAD = `DOWNLOADS${itemGap.GAP}a machine that does not hold Mercury\u{2019}s Node yet gets it from nodejs.org itself, if it has curl or wget${itemGap.GAP}used only if it is the archive this build pins${itemGap.GAP}this computer sends it otherwise`
 
 const VAST_START_WAIT = `${itemGap.GAP}a rented machine can take several minutes to start, and the wait is billed`
 
@@ -449,7 +447,7 @@ function inferRunnerKind(record: runnerLease.RunnerRecord, hasRelay: bool): stri
   }
   const tail = runnerEvents.readRunnerEvents(record.id, 0) catch { return "" }
   for (const line of tail.lines.slice(0, 8)) {
-    if (line.includes("\"type\":\"node\"") || line.includes("\"type\":\"staged\"") || line.includes("\"type\":\"started\"") || line.includes("\"type\":\"attached\"")) {
+    if (line.includes("\"type\":\"staged\"") || line.includes("\"type\":\"started\"") || line.includes("\"type\":\"attached\"")) {
       return "agent"
     }
     if (line.includes("\"type\":\"runtime\"") || line.includes("\"type\":\"verdict\"")) {
@@ -972,41 +970,6 @@ function firstErrorLine(output: json.Value): string {
   return ""
 }
 
-function site(address: string | null): string {
-  const url = webUrl.parse(address ?? "")
-  return url == null ? "the pinned address" : inline(url.hostname)
-}
-
-function nodeArrivalWords(row: Row): string {
-  if (row.road == "fetched") {
-    return `the machine downloaded Mercury\u{2019}s Node from ${site(row.from)} itself${itemGap.GAP}it is the archive this build pins`
-  }
-  const sending = `sending Mercury\u{2019}s Node from this computer (${uploadSize(row.bytes ?? 0)})`
-  const tool = inline(row.tool ?? "")
-  switch (row.why ?? "") {
-    case "no-tool": return `${sending}${itemGap.GAP}the machine has neither curl nor wget to download it itself`
-    case "digest": return `what the machine downloaded from ${site(row.from)} is not the Node archive this build pins, so none of it is used${itemGap.GAP}${sending}`
-    case "timeout": return `the machine\u{2019}s own download of Mercury\u{2019}s Node from ${site(row.from)} did not finish in ${row.seconds ?? 0} s${itemGap.GAP}${sending}`
-    case "failed": return `the machine could not download Mercury\u{2019}s Node from ${site(row.from)} itself (${tool} exited ${row.exit ?? 0})${itemGap.GAP}${sending}`
-  }
-  return sending
-}
-
-function uploadedWhat(uploaded: string[]): string {
-  const hasBuild = uploaded.includes("build")
-  const hasNode = uploaded.includes("node")
-  if (hasBuild && hasNode) {
-    return "Mercury\u{2019}s build and Node"
-  }
-  if (hasBuild) {
-    return "Mercury\u{2019}s build"
-  }
-  if (hasNode) {
-    return "Node"
-  }
-  return uploaded.join(" and ")
-}
-
 function formatOutcomeError(message: string, id: string): string {
   const clean = inline(regex.replace(API_ERROR_RE, message, ""))
   const maxCalls = group(MAX_CALLS_RE, clean, 1)
@@ -1170,7 +1133,6 @@ function agentConfirm(mut v: AgentView, plan: AgentPlan, ask: Ask | null): bool 
     const lines = [
       head,
       sends,
-      NODE_DOWNLOAD,
       `SEEN BY${itemGap.GAP}whoever hosts that Vast.ai machine can read what is sent and everything that runs there`,
       runs,
       card.billsLine + VAST_START_WAIT,
@@ -1197,7 +1159,6 @@ function agentConfirm(mut v: AgentView, plan: AgentPlan, ask: Ask | null): bool 
   const lines = [
     head,
     sends,
-    NODE_DOWNLOAD,
     modal ? `SEEN BY${itemGap.GAP}Modal runs the sandbox and can read what is sent and everything that runs there` : `SEEN BY${itemGap.GAP}whoever runs ${v.target} can read what is sent and everything that runs there`,
     runs,
     ...firstTime,
@@ -1402,13 +1363,10 @@ function agentWrite(mut v: AgentView, line: string) uses screen, files, shell, c
       }
       agentPhase(v, "sending your commit and Mercury\u{2019}s build\u{2026}", agentDefaultCtrl(v))
     }
-    case "node": {
-      agentSay(v, nodeArrivalWords(r))
-    }
     case "staged": {
       const uploaded = r.uploaded ?? []
       const commit = (r.commit ?? "").slice(0, 7)
-      agentSay(v, uploaded.length > 0 ? `commit ${commit} sent${itemGap.GAP}${uploadedWhat(uploaded)} sent (${uploadSize(r.uploadedBytes ?? 0)}), kept on the machine for next time` : `commit ${commit} sent${itemGap.GAP}Mercury\u{2019}s build was already there`)
+      agentSay(v, uploaded.length > 0 ? `commit ${commit} sent${itemGap.GAP}Mercury\u{2019}s build sent (${uploadSize(r.uploadedBytes ?? 0)}), kept on the machine for next time` : `commit ${commit} sent${itemGap.GAP}Mercury\u{2019}s build was already there`)
       agentPhase(v, "starting the agent\u{2026}", agentDefaultCtrl(v))
     }
     case "started": {
