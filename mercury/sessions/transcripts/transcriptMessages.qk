@@ -451,7 +451,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       blocks = []
       let extra: Map<string, json.Value> = new Map()
       const shaped = part.toolUseResult
-      extra.set("toolUseResult", shaped == null ? part.text : shaped)
+      extra.set("toolUseResult", shaped == null ? part.text : recordedResult(shaped))
       if (chain.source != "") {
         extra.set("sourceToolAssistantUUID", chain.source)
       }
@@ -530,6 +530,19 @@ function usageOf(row: Map<string, json.Value>): dialog.Usage | null {
     usage.written1h = number(creation.get("ephemeral_1h_input_tokens"))
   }
   return usage
+}
+
+function recordedResult(shaped: json.Value): json.Value {
+  if (shaped == null || shaped.kind != "map" || !shaped.map.has("originalFile")) {
+    return shaped
+  }
+  let kept: Map<string, json.Value> = new Map()
+  for (const [key, value] of shaped.map) {
+    if (key != "originalFile") {
+      kept.set(key, value)
+    }
+  }
+  return { kind: "map", map: kept }
 }
 
 function listed(qk: Map<string, json.Value> | null, key: string, i: int): string {
