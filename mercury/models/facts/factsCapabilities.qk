@@ -89,6 +89,8 @@ function noteStatedContextWindow(model: string) uses files, shell, clock, random
     holdStatedLimits(model, openrouterCatalogue.openrouterLimitsFor(normalizeForEnginePins(model)))
   } else if (route == "gemini") {
     holdStatedLimits(model, geminiCatalogue.geminiLimitsFor(normalizeForEnginePins(model)))
+  } else if (route == "openai") {
+    modelRegistry.buildProviderSnapshot()
   }
 }
 
