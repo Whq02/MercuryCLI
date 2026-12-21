@@ -53,7 +53,7 @@ function isValidSha(value: string): bool {
 }
 
 function refChar(c: int): bool {
-  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 47 || c == 46 || c == 95 || c == 43 || c == 64 || c == 45
+  return c >= 128 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 47 || c == 46 || c == 95 || c == 43 || c == 64 || c == 45
 }
 
 function isSafeRefName(name: string): bool {

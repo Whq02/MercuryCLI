@@ -17,6 +17,17 @@ function batchesOf(calls: ClaimedCall[]): CallBatch[] {
   return batches
 }
 
+function stretchFrom(calls: ClaimedCall[], first: int): dialog.Part[] {
+  let parts: dialog.Part[] = []
+  for (const call of calls.slice(first)) {
+    if (call.claim.kind == "exclusive" || call.claim.kind == "writes") {
+      break
+    }
+    parts.push(call.part)
+  }
+  return parts
+}
+
 let ends: Map<string, string[]> = new Map()
 
 door function end(seat: string, id: string) {
