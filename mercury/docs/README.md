@@ -1,113 +1,60 @@
-<h1 align="center">
-  <a href="https://mercury-cli.ai">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/media/wordmark-cli-dark.png">
-      <img src="docs/media/wordmark-cli-light.png" alt="Mercury CLI" width="420">
-    </picture>
-  </a>
-</h1>
+# Mercury
 
-<p align="center">
-  A terminal-native environment for AI coding agents in your own git repos (macOS, Linux, Windows).
-</p>
+<!-- answers: what Mercury is, how to start with it, which page tells about which subject, how to report a problem, and its licence. -->
 
-<p align="center">
-  <a href="https://mercury-cli.ai"><img alt="website mercury-cli.ai" src="https://img.shields.io/badge/website-mercury--cli.ai-4d7ae2?style=flat"></a>
-  <a href="https://www.npmjs.com/package/mercury-tech-cli"><img alt="npm version" src="https://img.shields.io/npm/v/mercury-tech-cli?style=flat"></a>
-  <a href="LICENSE.md"><img alt="licence Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-blue?style=flat"></a>
-</p>
+Mercury is an agent that works in your terminal. You tell it what you want. It reads and edits the files of your project, runs commands, and shows you what it did. You select the provider and the model. You decide what it can do on its own.
 
-<p align="center">
-  <a href="README.md">English</a> |
-  <a href="docs/translations/README.zh-CN.md">简体中文</a> |
-  <a href="docs/translations/README.zh-TW.md">繁體中文</a> |
-  <a href="docs/translations/README.ko.md">한국어</a> |
-  <a href="docs/translations/README.de.md">Deutsch</a> |
-  <a href="docs/translations/README.es.md">Español</a> |
-  <a href="docs/translations/README.fr.md">Français</a> |
-  <a href="docs/translations/README.it.md">Italiano</a> |
-  <a href="docs/translations/README.da.md">Dansk</a> |
-  <a href="docs/translations/README.ja.md">日本語</a> |
-  <a href="docs/translations/README.pl.md">Polski</a> |
-  <a href="docs/translations/README.ru.md">Русский</a> |
-  <a href="docs/translations/README.bs.md">Bosanski</a> |
-  <a href="docs/translations/README.ar.md">العربية</a> |
-  <a href="docs/translations/README.no.md">Norsk</a> |
-  <a href="docs/translations/README.pt-BR.md">Português (Brasil)</a> |
-  <a href="docs/translations/README.th.md">ไทย</a> |
-  <a href="docs/translations/README.tr.md">Türkçe</a> |
-  <a href="docs/translations/README.uk.md">Українська</a> |
-  <a href="docs/translations/README.bn.md">বাংলা</a> |
-  <a href="docs/translations/README.el.md">Ελληνικά</a> |
-  <a href="docs/translations/README.vi.md">Tiếng Việt</a>
-</p>
+Mercury runs on macOS, Linux and Windows. This is version 2.0.
 
-An agent reads and edits files, runs shell commands, steps through tests and debuggers and checks the results. You pick the model provider, the model and what the agent may do. A new session is told how the last one ended and what it was last asked, and reads your pinned rules; `/handoff` ends a session with a note for the next one and starts it.
+## Start
 
-![Structural search that found 3 calls to console.log by shape in 3 files and structural edit that rewrote them to logger.debug in dry run and then made the change](docs/media/syntax-search-edit-clean.gif)
+1. Install Mercury with the one line in [Install](docs/INSTALL.md).
+2. Open a terminal in your project folder and type `mercury`.
+3. The first start asks for a theme and a sign-in. Then it asks `Trust this folder?`. To start without a sign-in, press `s` at the sign-in step.
+4. On the home screen, select `New Session` and press Enter.
+5. Type what you want in plain words and press Enter. `/` lists the commands.
 
-Mercury is open source under Apache License 2.0. So are the [sdk/](sdk/) and [sdk-py/](sdk-py/) SDKs.
+To stop the agent, press `esc`. To close Mercury, press `ctrl+c` two times.
 
-## Install
+For one question without a screen, type `mercury run "your question"`.
 
-Apple silicon and Intel Macs, Linux x64 and arm64, Windows x64 and arm64 release archives come with Node and ripgrep (the only thing you need separately is `git`):
+## Which page to read
 
-```sh
-curl -fsSL https://mercury-cli.ai/install | sh     # macOS and Linux (x64 and arm64)
-irm https://mercury-cli.ai/install.ps1 | iex        # Windows (x64 and arm64), in PowerShell 7
-npm install -g mercury-tech-cli                    # npm; `bun install -g mercury-tech-cli` is the same package
-mise use -g npm:mercury-tech-cli                   # mise, through the npm package
-```
-
-To run a Windows archive without installing it, extract it into a new folder and run `mercury\mercury.exe` from PowerShell or Command Prompt. The archive also holds `mercury.cmd` and `mercury-launch.ps1`.
-
-The install addresses keep an approximate count of script requests by source and UTC day (it doesn't count completed installs). The counter doesn't keep any IP address, user-agent string or cookie. Open a new terminal (or run the `export PATH=…` line from the shell installer's printout), verify `mercury --version`. Run `mercury` in a repo. Read [docs/INSTALL.md](docs/INSTALL.md), [docs/INSTALL-WINDOWS-FROM-SOURCE.md](docs/INSTALL-WINDOWS-FROM-SOURCE.md) and [AGENTS.md](AGENTS.md) for `mercury update`, release verification, requirements and build from source.
-
-## What is inside
-
-- **Model providers, `/llmhost` and `/localsetup`:** keep every provider signed in at once: 24 provider families (OpenAI, Anthropic, Google, DeepSeek, Moonshot, Z.AI, OpenRouter, Hugging Face, xAI, Meta, Mistral, Nous Portal, OpenCode Zen, Qwen, MiniMax, Together AI, Cohere, Groq, Cerebras, Fireworks AI, Melious AI, OrcaRouter, Devin, Amazon Bedrock), the key hosts and sign-ins that [docs/ENGINES.md](docs/ENGINES.md#built-in-key-hosts) lists, or your own local/hosted weights, and switch models mid-chat; new sessions default to your most recently connected provider. Hosts that take one API key each stand in `/model` as `compat/<id>/<model>` once their key is set in `/logins` or by its variable. Rent or host weights with `/llmhost` and `mercury host` ([docs/LLM-HOST.md](docs/LLM-HOST.md)), connect Ollama, LM Studio, vLLM or llama.cpp with `/localsetup` ([docs/LOCAL-SETUP.md](docs/LOCAL-SETUP.md)), and see [docs/ENGINES.md](docs/ENGINES.md) for sign-ins and routing.
-- **The daily loop, Session Manager and crewmates:** interactive launches open the home screen (New Session, Continue Last once session history exists, Logins/Keys, Session Manager, Boot Menu, which holds MCPs & Skills and Agents for the next session, and Profiles; use `/health`, `/schedule`, and `/sessions` inside a chat); run parallel sessions on `/concourse` and delegate to cross-provider crewmates (`Crewmate`) in isolated `git worktree` checkouts with project file leases ([docs/SESSIONS.md](docs/SESSIONS.md), [docs/CREW.md](docs/CREW.md)).
-- **Headless CLI and JSON-RPC runner:** run one-shot prompts with `mercury run "<prompt>"` (`--format text|json|rows`, `--input rows`, `--partial`), or host multi-turn sessions over stdio with `mercury runner` and the TypeScript and Python SDKs ([docs/AUTOMATION.md](docs/AUTOMATION.md), [sdk/](sdk/), [sdk-py/](sdk-py/)).
-- **Mneme hybrid RAG project memory:** on-device 118 MB BGE semantic embeddings (`bge-base-en-v1.5`, bundled in every release archive, built for its platform) fused with BM25 word ranking, citation tracking, verbatim pinned rules, contradiction checks, session handoff notes, and the `/memory page` browser graph ([docs/MNEME.md](docs/MNEME.md)).
-- **LSP, 57-language AST, DAP debugger and `Eval` cells:** anchored multi-file edits ([docs/CHANGE-TRANSACTIONS.md](docs/CHANGE-TRANSACTIONS.md)), LSP navigation and previewed refactors ([docs/LANGUAGE-SERVICE.md](docs/LANGUAGE-SERVICE.md)), 57-language tree-sitter search and rewrites ([docs/STRUCTURAL-PATTERNS.md](docs/STRUCTURAL-PATTERNS.md)), Debug Adapter Protocol stepping for failing Python, JS/TS, Go and Rust tests ([docs/DEBUGGER.md](docs/DEBUGGER.md)), and persistent Python and JavaScript code cells with browser samples ([docs/EVAL.md](docs/EVAL.md), [docs/SAMPLES.md](docs/SAMPLES.md)).
-- **Keyless `WebSearch` and markdown `WebFetch`:** uses Chromium (Google, then DuckDuckGo on refusal) and keyless DuckDuckGo, and reads public pages as markdown within a 38,000-character call budget ([docs/ENGINES.md](docs/ENGINES.md)).
-- **Computer use, Whisper voice, Saturn, video and editor bridges:** desktop control with `Computer` ([docs/COMPUTER-USE.md](docs/COMPUTER-USE.md)), on-device Whisper dictation with `/voice` ([docs/VOICE.md](docs/VOICE.md)), recurring or one-shot schedules with `/schedule` ([docs/SATURN.md](docs/SATURN.md)), MiniMax video generation ([docs/VIDEO.md](docs/VIDEO.md)), and a bridge for VS Code (`mercury acp`).
-
-[docs/README.md](docs/README.md) lists every document ([docs/TRUST.md](docs/TRUST.md), [docs/KIT.md](docs/KIT.md), [docs/EXTENSIONS.md](docs/EXTENSIONS.md), [docs/HEALTH-CERTIFICATE.md](docs/HEALTH-CERTIFICATE.md), [docs/APOLLO-MODE.md](docs/APOLLO-MODE.md), [docs/DURABILITY.md](docs/DURABILITY.md), [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
-
-## Slash commands
-
-`/help` shows you the interactive commands you can use and `/palette` searches them (`MERCURY_SAMPLES=1` will give you `/samples` under `current work`):
-
-| Domain | Commands |
+| You want to | Page |
 | --- | --- |
-| current work | `/run` `/runs` `/workbench` `/diff` `/goal` |
-| crew & delegation | `/agents` `/crewmates` `/crew` `/swarm` `/swarmchat` `/general` `/team` `/whisper` `/daemon` `/schedule` `/seats` `/kill` `/unkill` |
-| session & context | `/clear` `/compact` `/context` `/rewind` `/sessions` `/concourse` `/rename` `/title` `/export` `/copy` `/usage` `/restart` |
-| memory & goals | `/memory` |
-| model & effort | `/model` `/effort` `/submodels` `/advise` `/codemode` `/caching` `/copyedit` |
-| git & review | `/review` `/audit` |
-| health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
-| appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
-| account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
+| install, update or remove Mercury, or move from 1.1 | [Install](docs/INSTALL.md) |
+| go back to a chat, run more than one, close or delete one | [Sessions](docs/SESSIONS.md) |
+| use the chat screen and its keys, or undo a change | [The chat](docs/SESSIONS.md) |
+| sign in, use an API key or see your usage | [Providers and sign-in](docs/ENGINES.md) |
+| select a model or its effort, add an endpoint or search the web | [Models](docs/ENGINES.md) |
+| decide what the agent can do without a question | [Trust and permissions](docs/TRUST.md) |
+| edit a setting | [Settings](docs/SETTINGS.md), [every setting](docs/SETTINGS-REFERENCE.md) |
+| let more than one agent work | [The crew](docs/CREW.md) |
+| add MCP servers or skills | [MCP servers, extensions and skills](docs/KIT.md) |
+| make or install an extension | [Extensions](docs/EXTENSIONS.md) |
+| run your own command at an event | [Hooks](docs/HOOKS.md) |
+| let Mercury keep facts of a project | [Memory](docs/MNEME.md) |
+| start work at a time or again and again | [Schedules](docs/SATURN.md) |
+| use Mercury in a script, in CI or in an editor | [Automation](docs/AUTOMATION.md) |
+| run a model on your computer | [Local models](docs/LOCAL-SETUP.md) |
+| run a model on a GPU in a data centre, or connect a model server | [Model hosts](docs/LLM-HOST.md) |
+| run CI or an agent on a different machine | [Cloud runners](docs/CLOUD-RUNNERS.md) |
+| let it use your screen or a browser | [Computer use](docs/COMPUTER-USE.md), [Browser](docs/BROWSER.md) |
+| use your phone | [Phone](docs/PHONE.md) |
+| use your voice, not the keyboard | [Voice](docs/VOICE.md) |
+| make images or video | [Images and video](docs/MEDIA.md) |
+| find why something does not work | [Health](docs/HEALTH-CERTIFICATE.md) |
 
-| Command | What it does |
-| --- | --- |
-| `/imagesetup` | Set up local image and video models. |
-| `/llmhost` | Pick a model to rent from Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda or DigitalOcean. Or run it on your own computer. Or connect an existing server. |
-| `/cloud` | Run this project's CI or a Mercury agent on a Linux machine you rent or own, and get the result back. Model keys and sign-ins stay on this computer. |
-| `/restart` | Switch this chat to the installed Mercury build (stops running watches and background shells). |
-| `/mcp` | Inspect servers, log in, see the tools and parameters of each server. Reconnect, or turn a server on/off for this chat. |
+Mercury writes three lists itself: [slash commands](docs/COMMANDS.md), [the command line](docs/COMMAND-LINE.md) and [keys](docs/KEYS.md).
 
-## Reporting a problem
+You can also ask Mercury. Type your question in a chat, for example `how do I use my own model server?`. It answers from these pages.
 
-For a quick report (OS, what you did, what broke, no health dump) use [the tester form](https://mercury-cli.ai/report) or `/bug --short <what you tried>` in Mercury. Run `/bug <what happened>` to preview and submit a full report using your signed in GitHub CLI (`gh`) or open an issue with your `--version` output, OS, terminal, steps and `mercury health --json` (`node dist/mercury.mjs health --json` for a source build). For security issues, please report privately via the repository's Security tab ([SECURITY.md](SECURITY.md)). For pull requests and checks, check [CONTRIBUTING.md](CONTRIBUTING.md).
+## Report a problem
+
+First run `mercury health`. It names each fault of the installation and how to repair it.
+
+If `mercury health` finds nothing, open an issue at https://github.com/Whq02/MercuryCLI. Write what you did, what you saw and what you expected. Add the output of `mercury --version`, your system and your terminal. Remove private data from the text before you send it.
 
 ## Licence
 
-Mercury CLI is licensed under the Apache License 2.0 (`Apache-2.0`). See [LICENSE.md](LICENSE.md). The TypeScript and Python SDKs are licensed under the same licence ([sdk/LICENSE](sdk/LICENSE) and [sdk-py/LICENSE](sdk-py/LICENSE)).
-
-The [trademark policy](TRADEMARKS.md) covers use of the Mercury name and marks.
-Bundled third-party licences are listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Mercury is open source. Its licence is the Apache License 2.0.

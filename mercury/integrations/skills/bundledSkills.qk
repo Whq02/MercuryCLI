@@ -80,12 +80,12 @@ function getBundledSkills(): loadSkillsDir.Skill[] uses files, shell {
   return skills
 }
 
-function filesOf(name: string): [string, string][] {
+function filesOf(name: string): [string, string][] uses files, shell {
   return match (name) {
     "extension-maker" => prompts.BUNDLED_EXTENSION_MAKER_FILES,
     "image-generation" => prompts.BUNDLED_IMAGE_GENERATION_FILES,
     "provider-apis" => prompts.BUNDLED_PROVIDER_APIS_FILES,
-    "mercury-docs" => mercuryDocsPages.MERCURY_DOC_PAGES,
+    "mercury-docs" => mercuryDocs.pages(),
     _ => [],
   }
 }
@@ -100,6 +100,7 @@ function staticPrompt(skill: loadSkillsDir.Skill, args: string): string {
 
 function bundledPrompt(skill: loadSkillsDir.Skill, args: string, history: dialog.Turn[]): string uses files, shell, network, clock, random, screen fails NotYet {
   let text = ""
+  const written = filesOf(skill.name)
   switch (skill.name) {
     case "update-config":
       text = updateConfig.prompt(args)
@@ -110,7 +111,7 @@ function bundledPrompt(skill: loadSkillsDir.Skill, args: string, history: dialog
     case "skillify":
       text = skillify.prompt(args, history)
     case "mercury-docs":
-      text = mercuryDocs.mercuryDocsPrompt(args)
+      text = mercuryDocs.mercuryDocsPrompt(args, written)
     case "loop":
       text = loop.loopPromptForInput(args)
     case "schedule":
@@ -118,7 +119,6 @@ function bundledPrompt(skill: loadSkillsDir.Skill, args: string, history: dialog
     default:
       text = staticPrompt(skill, args)
   }
-  const written = filesOf(skill.name)
   if (written.length == 0) {
     return text
   }

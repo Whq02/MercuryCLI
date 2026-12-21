@@ -127,11 +127,15 @@ function pageOrder(a: string, b: string): int {
   return a < b ? -1 : a > b ? 1 : 0
 }
 
-function mercuryDocsMap(): string {
+function pages(): [string, string][] uses files, shell {
+  return mercuryDocsPages.MERCURY_DOC_PAGES.concat(mercuryDocsTables.pages(processState.getOriginalCwd()))
+}
+
+function mercuryDocsMap(all: [string, string][]): string {
   let lines: string[] = []
   let names: string[] = []
   let texts: Map<string, string> = new Map()
-  for (const [path, text] of mercuryDocsPages.MERCURY_DOC_PAGES) {
+  for (const [path, text] of all) {
     names.push(path)
     texts.set(path, text)
   }
@@ -164,9 +168,9 @@ function readme(): string {
   return ""
 }
 
-function mercuryDocsPrompt(question: string): string {
+function mercuryDocsPrompt(question: string, all: [string, string][]): string {
   const sections = sectionsOf(readme())
-  let parts = [prompts.mercuryDocsGuidance(sections.length > 0 ? ` (${sections.join(", ")})` : ""), prompts.mercuryDocsPagesSection(mercuryDocsMap())]
+  let parts = [prompts.mercuryDocsGuidance(sections.length > 0 ? ` (${sections.join(", ")})` : ""), prompts.mercuryDocsPagesSection(mercuryDocsMap(all))]
   if (question.trim() != "") {
     parts.push(prompts.mercuryDocsQuestion(question.trim()))
   }
