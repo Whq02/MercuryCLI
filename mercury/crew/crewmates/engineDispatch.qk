@@ -102,7 +102,7 @@ function resolveGptClass(id: string): Dispatch uses files, shell, secrets fails 
   fail crewmateModelWord.ModelWordRefused { message: `GPT model '${id}' is not accepted by the live catalogue (${evaluated.why?.reason}). ${offered != "" ? `The catalogue offers: ${offered} — name one of them (mercury://models lists them)` : "The catalogue currently offers no usable ids"}, or ask the operator for the model id; never switch to another provider on your own.` }
 }
 
-function resolveBare(family: bareFamilyWords.BareFamilyWord, id: string): Dispatch uses files, shell, clock, random, screen, secrets fails crewmateModelWord.ModelWordRefused {
+function resolveBare(family: bareFamilyWords.BareFamilyWord, id: string): Dispatch uses files, shell, network, clock, random, screen, secrets fails crewmateModelWord.ModelWordRefused {
   const provider = family.route
   const name = routeLaw.providerDisplayName(provider)
   const state = bareFamilyWords.listState(family)
@@ -122,26 +122,37 @@ function resolveBare(family: bareFamilyWords.BareFamilyWord, id: string): Dispat
     return { model: pinned.id, note: `${list} — ${pinned.displayName} (${pinned.id}), the family's default this build knows, runs; the provider's own answer decides. mercury://models shows the live list, mercury://models/known what this build knows.` }
   }
   const bare = bareFamilyWords.bareModelIdOf(id)
-  const offered = provider == "qwen" ? qwenCatalogue.qwenRows().map(row => row.id) : compatRoadCatalogue.rows(provider).rows.map(row => row.id)
-  const matched = offered.find(each => each.toLowerCase() == bare.toLowerCase())
-  if (matched != null) {
-    return { model: matched }
+  const held = listedBare(provider, bare)
+  if (held != null) {
+    return { model: held }
   }
-  if (provider == "moonshot") {
-    const kimi = moonshotCatalogue.moonshotListedModel(bare)
-    if (kimi != null) {
-      return { model: kimi.id }
-    }
+  const fresh = listRead(provider, clock.now())
+  const read = fresh ? listedBare(provider, bare) : null
+  if (read != null) {
+    return { model: read }
   }
-  if (state.kind == "live") {
+  const words = bareFamilyWords.bareFamilyListWords(family, name)
+  if (fresh && bareFamilyWords.listState(family).kind == "live") {
+    const offered = offeredBare(provider)
     fail crewmateModelWord.ModelWordRefused { message: `${name} model '${id}' is not on the account's live model list${offered.length > 0 ? ` (listed: ${offered.join(", ")})` : " (the list serves no chat model)"} — name one of the listed ids from mercury://models, or ask the operator for the model id; never switch to another provider on your own.` }
   }
   const known = bareFamilyWords.knownRow(family, bare)
   if (known != null) {
-    return { model: known.id, note: `${list} — ${known.displayName} (${known.id}) runs as this build knows it; the provider's own answer decides. mercury://models shows the live list, mercury://models/known what this build knows.` }
+    return { model: known.id, note: `${words} — ${known.displayName} (${known.id}) runs as this build knows it; the provider's own answer decides. mercury://models shows the live list, mercury://models/known what this build knows.` }
   }
-  const knownIds = bareFamilyWords.knownRows(family).map(row => row.id)
-  fail crewmateModelWord.ModelWordRefused { message: `${name} model '${id}' is on neither mercury://models (${list}) nor mercury://models/known${knownIds.length > 0 ? ` (this build knows: ${knownIds.join(", ")})` : ""}. ${modelLookup.MODEL_LOOKUP_LADDER}` }
+  return { model: bare, note: `${words} — '${bare}' is sent as named; the provider's own answer decides. mercury://models shows the live list.` }
+}
+
+function listRead(provider: string, now: int): bool uses files, shell, network, clock, random, screen, secrets {
+  return compatChatCallModel.road(provider) == null || compatRoadCatalogue.readForRefusal(provider, now) != null
+}
+
+function offeredBare(provider: string): string[] uses files, shell, clock, random, screen, secrets {
+  return provider == "qwen" ? qwenCatalogue.qwenRows().map(row => row.id) : compatRoadCatalogue.rows(provider).rows.map(row => row.id)
+}
+
+function listedBare(provider: string, bare: string): string | null uses files, shell, clock, random, screen, secrets {
+  return offeredBare(provider).find(each => each.toLowerCase() == bare.toLowerCase()) ?? (provider == "moonshot" ? moonshotCatalogue.moonshotListedModel(bare)?.id : null)
 }
 
 function localDispatch(id: string): Dispatch fails crewmateModelWord.ModelWordRefused {
@@ -210,7 +221,18 @@ function noHead(provider: string, name: string): string {
   return `The ${name}${provider == "devin" ? "" : " text"} model list has not been read or serves no row — mercury://models names the available qualified ids; never switch to another provider on your own.`
 }
 
-function qualifiedDispatch(provider: string, id: string): Dispatch uses files, shell, secrets fails crewmateModelWord.ModelWordRefused {
+function named(id: string): Dispatch fails crewmateModelWord.ModelWordRefused {
+  const verdict = routeLaw.canonicalWireModelId(id)
+  if (!verdict.ok) {
+    fail crewmateModelWord.ModelWordRefused { message: verdict.reason }
+  }
+  return { model: id }
+}
+
+function qualifiedDispatch(provider: string, id: string): Dispatch uses files, shell, network, clock, random, screen, secrets fails crewmateModelWord.ModelWordRefused {
+  if (id != provider && !qualifiedIds(provider).some(row => row.toLowerCase() == id.toLowerCase()) && !listRead(provider, clock.now())) {
+    return named(id)
+  }
   const ids = qualifiedIds(provider)
   const name = provider == "melious" ? "Melious" : routeLaw.providerDisplayName(provider)
   if (provider == "huggingface") {
@@ -244,11 +266,7 @@ function qualifiedDispatch(provider: string, id: string): Dispatch uses files, s
     if (ids.length > 0 && provider != "huggingface") {
       fail crewmateModelWord.ModelWordRefused { message: `${name} model '${id}' is not listed by the live catalogue (${ids.length} models) — name a listed ${provider}/<vendor>/<model> id (mercury://models lists them), ${provider == "openrouter" ? "or 'openrouter' for the auto router, " : ""}or ask the operator for the model id; never switch to another provider on your own.` }
     }
-    const verdict = routeLaw.canonicalWireModelId(id)
-    if (!verdict.ok) {
-      fail crewmateModelWord.ModelWordRefused { message: verdict.reason }
-    }
-    return { model: id }
+    return named(id)
   }
   if (provider == "together") {
     fail crewmateModelWord.ModelWordRefused { message: `Together AI model '${id}' is not on the gateway's chat list (listed: ${ids.join(", ")}) — name one of them from mercury://models, or ask the operator for the model id; never switch to another provider on your own.` }
