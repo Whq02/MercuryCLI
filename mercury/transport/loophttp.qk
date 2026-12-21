@@ -21,31 +21,6 @@ type Connection = {
 
 const HOST = "127.0.0.1"
 
-function isLoopbackHost(name: string): bool {
-  const lower = name.toLowerCase()
-  const host = lower == "[::1]" ? "::1" : lower
-  if (host == "localhost" || host == "::1") {
-    return true
-  }
-  const parts = host.split(".")
-  if (parts.length != 4 || parts[0] != "127") {
-    return false
-  }
-  for (const part of parts) {
-    if (part.length < 1 || part.length > 3 || part.split("").some(ch => ch < "0" || ch > "9")) {
-      return false
-    }
-  }
-  return true
-}
-
-function localDirect(host: string, port: int): bool uses network {
-  if (!isLoopbackHost(host)) {
-    return false
-  }
-  const via = tunnel.way(host, port)
-  return via != null && !isLoopbackHost(via.host)
-}
 const RECEIVE = 65536
 const PIECE = 65536
 const IDLE = 300000

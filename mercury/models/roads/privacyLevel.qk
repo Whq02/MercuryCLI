@@ -26,7 +26,7 @@ function isLoopbackUrl(url: string): bool {
       host = host.slice(0, port)
     }
   }
-  return loophttp.isLoopbackHost(host)
+  return tunnel.loopback(host)
 }
 
 
