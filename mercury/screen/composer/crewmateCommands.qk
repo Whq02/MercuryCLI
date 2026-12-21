@@ -39,7 +39,7 @@ function runUsage(crewmate: useCrewmateView.CrewmateInView, now: int): string {
     input: liveCounterWords.formatTokens(tokens.input ?? tokens.total),
     output: liveCounterWords.formatTokens(tokens.output ?? 0),
     cached: null,
-    cost: spendSpelling.formatSessionCost(0.0, 1),
+    cost: spendSpelling.formatSessionCost(facts.costUSD, facts.unpriced),
     toolUses: facts.toolUses,
     elapsed: liveCounterWords.formatDuration(max(0, elapsed))
   })
