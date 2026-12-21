@@ -4,6 +4,9 @@ const APPLIES_FREELY = ["$schema", "view", "activity", "voice", "context", "inpu
 const ADDRESS_KEY = regex.compile("(_BASE_URL|_API_BASE|_ENDPOINT|_API_URL)$", "i")
 const HEADERS_KEY = regex.compile("HEADERS$", "i")
 const SECRET_KEY = regex.compile("KEY|TOKEN|SECRET|PASSWORD|AUTH|CREDENTIAL", "i")
+const RECORDS_LOCK = ".lock"
+const RECORDS_LOCK_TRIES = 100
+const RECORDS_LOCK_PAUSE_MS = 10
 const HOOK_ROW = regex.compile(`^RUNS (?:AT )?([A-Z ]+?)${itemGap.GAP}`, "")
 
 type PathConsent = { digest: string, text: string | null, at: int, earlier: string[] }
@@ -505,6 +508,7 @@ door function flushProjectConsent() uses files, shell, clock, random, screen {
   }
   const pathsToWrite = unwritten
   unwritten = []
+  const lock = recordsLock(folder)
   for (const path of pathsToWrite) {
     const held = records.get(path)
     if (held == null) {
@@ -526,6 +530,23 @@ door function flushProjectConsent() uses files, shell, clock, random, screen {
       debugLog.logForDebugging(`project consent: the record for ${record.repository} could not be written (${e.message})`, "error")
     }
   }
+  if (lock == null) {
+    return
+  }
+  files.unlock(lock)
+}
+
+function recordsLock(folder: string): int | null uses files, clock {
+  for (let tried = 0; tried <= RECORDS_LOCK_TRIES; tried += 1) {
+    try {
+      return files.lock(paths.join(style(), folder, RECORDS_LOCK))
+    } catch (e: files.Locked) {
+      clock.sleep(RECORDS_LOCK_PAUSE_MS)
+    } catch (e: NotFound | Denied) {
+      return null
+    }
+  }
+  return null
 }
 
 function chainFiles(folder: string, top: string): string[] uses files {
