@@ -5,7 +5,7 @@ function refusedRewind(mode: string, refusal: string, detail: string): json.Valu
 function operatorTurnAt(history: dialog.Turn[], messageId: string): int {
   for (let i = 0; i < history.length; i += 1) {
     const turn = history[i]
-    if (turn.role == "user" && turn.id == messageId && turn.parts.some(part => part.kind == "image" || part.kind == "document" || (part.kind == "text" && part.meta != true))) {
+    if (turn.role == "user" && (turn.id == messageId || turn.parts.some(part => dialog.rowOf(part) == messageId)) && turn.parts.some(part => part.kind == "image" || part.kind == "document" || (part.kind == "text" && part.meta != true))) {
       return i
     }
   }

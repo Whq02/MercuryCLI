@@ -86,7 +86,11 @@ function foldNote(at: int, result: FoldResult): string {
 }
 
 function folded(record: string, at: int, result: FoldResult): bool uses files, shell, screen, clock, random {
-  return transcriptsWriter.keep(record, foldNote(at, result), result)
+  if (!transcriptsWriter.keep(record, foldNote(at, result), result)) {
+    return false
+  }
+  fileHistory.fileHistoryFollowFold(result.history, result.ledger.boundary)
+  return true
 }
 
 function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note) {

@@ -219,6 +219,28 @@ function fileHistoryMakeSnapshot(messageId: string): string uses files, shell, c
   return transcriptsWriter.fileHistoryNote(messageId, snapshotValue(committed), false)
 }
 
+door function snapshotsAfterFold(rows: Set<string>, boundary: string): FileHistorySnapshot[] {
+  const before = history.snapshots
+  const snapshots = before.map(snapshot => {
+    const row = transcriptMessages.derived(snapshot.messageId, boundary)
+    return rows.has(row) ? { ...snapshot, messageId: row } : snapshot
+  })
+  history = { ...history, snapshots }
+  return snapshots.filter((snapshot, i) => snapshot.messageId != before[i].messageId)
+}
+
+function fileHistoryFollowFold(kept: dialog.Turn[], boundary: string) uses files, shell, clock, random {
+  let rows: Set<string> = new Set()
+  for (const turn of kept) {
+    for (const part of turn.parts) {
+      rows.add(dialog.rowOf(part) ?? "")
+    }
+  }
+  for (const snapshot of snapshotsAfterFold(rows, boundary)) {
+    transcriptsWriter.recordFileHistorySnapshot(snapshot.messageId, snapshotValue(snapshot), false)
+  }
+}
+
 function snapshotValue(snapshot: FileHistorySnapshot): json.Value {
   let backups: Map<string, json.Value> = new Map()
   for (const [key, backup] of snapshot.trackedFileBackups) {

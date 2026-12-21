@@ -7,14 +7,19 @@ const COMMAND_NAME = regex.compile("<command-name>([\\s\\S]*?)</command-name>", 
 const COMMAND_ARGS = regex.compile("<command-args>([\\s\\S]*?)</command-args>", "")
 const SKILL_NAME = regex.compile("^skill:(.+)$", "")
 
-function messageText(turn: dialog.Turn): string {
-  let last = ""
+function promptPart(turn: dialog.Turn): dialog.Part | null {
+  let last: dialog.Part | null = null
   for (const part of turn.parts) {
     if (part.kind == "text" && !(part.meta ?? false)) {
-      last = part.text
+      last = part
     }
   }
   return last
+}
+
+function messageText(turn: dialog.Turn): string {
+  const said = promptPart(turn)
+  return said == null ? "" : dialog.textOf(said)
 }
 
 function previewOf(turn: dialog.Turn, width: int | null): Preview {

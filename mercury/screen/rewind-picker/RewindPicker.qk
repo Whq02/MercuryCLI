@@ -17,6 +17,8 @@ type Pressed = { state: State | null, order: string }
 
 type ConfirmOption = { label: string, value: string, description: string }
 
+const READ_ONLY: ConfirmOption = { label: "View history read-only (nothing is mutated)", value: "view", description: "Nothing changes \u{2014} a read-only view of the history." }
+const NEVER_MIND: ConfirmOption = { label: "Never mind", value: "cancel", description: "The conversation is unchanged." }
 const VISIBLE_ROWS = 7
 const VISIBLE_OPTIONS = 5
 const RESTORE = "restore "
@@ -30,7 +32,7 @@ const COMPLETE_TAG_MARKERS = ["<local-command-stdout>", "<local-command-stderr>"
 const CREWMATE_PREFIX = "<crewmate-message"
 
 function selectableUserMessagesFilter(turn: dialog.Turn): bool {
-  if (turn.role != "user" || turn.parts.length == 0 || ladder.isFoldCapsule(turn) || turn.parts.some(part => part.kind == "result")) {
+  if (turn.role != "user" || turn.parts.length == 0 || turn.parts.some(part => part.kind == "result")) {
     return false
   }
   const first = turn.parts[0]
@@ -53,13 +55,13 @@ function selectableUserMessagesFilter(turn: dialog.Turn): bool {
     return false
   }
   const text = rewindPreview.messageText(turn)
-  return !COMPLETE_TAG_MARKERS.some(marker => text.includes(marker)) && !text.includes(CREWMATE_PREFIX)
+  return !text.startsWith(prompts.TURNOVER_INTRO) && !COMPLETE_TAG_MARKERS.some(marker => text.includes(marker)) && !text.includes(CREWMATE_PREFIX)
 }
 
-function selectableOf(history: dialog.Turn[]): int[] {
+function selectableOf(history: dialog.Turn[], restorable: string[]): int[] {
   let selectable: int[] = []
   for (let i = 0; i < history.length; i += 1) {
-    if (selectableUserMessagesFilter(history[i])) {
+    if (selectableUserMessagesFilter(history[i]) && (!ladder.isFoldCapsule(history[i]) || restorable.includes(idOf(history[i])))) {
       selectable.push(i)
     }
   }
@@ -67,7 +69,7 @@ function selectableOf(history: dialog.Turn[]): int[] {
 }
 
 function start(history: dialog.Turn[], checkpoints: connectorTypes.CheckpointFactsV1, mutating: string[]): State {
-  const selectable = selectableOf(history)
+  const selectable = selectableOf(history, checkpoints.capture == "on" ? checkpoints.restorable : [])
   const entries = selectable.length + (checkpoints.undo != null ? 1 : 0) + 1
   return { history, selectable, checkpoints, mutating, phase: "pick", feedback: SelectInputOption.field(""), index: max(0, entries - 1), focused: 0, optionTop: 0, busy: false, error: null, storeStats: null }
 }
@@ -76,7 +78,7 @@ function withHistory(s: State, history: dialog.Turn[]): State | null {
   if (s.busy || history.length == s.history.length && history.every((turn, i) => idOf(turn) == idOf(s.history[i]))) {
     return s
   }
-  const next = { ...s, history, selectable: selectableOf(history) }
+  const next = { ...s, history, selectable: selectableOf(history, historyOn(s) ? s.checkpoints.restorable : []) }
   if (next.phase == "pick") {
     return { ...next, index: min(next.index, entryCount(next) - 1) }
   }
@@ -96,7 +98,11 @@ function chosen(s: State): dialog.Turn | null {
 }
 
 function idOf(turn: dialog.Turn | null): string {
-  return turn == null ? "" : (turn.id ?? "")
+  if (turn == null) {
+    return ""
+  }
+  const said = rewindPreview.promptPart(turn)
+  return ladder.isFoldCapsule(turn) && said != null ? dialog.rowOf(said) ?? "" : turn.id ?? ""
 }
 
 function hasSavedPoint(s: State, id: string): bool {
@@ -109,22 +115,30 @@ function canRestoreCode(s: State): bool {
 
 function confirmOptionsOf(s: State): ConfirmOption[] {
   let options: ConfirmOption[] = []
+  const turn = chosen(s)
+  if (turn != null && ladder.isFoldCapsule(turn)) {
+    options.push({ label: "Restore code", value: "code", description: "The files go back to their saved state at this point; the conversation is unchanged, because its older part is a summary." })
+    options.push(...fileOptions(s), READ_ONLY, NEVER_MIND)
+    return options
+  }
   if (canRestoreCode(s)) {
     options.push({ label: "Restore code and conversation", value: "both", description: `The files go back to their saved state at this point; ${CONVERSATION_DESCRIPTION.slice(0, 1).toLowerCase()}${CONVERSATION_DESCRIPTION.slice(1)}.` })
     options.push({ label: "Restore conversation only", value: "conversation", description: `${CONVERSATION_DESCRIPTION}; the files are unchanged.` })
     options.push({ label: "Restore code only", value: "code", description: "The files go back to their saved state at this point; the conversation is unchanged." })
-    for (const file of s.checkpoints.files ?? []) {
-      options.push({ label: `Restore ${file}`, value: `file:${file}`, description: "Restore this file only; other files and the conversation are unchanged." })
-    }
+    options.push(...fileOptions(s))
   } else {
     options.push({ label: "Restore conversation", value: "conversation", description: `${CONVERSATION_DESCRIPTION}; no saved files at this point, so the files are unchanged.` })
   }
-  options.push({ label: "View history read-only (nothing is mutated)", value: "view", description: "Nothing changes \u{2014} a read-only view of the history." })
+  options.push(READ_ONLY)
   options.push({ label: "Create a branch session from here (this one is untouched)", value: "branch", description: "A new branch session is created from this point; the current conversation stays untouched." })
   options.push({ label: "Rerun from here on a new branch (this session is untouched)", value: "rerun", description: "A new branch reruns this message; the current session is untouched." })
   options.push({ label: "Summarise from here\u{2026}", value: "summarize", description: "Messages after this point will be summarised." })
-  options.push({ label: "Never mind", value: "cancel", description: "The conversation is unchanged." })
+  options.push(NEVER_MIND)
   return options
+}
+
+function fileOptions(s: State): ConfirmOption[] {
+  return (s.checkpoints.files ?? []).map(file => ({ label: `Restore ${file}`, value: `file:${file}`, description: "Restore this file only; other files and the conversation are unchanged." }))
 }
 
 function kept(s: State): Pressed {
@@ -232,6 +246,10 @@ function betweenLine(s: State, entryIndex: int): string {
   if (!hasSavedPoint(s, id)) {
     return "no saved files at this point"
   }
+  if (ladder.isFoldCapsule(turn)) {
+    const files = rewindStats.describeFiles(s.checkpoints.files ?? [])
+    return files == "" ? "no code changes" : files
+  }
   const next = entryIndex + 1 < s.selectable.length ? idOf(s.history[s.selectable[entryIndex + 1]]) : null
   const between = rewindStats.statsBetween(s.history, id, next == "" ? null : next, s.mutating)
   if (between.files.length == 0) {
@@ -308,7 +326,8 @@ function confirmView(s: State, turn: dialog.Turn, columns: int, now: int, t: mer
   const value = options[focused].value
   const id = idOf(turn)
   const preview = rewindPreview.previewOf(turn, columns - 16)
-  const age = textFormat.formatRelativeTimeAgo(turn.at ?? now, now, "narrow")
+  const said = rewindPreview.promptPart(turn)
+  const age = textFormat.formatRelativeTimeAgo((said != null && said.kind == "text" ? said.rowAt : null) ?? turn.at ?? now, now, "narrow")
   const top = max(0, min(s.optionTop, options.length - VISIBLE_OPTIONS))
   let listed: PermissionPrompt.Option[] = []
   for (const option of options) {

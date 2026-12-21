@@ -6,7 +6,7 @@ const SHELL_TOOL_NAMES = ["Bash", "PowerShell"]
 
 function indexOfId(history: dialog.Turn[], id: string): int {
   for (let i = 0; i < history.length; i += 1) {
-    if (history[i].id == id) {
+    if (history[i].id == id || history[i].role == "user" && history[i].parts.some(part => dialog.rowOf(part) == id)) {
       return i
     }
   }
