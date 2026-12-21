@@ -30,6 +30,8 @@ type TreeScanRecord = {
 
 type Known = { rec: TreeScanRecord | null }
 
+type ScanEnd = { at: int, ms: int, digest: string | null, fault: TreeScanFault | null, road: "exclude" | "reset", busy: bool }
+
 type Cached = { digest: string | null }
 
 type TreeScanStatus = { state: "unknown" | "measured" | "unmeasured", reason: string, detail: string, fileCount: int, scans: int, lastScanMs: int, minIntervalMs: int, notice: string | null }
@@ -45,6 +47,52 @@ door function knownRecord(cwd: string): Known | null {
 
 door function keepRecord(cwd: string, rec: TreeScanRecord | null) {
   treeScanRecords.set(cwd, { rec })
+}
+
+door function noticeIn(cwd: string, text: string): string | null {
+  const known = treeScanRecords.get(cwd)
+  if (known == null || known.rec == null || known.rec.notice != null) {
+    return null
+  }
+  let rec = known.rec
+  rec.notice = text
+  treeScanRecords.set(cwd, { rec })
+  return text
+}
+
+door function scanEnded(cwd: string, end: ScanEnd): string | null {
+  const known = treeScanRecords.get(cwd)
+  if (known == null || known.rec == null) {
+    return null
+  }
+  let rec = known.rec
+  rec.road = end.road
+  let said: string | null = null
+  if (!end.busy) {
+    rec.lastScanAt = end.at
+    rec.lastDigest = end.digest
+    rec.measured = true
+    rec.fault = end.fault
+    const fault = end.fault
+    if (fault != null) {
+      rec.minIntervalMs = nextInterval(rec)
+      said = `tree unmeasured \u{2014} ${fault.detail}`
+    } else {
+      rec.scans += 1
+      rec.lastScanMs = end.ms
+      if (end.ms > SLOW_SCAN_MS && rec.scans > 1) {
+        rec.minIntervalMs = nextInterval(rec)
+        said = `tree scan took ${fmtCount(end.ms)} ms over ${fmtCount(rec.fileCount)} files \u{2014} the fingerprint now refreshes at most every ${fmtInterval(rec.minIntervalMs)}`
+      }
+    }
+    if (said != null && rec.notice != null) {
+      said = null
+    } else if (said != null) {
+      rec.notice = said
+    }
+  }
+  treeScanRecords.set(cwd, { rec })
+  return said
 }
 
 door function cachedDigest(cwd: string): Cached | null {
@@ -230,10 +278,9 @@ function scanTree(cwd: string, mut rec: TreeScanRecord): string | null uses file
   return tree == "" ? null : tree
 }
 
-function noticed(mut rec: TreeScanRecord, text: string) uses files, shell, clock, random, screen {
-  if (rec.notice == null) {
-    rec.notice = text
-    debugLog.logForDebugging(`[verify] ${text}`, "warn")
+function told(said: string | null) uses files, shell, clock, random, screen {
+  if (said != null) {
+    debugLog.logForDebugging(`[verify] ${said}`, "warn")
   }
 }
 
@@ -263,8 +310,7 @@ function computeWorkingTreeDigest(cwd: string, fresh: bool): string | null uses 
     return null
   }
   if (rec.aboveCeiling) {
-    noticed(rec, `tree unmeasured \u{2014} ${fmtCount(rec.fileCount)}+ files, above the ${fmtCount(scanCeiling.scanCeiling())}-file scan ceiling`)
-    keepRecord(cwd, rec)
+    told(noticeIn(cwd, `tree unmeasured \u{2014} ${fmtCount(rec.fileCount)}+ files, above the ${fmtCount(scanCeiling.scanCeiling())}-file scan ceiling`))
     keepDigest(cwd, null)
     return null
   }
@@ -275,38 +321,22 @@ function computeWorkingTreeDigest(cwd: string, fresh: bool): string | null uses 
   let digest: string | null = null
   try {
     digest = scanTree(cwd, rec)
-    const ms = clock.now() - t0
-    rec.scans += 1
-    rec.lastScanAt = clock.now()
-    rec.lastScanMs = ms
-    rec.lastDigest = digest
-    rec.measured = true
-    rec.fault = null
-    if (ms > SLOW_SCAN_MS && rec.scans > 1) {
-      rec.minIntervalMs = nextInterval(rec)
-      noticed(rec, `tree scan took ${fmtCount(ms)} ms over ${fmtCount(rec.fileCount)} files \u{2014} the fingerprint now refreshes at most every ${fmtInterval(rec.minIntervalMs)}`)
-    }
+    told(scanEnded(cwd, { at: clock.now(), ms: clock.now() - t0, digest, fault: null, road: rec.road, busy: false }))
   } catch (e: GitStep) {
     if (isIndexBusy(e)) {
-      keepRecord(cwd, rec)
+      scanEnded(cwd, { at: clock.now(), ms: 0, digest: null, fault: null, road: rec.road, busy: true })
       return rec.lastDigest
     }
     const words = e.stderr.trim()
     const detail = e.timedOut ? `the scan timed out after ${scanTimeoutMs() / 1000} s over ${fmtCount(rec.fileCount)} files (git ${e.step})` : `git ${e.step}: ${words != "" ? words : "failed"}`.slice(0, 160)
-    rec.fault = { kind: e.timedOut ? "timeout" : "error", detail, at: clock.now() }
-    rec.lastScanAt = clock.now()
-    rec.lastDigest = null
-    rec.measured = true
-    rec.minIntervalMs = nextInterval(rec)
     if (!e.timedOut) {
       try {
         files.remove(rec.indexFile)
       } catch (e: NotFound | Denied) {
       }
     }
-    noticed(rec, `tree unmeasured \u{2014} ${detail}`)
+    told(scanEnded(cwd, { at: clock.now(), ms: 0, digest: null, fault: { kind: e.timedOut ? "timeout" : "error", detail, at: clock.now() }, road: rec.road, busy: false }))
   }
-  keepRecord(cwd, rec)
   keepDigest(cwd, digest)
   return digest
 }
