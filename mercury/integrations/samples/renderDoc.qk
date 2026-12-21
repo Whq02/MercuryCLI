@@ -80,7 +80,7 @@ const DIM_LINE = regex.compile("^(#|RUN |>>>|\u{2500}\u{2500})", "")
 
 const WARN_LINE = regex.compile("^(WARN\\b|\u{274c})", "")
 
-const TALLY_LINE = regex.compile(`^\\d+ passed${itemGap.GAP}[1-9]\\d* failed`, "")
+const TALLY_LINE = regex.compile("^\\d+ passed \u{b7} [1-9]\\d* failed", "")
 
 const SVG_ELEMENTS = "svg a animate animatemotion animatetransform circle clippath defs desc discard ellipse feblend fecolormatrix fecomponenttransfer fecomposite feconvolvematrix fediffuselighting fedisplacementmap fedistantlight fedropshadow feflood fefunca fefuncb fefuncg fefuncr fegaussianblur feimage femerge femergenode femorphology feoffset fepointlight fespecularlighting fespotlight fetile feturbulence filter font font-face font-face-format font-face-name font-face-src font-face-uri g glyph glyphref hatch hatchpath hkern image line lineargradient marker mask mesh meshgradient meshpatch meshrow metadata missing-glyph mpath path pattern polygon polyline radialgradient rect set solidcolor stop switch symbol text textpath title tref tspan use view vkern".split(" ")
 
@@ -833,7 +833,7 @@ function renderSampleDoc(doc: sampleContracts.SampleDocV1, givenTitle: string | 
     "<meta name=\"color-scheme\" content=\"dark\">",
     "<meta name=\"referrer\" content=\"no-referrer\">",
     "<link rel=\"icon\" href=\"data:,\">",
-    `<title>${escapeHtml(title != "" ? title : "Sample")}${itemGap.GAP}Mercury</title>`,
+    `<title>${escapeHtml(title != "" ? title : "Sample")}&#160;&#160;&#160;Mercury</title>`,
     `<style>${docTheme.docStyle()}</style>`,
     "</head>",
     "<body>",

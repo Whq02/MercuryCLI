@@ -58,7 +58,7 @@ const COMMANDS: commands.Command[] = [
   { type: "local", name: "rewind", aliases: ["checkpoint"], description: "Go back to an earlier point: the files, the conversation or both", argumentHint: "", immediate: false, isHidden: false, seat: "screen" },
   { type: "local-jsx", name: "run", aliases: [], description: "Show the current run: its objective, its results and its next step", argumentHint: "", immediate: false, isHidden: false },
   { type: "local-jsx", name: "runs", aliases: ["tasks"], description: "Show the commands and the crewmates that run now", argumentHint: "", immediate: false, isHidden: false },
-  { type: "local-jsx", name: "samples", aliases: [], description: "Show the pages that the model made. Enter opens one in your browser", argumentHint: "", immediate: true, isHidden: false, waits: "screen/samples/SamplesListView" },
+  { type: "local-jsx", name: "samples", aliases: [], description: "Show the pages that the model made. Enter opens one in your browser", argumentHint: "", immediate: true, isHidden: false },
   { type: "local-jsx", name: "schedule", aliases: [], description: "Show the schedules. With words, make a new one", argumentHint: "[what and when]", immediate: false, isHidden: false, promptWithArgs: true },
   { type: "local", name: "seats", aliases: [], description: "Show or set how many model calls can run at the same time", argumentHint: "[auto | <number>]", immediate: false, isHidden: false, runsHeadless: true },
   { type: "local", name: "sessions", aliases: [], description: "Open the Session Manager, or the session with this id or title", argumentHint: "[<session-id | title>]", immediate: false, isHidden: false, uiRouteAlias: "concourse" },

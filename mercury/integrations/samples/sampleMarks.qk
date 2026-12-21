@@ -77,7 +77,7 @@ function verdictWord(verdict: sampleContracts.SampleVerdict): string {
 
 function formatMarksMessage(title: string, marks: sampleContracts.SampleMarksV1): string {
   const k = marks.pins.length
-  let lines = [`Marks on ${title} v${marks.version}: ${k} ${k == 1 ? "pin" : "pins"}${itemGap.GAP}${marks.note != "" ? "1 note" : "no note"}${itemGap.GAP}${verdictWord(marks.verdict)}`]
+  let lines = [`Marks on ${title} v${marks.version}: ${k} ${k == 1 ? "pin" : "pins"} \u{b7} ${marks.note != "" ? "1 note" : "no note"} \u{b7} ${verdictWord(marks.verdict)}`]
   for (const pin of marks.pins) {
     lines.push(`- at ${pin.target}: ${pin.text}`)
   }

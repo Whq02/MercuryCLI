@@ -174,8 +174,8 @@ function circleMark(given: Map<string, string>): string {
 }
 
 const DOTS = [0xb7, 0x2219, 0x22c5]
-const MODEL_TEXT = ["mercury/model-text/", "mercury/prompts.qk", "mercury/tools/", "mercury/integrations/resources/", "mercury/integrations/ide/", "mercury/integrations/mcp-shapes/", "mercury/integrations/skills/bundled/mercuryDocsPages.qk", "mercury/sessions/mneme/", "mercury/sessions/walkthrough/", "mercury/engine/attachments/", "mercury/engine/compaction/", "mercury/crew/agent-results/", "mercury/permissions/capability/"]
-const READS_DOTS = ["mercury/commands/context/contextCommand.qk", "mercury/screen/renderer/terminal-session/widthProbe.qk", "mercury/screen/boot-face/splashCore.qk", "mercury/screen/cockpit-gauges/helmLanesModel.qk", "mercury/models/hosting/recipesFile.qk", "mercury/engine/requests/apiErrorPrefix.qk"]
+const MODEL_TEXT = ["mercury/model-text/", "mercury/prompts.qk", "mercury/tools/", "mercury/integrations/resources/", "mercury/integrations/ide/", "mercury/integrations/mcp-shapes/", "mercury/integrations/skills/bundled/mercuryDocsPages.qk", "mercury/sessions/mneme/", "mercury/sessions/walkthrough/", "mercury/engine/attachments/", "mercury/engine/compaction/", "mercury/integrations/samples/sampleMarks.qk", "mercury/crew/agent-results/", "mercury/permissions/capability/"]
+const READS_DOTS = ["mercury/commands/context/contextCommand.qk", "mercury/screen/renderer/terminal-session/widthProbe.qk", "mercury/screen/boot-face/splashCore.qk", "mercury/screen/cockpit-gauges/helmLanesModel.qk", "mercury/models/hosting/recipesFile.qk", "mercury/engine/requests/apiErrorPrefix.qk", "mercury/integrations/samples/renderDoc.qk"]
 
 function middleDot(given: Map<string, string>): string {
   let needles: string[] = []

@@ -157,5 +157,6 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
   const searched = { ...framed, rows: useChatSearch.highlighted(framed.rows, drawn.zones, shown, pane.shifted(middle.pane, lanesW), a.columns) }
   const backdrop = a.state.composer.surface?.kind == "rewind" ? null : seen ?? raised
   const frame = backdrop == null || target == null ? searched : { ...searched, rows: recessBackdrop.applyRecessPass(searched.rows, a.columns, backdrop, target) }
-  return { frame, zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, unfit: surface == null && raised != null && !PopupGutter.fits(raised), slot: crewSlot, helm }
+  const sheet = surface != null || modal != null || card != null
+  return { frame, zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, unfit: !sheet && raised != null && !PopupGutter.fits(raised), slot: crewSlot, helm }
 }
