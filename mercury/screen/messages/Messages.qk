@@ -20,7 +20,7 @@ type Row =
   | { kind: "echo", text: string }
   | { kind: "view", text: string }
   | { kind: "fault", at: int | null, text: string }
-  | { kind: "retry", retry: streamToScreen.Retrying }
+  | { kind: "retry", status: int, retry: streamToScreen.Retrying }
   | { kind: "attachment", attachment: string, fields: json.Value }
   | { kind: "bash-input", at: int | null, text: string, id: string }
   | { kind: "bash-output", text: string }
@@ -625,8 +625,9 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     }
   }
   const retry = live.retry
-  if (retry != null && retry.message != "") {
-    w.rows.push({ kind: "retry", retry })
+  const status = retry?.status
+  if (retry != null && status != null) {
+    w.rows.push({ kind: "retry", status, retry })
   }
   for (let rest = noticed; rest < notices.length; rest += 1) {
     const pending = notices[rest].pending
@@ -1316,7 +1317,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "attachment":
       body = AttachmentMessage.AttachmentMessage(tok, row.attachment, row.fields, verbose, verbose, width)
     case "retry":
-      body = SystemAPIErrorMessage.SystemAPIErrorMessage(tok, theme, row.retry, now, verbose, width)
+      body = SystemAPIErrorMessage.SystemAPIErrorMessage(row.status, row.retry, now, width)
     case "notice":
       const detail = row.detail
       body = detail == null ? SystemTextMessage.renderFallbackSystemRow(tok, row.level, row.text, verbose, width) : SystemTextMessage.recoveryRow(row.text, detail, verbose, width)

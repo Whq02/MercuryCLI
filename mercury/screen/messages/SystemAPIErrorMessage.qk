@@ -1,45 +1,6 @@
-const MAX_ERROR_LENGTH = 1000
-
-let timeoutEnv: string | null = null
-
-door function settle(raw: string | null) {
-  timeoutEnv = raw
-}
-
-door function timeoutEnvRaw(): string | null {
-  return timeoutEnv
-}
-
-function detect() uses shell {
-  settle(flagRegistry.flagEnv("MERCURY_API_TIMEOUT_MS"))
-}
-
-function SystemAPIErrorMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, retry: streamToScreen.Retrying, now: int, verbose: bool, width: int): string[] {
+function SystemAPIErrorMessage(status: int, retry: streamToScreen.Retrying, now: int, width: int): string[] {
   const countdownMs = min(max(0, (now - retry.at) / 1000 * 1000), max(0, ((retry.waitMs + 999) / 1000) * 1000))
   const remainingSeconds = max(0, (retry.waitMs - countdownMs + 500) / 1000)
-  const rawBody = wrap.plain(retry.message)
-  const truncated = !verbose && rawBody.length > MAX_ERROR_LENGTH
-  const body = truncated ? `${rawBody.slice(0, utf8.start(rawBody, MAX_ERROR_LENGTH))}\u{2026}` : rawBody
-  const raw = timeoutEnvRaw() ?? ""
-  const parsedTimeoutMs = envValidation.apiTimeoutMsOverride(raw)
-  const lower = rawBody.toLowerCase()
-  const looksLikeTimeout = lower.includes("timeout") || lower.includes("timed out") || lower.includes("time out") || lower.includes("timedout")
-  let timeoutHint = ""
-  if (raw.trim() != "") {
-    timeoutHint = parsedTimeoutMs == null
-      ? `${itemGap.GAP}MERCURY_API_TIMEOUT_MS=${raw} is not a whole number of milliseconds \u{2014} unset it or set e.g. 120000`
-      : `${itemGap.GAP}MERCURY_API_TIMEOUT_MS=${parsedTimeoutMs}ms, try increasing it`
-  } else if (looksLikeTimeout) {
-    timeoutHint = `${itemGap.GAP}slow link? set MERCURY_API_TIMEOUT_MS (current budget ${envValidation.DEFAULT_API_BUDGET_MS}ms)`
-  }
-  const statusLine = remainingSeconds == 0
-    ? `Retrying now\u{2026} (attempt ${retry.attempt}/${retry.total})`
-    : `Retrying in ${remainingSeconds} ${remainingSeconds == 1 ? "second" : "seconds"}\u{2026} (attempt ${retry.attempt}/${retry.total})`
-  let lines = [color.paint(`${glyphs.GLYPH.failed} ${body}`, tok.failure)]
-  if (truncated) {
-    lines.push(CtrlOToExpand.CtrlOToExpand(false))
-  }
-  lines.push(color.paint(`${statusLine}${timeoutHint}`, theme.subtle))
-  lines.push(ThemedText.dimColor("Reporting this? /export <name> writes the whole conversation to a file."))
-  return MessageResponse.MessageResponse(lines.join("\n"), width, 0)
+  const when = remainingSeconds == 0 ? "now" : `in ${remainingSeconds} ${remainingSeconds == 1 ? "second" : "seconds"}`
+  return MessageResponse.MessageResponse(ThemedText.dimColor(`The provider did not take this request (${status}). Retrying ${when}\u{2026} (attempt ${retry.attempt} of ${retry.total})`), width, 0)
 }

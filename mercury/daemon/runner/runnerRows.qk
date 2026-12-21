@@ -476,7 +476,6 @@ function retrying(fault: dialog.Fault, delayMs: int, attempt: int, total: int, n
   let fields: Map<string, json.Value> = { state: jsonvalue.text("retry"), attempt: jsonvalue.number(attempt), of: jsonvalue.number(total), since_ms: jsonvalue.number(now), reason: jsonvalue.text(streamIdleBudget.retryReasonWords(status, fault.message)), delay_ms: jsonvalue.number(delayMs) }
   if (status != null) {
     fields.set("http_status", jsonvalue.number(status))
-    fields.set("detail", jsonvalue.text(apiErrorDetails.retryDetail(fault)))
   }
   waitingFields(fields, now)
 }
