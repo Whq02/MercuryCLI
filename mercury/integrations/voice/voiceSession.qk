@@ -4,7 +4,7 @@ type VoiceReceipt = { seq: int, text: string, tone: "info" | "error" }
 
 type VoiceSnapshot = { enabled: bool, phase: VoicePhase, startedAt: int | null, receipt: VoiceReceipt | null }
 
-type Take = { capture: capture.CaptureHandle, stream: int, transcriber: string }
+type Take = { capture: capture.CaptureHandle, stream: int, transcriber: string, road: VoiceRoad }
 
 type VoiceToggleOutcome = { kind: "started" | "stopping" | "busy" | "refused", text: string }
 
@@ -17,7 +17,6 @@ type StreamErrorNotice = { kind: "fatal", text: string } | { kind: "transient", 
 const HOLD_TO_TALK_MS = 1000
 const HOLD_WORDS = "hold space for 1 s to speak, release it to stop, esc cancels"
 const NO_REPEAT_WORDS = "/voice starts and stops a take without the key \u{2014} the road for a terminal whose key repeat is off (a held key that never repeats cannot open a take)"
-const RECORDING_FOOTER = `recording${itemGap.GAP}release space to stop${itemGap.GAP}esc cancels`
 const TRANSCRIBING_FOOTER = "transcribing\u{2026}"
 const VOICE_OFF_RECEIPT = "voice input is off \u{2014} /voice on turns it on; then hold space for 1 s to speak, release it to stop, esc cancels"
 const ALREADY_RECORDING_RECEIPT = "already recording \u{2014} /voice again or esc ends the take"
@@ -296,7 +295,7 @@ function preroll() uses files, shell, clock, random, screen {
         transcribe.cancelStream(stream)
         return
       }
-      setActive({ capture: handle, stream, transcriber: choice.label })
+      setActive({ capture: handle, stream, transcriber: choice.label, road: "hold" })
       armCleanup()
     },
     _ => {}
@@ -317,6 +316,22 @@ door function liveWords(): transcribe.LiveWords | null {
   return transcribe.liveWords(take.stream)
 }
 
+function stopWords(road: VoiceRoad): string {
+  return road == "command" ? "/voice again stops it" : "release space to stop"
+}
+
+function startedWords(take: Take): string {
+  return `recording \u{2014} ${stopWords(take.road)}, esc cancels (${take.transcriber} transcribes)`
+}
+
+function recordingFooter(): string | null {
+  const take = activeTake()
+  if (current().phase != "recording" || take == null) {
+    return null
+  }
+  return `recording${itemGap.GAP}${stopWords(take.road)}${itemGap.GAP}esc cancels`
+}
+
 function startVoiceCapture(road: VoiceRoad): VoiceToggleOutcome uses files, shell, clock, random, screen {
   const phase = current().phase
   if (phase == "transcribing") {
@@ -332,7 +347,7 @@ function startVoiceCapture(road: VoiceRoad): VoiceToggleOutcome uses files, shel
     publish(voiceInputEnabled(), "recording", rolling.capture.startedAt)
     watchBound(rolling)
     debugLog.logForDebugging(`voice: capture started on vendored at the press; transcriber on-device (${rolling.transcriber})`, "debug")
-    return { kind: "started", text: `recording \u{2014} release space to stop, esc cancels (${rolling.transcriber} transcribes)` }
+    return { kind: "started", text: startedWords(rolling) }
   }
   if (!voiceInputEnabled()) {
     return refuse(VOICE_OFF_RECEIPT)
@@ -364,14 +379,13 @@ function startVoiceCapture(road: VoiceRoad): VoiceToggleOutcome uses files, shel
     transcribe.cancelStream(stream)
     return refuse(e.message)
   }
-  const take: Take = { capture: handle, stream, transcriber: choice.label }
+  const take: Take = { capture: handle, stream, transcriber: choice.label, road }
   setActive(take)
   armCleanup()
   publish(voiceInputEnabled(), "recording", handle.startedAt)
   watchBound(take)
   debugLog.logForDebugging(`voice: capture started on vendored; transcriber on-device (${choice.label})`, "debug")
-  const stop = road == "command" ? "/voice again stops it, esc cancels" : "release space to stop, esc cancels"
-  return { kind: "started", text: `recording \u{2014} ${stop} (${choice.label} transcribes)` }
+  return { kind: "started", text: startedWords(take) }
 }
 
 function cancelVoiceCapture(notify: bool = true): bool uses files, shell, clock {

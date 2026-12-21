@@ -8,11 +8,11 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
   if (c.pasting) {
     return [footerLeftSideView.dim("pasting text\u{2026}")]
   }
-  const phase = voiceSession.current().phase
-  if (phase == "recording") {
-    return [color.paint(glyphs.GLYPH.recording, tokens.failure) + " " + voiceSession.RECORDING_FOOTER]
+  const recording = voiceSession.recordingFooter()
+  if (recording != null) {
+    return [color.paint(glyphs.GLYPH.recording, tokens.failure) + " " + recording]
   }
-  if (phase == "transcribing") {
+  if (voiceSession.current().phase == "transcribing") {
     return [footerLeftSideView.dim(voiceSession.TRANSCRIBING_FOOTER)]
   }
   if (facts.busy) {
