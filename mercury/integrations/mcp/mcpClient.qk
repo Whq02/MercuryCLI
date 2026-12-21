@@ -36,7 +36,7 @@ let watching = false
 let toolRead = -1
 let toolRevision = 0
 let seenRevision = 0
-cache(64) let listReads: Map<string, int> = new Map()
+cache(64) let listReads: Map<string, clock.Awake> = new Map()
 let clientsChanged = 0
 let terminalStreaks: Map<string, int> = new Map()
 
@@ -937,12 +937,12 @@ door function watchLists() uses files, network, shell, clock, random, secrets, s
   }
 }
 
-door function lastListRead(key: string): int {
-  return listReads.get(key) ?? 0
+door function lastListRead(key: string): clock.Awake | null {
+  return listReads.get(key)
 }
 
-door function noteListRead(key: string, at: int) {
-  listReads.set(key, at)
+door function noteListRead(key: string) {
+  listReads.set(key, clock.awake())
 }
 
 function refreshList(name: string, kind: string) uses files, network, shell, clock, random, secrets, screen {
@@ -951,7 +951,8 @@ function refreshList(name: string, kind: string) uses files, network, shell, clo
     return
   }
   const key = `${name}\t${kind}`
-  const wait = lastListRead(key) + LIST_READ_FLOOR_MS - clock.now()
+  const last = lastListRead(key)
+  const wait = last == null ? 0 : last + LIST_READ_FLOOR_MS - clock.awake()
   if (wait > 0) {
     clock.sleep(wait)
   }
@@ -962,7 +963,7 @@ function refreshList(name: string, kind: string) uses files, network, shell, clo
   } else {
     keepResources(name, fetchList(found, "resources/list", "resources"))
   }
-  noteListRead(key, clock.now())
+  noteListRead(key)
 }
 
 function readChangedTools(names: string[]): int uses files, network, shell, clock, random, secrets, screen {
