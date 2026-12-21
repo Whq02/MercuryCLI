@@ -317,7 +317,7 @@ function ownRoots(): Roots uses files, shell {
     roots.push(root)
     roots.push(realForm(root))
   }
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("window")
   let temps: string[] = []
   const named: (string | null)[] = [mercuryTempDir.getMercuryTempDir(), filesPath.tmpdir(), env.get("TMPDIR"), flagRegistry.flagEnv("MERCURY_TMPDIR"), env.get("TEMP"), env.get("TMP"), "/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"]
   for (const temp of named) {
@@ -376,7 +376,7 @@ function expandKnown(text: string, cwd: string | null): string | null uses files
     out = home + out.slice(1)
   }
   out = regex.replace(HOME_VARIABLE, out, spelled(home))
-  out = regex.replace(TEMP_VARIABLE, out, spelled(hostEnv.hostEnv().get("TMPDIR") ?? filesPath.tmpdir()))
+  out = regex.replace(TEMP_VARIABLE, out, spelled(hostEnv.hostEnv("window").get("TMPDIR") ?? filesPath.tmpdir()))
   if (regex.test(PWD_VARIABLE, out)) {
     if (cwd == null) {
       return null

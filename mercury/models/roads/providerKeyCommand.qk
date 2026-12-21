@@ -116,7 +116,7 @@ function failed(message: string, at: int): Outcome uses files, shell, clock, ran
 function runCommandSync(command: string, label: string, timedOut: string): Outcome uses files, shell, clock, random, screen {
   const now = clock.now()
   try {
-    const result = shell.run({ command, timeout: KEY_COMMAND_TIMEOUT_MS, env: subprocessEnv.subprocessEnv(false) })
+    const result = shell.run({ command, timeout: KEY_COMMAND_TIMEOUT_MS, env: subprocessEnv.subprocessEnv("own", false) })
     if (result.code != 0) {
       const stderr = result.stderr.trim()
       return failed(`${label} exited with code ${result.code}${stderr == "" ? "" : `: ${stderr}`}`, now)

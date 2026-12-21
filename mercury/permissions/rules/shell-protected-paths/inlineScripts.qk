@@ -49,7 +49,7 @@ function joinedWith(script: string, pattern: regex.Regex, quoteGroup: int, restG
 }
 
 function normalizeInlineScript(script: string): string uses files, shell {
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("window")
   const ownHome = env.get("HOME") ?? ""
   const home = (ownHome != "" ? ownHome : (env.get("USERPROFILE") ?? "")).split("\\").join("/")
   const config = (envUtils.getMercuryHome() ?? "").split("\\").join("/")

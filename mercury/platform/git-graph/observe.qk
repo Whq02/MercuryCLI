@@ -64,7 +64,7 @@ door function keepVersion(version: int[]) {
 }
 
 function gitEnv(): Map<string, string> uses files, shell {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   env.set("GIT_OPTIONAL_LOCKS", "0")
   return env
 }

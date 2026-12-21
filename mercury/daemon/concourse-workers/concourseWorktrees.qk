@@ -63,7 +63,7 @@ function workspaceKindOf(workspaceId: string): string uses files {
 function git(cwd: string, args: string[]): GitAnswer uses files, shell {
   const argv = spawnArgs.gitArgs(["-C", cwd].concat(args), cwd)
   let env: Map<string, string> = new Map()
-  for (const [name, value] of shell.environ()) {
+  for (const [name, value] of hostEnv.hostEnv("own")) {
     env.set(name, value)
   }
   env.set("GIT_OPTIONAL_LOCKS", "0")

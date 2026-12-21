@@ -18,13 +18,13 @@ function runProgram(argv: string[], cwd: string, env: Map<string, string>, timeo
 }
 
 function runGitProgram(argv: string[], cwd: string, timeout: int): GitRun uses files, shell {
-  return runProgram(argv, cwd, subprocessEnv.subprocessEnv(false), timeout, "")
+  return runProgram(argv, cwd, subprocessEnv.subprocessEnv("own", false), timeout, "")
 }
 
 function runGit(args: string[], cwd: string, suppressPrompts: bool, env: Map<string, string> | null): GitRun uses files, shell {
-  let given = env ?? subprocessEnv.subprocessEnv(false)
+  let given = env ?? subprocessEnv.subprocessEnv("own", false)
   if (suppressPrompts) {
-    let quiet = subprocessEnv.subprocessEnv(false)
+    let quiet = subprocessEnv.subprocessEnv("own", false)
     quiet.set("GIT_TERMINAL_PROMPT", "0")
     quiet.set("GIT_ASKPASS", "")
     for (const key of (env ?? new Map()).keys()) {
@@ -32,7 +32,7 @@ function runGit(args: string[], cwd: string, suppressPrompts: bool, env: Map<str
     }
     given = quiet
   } else if (env != null) {
-    let whole = subprocessEnv.subprocessEnv(false)
+    let whole = subprocessEnv.subprocessEnv("own", false)
     for (const key of env.keys()) {
       whole.set(key, env.get(key) ?? "")
     }

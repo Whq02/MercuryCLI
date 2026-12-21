@@ -601,7 +601,7 @@ function ignoredEntriesOf(sourceRoot: string, worktreePath: string): string[] us
     }
     return kept
   }
-  const checked = worktreeGit.runProgram([gitExe.gitExe(), "check-ignore", "--stdin", "-z"], worktreePath, subprocessEnv.subprocessEnv(false), CARRY_LISTING_TIMEOUT_MS, entries.join("\0"))
+  const checked = worktreeGit.runProgram([gitExe.gitExe(), "check-ignore", "--stdin", "-z"], worktreePath, subprocessEnv.subprocessEnv("own", false), CARRY_LISTING_TIMEOUT_MS, entries.join("\0"))
   return checked.code == 0 ? checked.stdout.split("\0").filter(entry => entry != "") : []
 }
 
@@ -1509,10 +1509,10 @@ function runTmuxSync(args: string[], cwd: string, inherit: bool): TmuxRun uses f
   const line = `${cwd != "" ? `cd ${shellQuote.quoteOne(cwd)} && ` : ""}${shellQuote.quote(["tmux", ...args])}${inherit ? " < /dev/tty > /dev/tty 2>&1" : " < /dev/null 2>/dev/null"}`
   try {
     if (inherit) {
-      const out = shell.run({ command: line, env: hostEnv.hostEnv() })
+      const out = shell.run({ command: line, env: hostEnv.hostEnv("own") })
       return { status: out.code, stdout: "" }
     }
-    const out = shell.run({ command: line, timeout: 15000, env: hostEnv.hostEnv() })
+    const out = shell.run({ command: line, timeout: 15000, env: hostEnv.hostEnv("own") })
     return { status: out.code, stdout: out.stdout }
   } catch (e: shell.TimedOut | shell.NotStarted) {
     return { status: 1, stdout: "" }

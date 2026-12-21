@@ -83,7 +83,7 @@ function applyStartupConfigEnvironment() uses files, shell {
 }
 
 function configEnvironmentIsApplied(): bool uses files, shell {
-  const env = subprocessEnv.subprocessEnv(false)
+  const env = subprocessEnv.subprocessEnv("own", false)
   return settingsEnvironmentValues().every(entry => env.get(entry.key) == entry.value)
 }
 

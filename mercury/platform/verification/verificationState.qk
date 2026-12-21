@@ -192,7 +192,7 @@ function scanRecord(cwd: string): TreeScanRecord | null uses files, shell {
   }
   let rec: TreeScanRecord | null = null
   try {
-    const env = subprocessEnv.subprocessEnv(false)
+    const env = subprocessEnv.subprocessEnv("own", false)
     const lines = gitText(cwd, env, SHAPE_PROBE).split("\n").map(line => line.trim())
     const objects = lines.length > 1 ? lines[1] : ""
     const gitDir = lines.length > 2 ? lines[2] : ""
@@ -230,7 +230,7 @@ function scanRecord(cwd: string): TreeScanRecord | null uses files, shell {
 }
 
 function scanEnv(rec: TreeScanRecord): Map<string, string> uses files, shell {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   env.set("GIT_INDEX_FILE", rec.indexFile)
   env.set("GIT_OBJECT_DIRECTORY", rec.objectsDir)
   env.set("GIT_ALTERNATE_OBJECT_DIRECTORIES", rec.repoObjects)

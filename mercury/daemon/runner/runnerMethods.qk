@@ -39,10 +39,30 @@ function credentialsChanged() uses files, shell {
   crewAccountChange.noteCrewAccountChange()
 }
 
+function windowEnvironmentArrived(params: json.Value) uses files {
+  const env = windowEnvironments.parsed(wirecore.at(params, "environment"))
+  if (env == null) {
+    return
+  }
+  const windows = files.system() == "windows"
+  let startable: Map<string, string> = new Map()
+  let names: string[] = []
+  for (const [name, value] of env) {
+    const key = windows ? name.toUpperCase() : name
+    if (name == "" || name.includes("=") || name.includes("\0") || value.includes("\0") || names.includes(key)) {
+      continue
+    }
+    names.push(key)
+    startable.set(name, value)
+  }
+  hostEnv.windowTaken(startable)
+}
+
 function bindRunnerMethods(p: int) {
   peer.onNotification(p, sessionVerbs.runnerName("credentialsChanged"), _params => credentialsChanged())
   peer.onNotification(p, sessionVerbs.runnerName("typing"), params => idleRefresh.typing(wirecore.text(params, "session_id")))
   peer.onNotification(p, sessionVerbs.runnerName("extensionsChanged"), _params => noteReload())
+  peer.onNotification(p, sessionVerbs.runnerName("windowEnvironment"), params => windowEnvironmentArrived(params))
   for (const name of runnerArms.ARMED) {
     peer.onRequest(p, name, asked => runnerArms.arm(name, asked))
   }

@@ -148,7 +148,7 @@ function runPowerShell(script: string, extra: Map<string, string>): string | nul
   if (exe == null) {
     return null
   }
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   for (const [key, value] of extra) {
     env.set(key, value)
   }

@@ -121,7 +121,7 @@ function parseStatusPaths(porcelain: string): string[] {
 }
 
 function readModifiedFiles(root: string): string[] uses files, shell {
-  const result = git.execGit(root, [gitExe.gitExe(), "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"].concat(projectBoundary.projectScopePathspec(root)), subprocessEnv.subprocessEnv(false), STATUS_TIMEOUT_MS)
+  const result = git.execGit(root, [gitExe.gitExe(), "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"].concat(projectBoundary.projectScopePathspec(root)), subprocessEnv.subprocessEnv("own", false), STATUS_TIMEOUT_MS)
   if (result.fault != null || result.status != 0) {
     return []
   }

@@ -1,7 +1,7 @@
 failure Missing { command: string }
 
 function runFfmpeg(args: string[], limitMs: int): shell.Output uses files, shell fails Missing | shell.TimedOut {
-  const done = shell.run(["ffmpeg", ...args], { timeout: limitMs, env: subprocessEnv.subprocessEnv(false) }) catch {
+  const done = shell.run(["ffmpeg", ...args], { timeout: limitMs, env: subprocessEnv.subprocessEnv("own", false) }) catch {
     shell.NotStarted => fail Missing { command: "ffmpeg" }
   }
   return done

@@ -218,7 +218,7 @@ function stepCommand(step: journeyContracts.JourneyStep, ctx: StepContext): Step
   argv.push(...(step.args ?? []))
   let done: shell.Output = { code: 0, stdout: "", stderr: "" }
   try {
-    done = shell.run(argv, { cwd, timeout, env: subprocessEnv.subprocessEnv(false) })
+    done = shell.run(argv, { cwd, timeout, env: subprocessEnv.subprocessEnv("window", false) })
   } catch (e: shell.TimedOut) {
     return { ok: false, detail: `command timed out after ${timeout}ms (killed)` }
   } catch (e: shell.NotStarted) {

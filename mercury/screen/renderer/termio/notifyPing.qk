@@ -23,7 +23,7 @@ function sanitizePingMessage(message: string): string {
 }
 
 function wrapForMultiplexer(sequence: string): string uses shell {
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("own")
   if ((env.get("TMUX") ?? "") != "") {
     return `${ESC}Ptmux;${sequence.split(ESC).join(ESC + ESC)}${ST}`
   }

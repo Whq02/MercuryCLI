@@ -175,7 +175,7 @@ function confinedVerification(command: string, worktree: string, receipt: string
     const mktemp = paths.join(style, bin, "mktemp")
     files.write(mktemp, "#!/bin/sh\nexec /usr/bin/mktemp -p \"${TMPDIR:?}\" \"$@\"\n")
     files.chmod(mktemp, 0o700)
-    environment.push(`PATH=${bin}:${hostEnv.hostEnv().get("PATH") ?? ""}`)
+    environment.push(`PATH=${bin}:${hostEnv.hostEnv("window").get("PATH") ?? ""}`)
   }
   const inner = `cd ${shellQuote.quote([worktree])} && env ${shellQuote.quote(environment)} ${command}`
   if (system == "macos") {

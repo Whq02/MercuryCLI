@@ -134,7 +134,7 @@ function canCloneHere(): bool uses files, shell {
 }
 
 function machineCpTakesReflink(): bool uses files, shell {
-  const path = hostEnv.hostEnv().get("PATH") ?? ""
+  const path = hostEnv.hostEnv("own").get("PATH") ?? ""
   const held = cpAnswer(path)
   if (held != null) {
     return held
@@ -374,7 +374,7 @@ function clonefileEach(jobs: HelperJob[], answerBoundMs: int): int[] | null uses
 function clonefileBatch(jobs: HelperJob[], answerBoundMs: int): int[] | null uses files, shell, clock, random, screen {
   let answer = ""
   try {
-    const child = shell.start([OSASCRIPT, "-l", "JavaScript", "-e", CLONEFILE_SCRIPT], { env: subprocessEnv.subprocessEnv(false) })
+    const child = shell.start([OSASCRIPT, "-l", "JavaScript", "-e", CLONEFILE_SCRIPT], { env: subprocessEnv.subprocessEnv("own", false) })
     shell.write(child, `[${jobs.map(jobJson).join(",")}]`)
     const out = shell.wait(child, answerBoundMs)
     if (out.code != 0) {
@@ -1117,7 +1117,7 @@ function discardSetAside(aside: string) uses files, shell, clock, random, screen
   }
   const quoted = q(aside)
   try {
-    shell.detach(`if [ -d ${quoted} ]; then rm -rf ${quoted} 2>/dev/null || { find ${quoted} -type d -exec chmod 700 {} + 2>/dev/null; rm -rf ${quoted}; }; else rm -f ${quoted}; fi`, { env: subprocessEnv.subprocessEnv(false) })
+    shell.detach(`if [ -d ${quoted} ]; then rm -rf ${quoted} 2>/dev/null || { find ${quoted} -type d -exec chmod 700 {} + 2>/dev/null; rm -rf ${quoted}; }; else rm -f ${quoted}; fi`, { env: subprocessEnv.subprocessEnv("own", false) })
   } catch (e: shell.NotStarted) {
     removeTree(aside)
   }

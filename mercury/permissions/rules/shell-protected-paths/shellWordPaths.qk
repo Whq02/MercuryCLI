@@ -144,7 +144,7 @@ function credentialStoreBehind(path: string, cwd: string, command: string): Stor
   }
   const unknown = word.slice(first.start, first.end)
   const folder = regex.find(UNKNOWN_FOLDER, word, 0)
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("window")
   let homes: string[] = []
   for (const home of [env.get("HOME") ?? "", env.get("USERPROFILE") ?? "", filesPath.homedir(), envUtils.getAuthScope() ?? ""].concat(envUtils.homesGuarded())) {
     if (home == null || home == "") {

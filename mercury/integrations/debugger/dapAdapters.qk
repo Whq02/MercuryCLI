@@ -150,7 +150,7 @@ function pycachePrefix(): string | null uses files, shell {
 }
 
 function pythonSpawnEnv(): Map<string, string> uses files, shell {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("window", false)
   const prefix = pycachePrefix()
   if (prefix != null) {
     env.set("PYTHONPYCACHEPREFIX", prefix)
@@ -809,7 +809,7 @@ function phpDebugPreflight(): string uses files, shell {
   if (php == "") {
     return prompts.DAP_NO_PHP
   }
-  const probe = catch shell.run([php, "-m"], { timeout: 5000, env: subprocessEnv.subprocessEnv(false) })
+  const probe = catch shell.run([php, "-m"], { timeout: 5000, env: subprocessEnv.subprocessEnv("window", false) })
   return probe.ok && probe.value.code == 0 && regex.test(XDEBUG_MODULE, probe.value.stdout) ? "" : prompts.DAP_PHP_NEEDS_XDEBUG
 }
 
@@ -829,7 +829,7 @@ function bashCompatible(bash: string): bool uses files, shell {
   if (memo != null) {
     return memo
   }
-  const probe = catch shell.run([bash, "--version"], { timeout: 5000, env: subprocessEnv.subprocessEnv(false) })
+  const probe = catch shell.run([bash, "--version"], { timeout: 5000, env: subprocessEnv.subprocessEnv("window", false) })
   let compatible = false
   if (probe.ok && probe.value.code == 0) {
     const m = regex.find(BASH_VERSION, probe.value.stdout, 0)

@@ -964,7 +964,7 @@ function innerProps(port: int): json.Value uses network {
 
 function childEnv(): Map<string, string> uses files, shell {
   let out: Map<string, string> = new Map()
-  for (const [key, value] of subprocessEnv.subprocessEnv(false)) {
+  for (const [key, value] of subprocessEnv.subprocessEnv("own", false)) {
     if (!key.startsWith("LLAMA_ARG_") && key != "LLAMA_API_KEY") {
       out.set(key, value)
     }

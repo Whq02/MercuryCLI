@@ -195,7 +195,7 @@ function leadingMarkerHit(re: regex.Regex, head: string): MarkerHit | null {
 }
 
 function windowsRemovalPatterns(): regex.Regex[] uses shell {
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("window")
   const profile = env.get("USERPROFILE") ?? ""
   const home = withoutTrailing(slashed(profile != "" ? profile : env.get("HOME") ?? ""), ["/"])
   function escape(path: string): string {
@@ -289,7 +289,7 @@ function homePatterns(): HomePatterns uses files, shell {
 }
 
 function pipelineRemovalPattern(): regex.Regex | null uses files, shell {
-  const profile = hostEnv.hostEnv().get("USERPROFILE") ?? ""
+  const profile = hostEnv.hostEnv("window").get("USERPROFILE") ?? ""
   const spellings = [...wardHomes(), profile].filter(spelling => spelling != "")
   const roots = [...windowsRemovalTargetsFixed(), "\\/(?:Users|home)(?:\\/[^\\/\\s\"']+)?", "\\/root", ...spellings.map(spelling => escapeHomePattern(spelling))]
   const target = `\\s["']?(?:${roots.join("|")})[/\\\\]*\\*?["']?(?=\\s|\$|[|])`
@@ -297,7 +297,7 @@ function pipelineRemovalPattern(): regex.Regex | null uses files, shell {
 }
 
 function ownHomeNames(): string[] uses files, shell {
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("window")
   let names: string[] = []
   for (const spelling of [...wardHomes(), env.get("USERPROFILE") ?? "", env.get("HOME") ?? ""]) {
     const parts = regex.split(PATH_BREAK, withoutTrailing(spelling, ["/", "\\"]))

@@ -177,7 +177,7 @@ function parseInterpreterProbe(command: string, behindShim: bool, ok: bool, stdo
 }
 
 function probeInterpreter(command: string): InterpreterProbe uses files, shell {
-  const env = subprocessEnv.subprocessEnv(false)
+  const env = subprocessEnv.subprocessEnv("window", false)
   const platform = files.system()
   const program = programs.resolveProgramInPath(command, env.get("PATH") ?? env.get("Path") ?? "", platform)
   const behindShim = platform == "windows" && program != null && regex.test(BATCH_SHIM, program)

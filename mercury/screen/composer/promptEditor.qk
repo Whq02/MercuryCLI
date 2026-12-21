@@ -37,7 +37,7 @@ function inTerminal(launch: Launch, gui: bool): Ran uses files, shell, screen, c
   chat.suspend()
   let ran: Ran = { started: true, code: 0, error: "" }
   try {
-    let env = shell.environ()
+    let env = hostEnv.hostEnv("own")
     for (const [name, value] of launch.extraEnv) {
       env.set(name, value)
     }

@@ -112,7 +112,7 @@ function open(): grammarFacility.LoadedEngine uses files, shell, network, clock 
 function start(engine: grammarFacility.LoadedEngine, confined: bool): Worker uses files, shell fails grammarFacility.Unavailable {
   const node = engine.node
   let channel = rpcChild.closed("length")
-  let env = subprocessEnv.languageServerEnv()
+  let env = subprocessEnv.languageServerEnv("own")
   compileCachePath.apply(env)
   const libraries = optionalAdapters.nodeLibraryPath()
   if (libraries != null) {

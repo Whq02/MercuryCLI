@@ -210,6 +210,7 @@ function paramsFit(name: string, params: json.Value): bool {
     case "schedule/edit": return v is ScheduleEditParams
     case "schedule/roster": return v is ScheduleRosterParams
     case "session/typing": return v is ClaimResult
+    case "session/window_environment": return nonEmpty(v, "session_id", 64) && jsonvalue.isMap(wirecore.at(v, "environment"))
     case "credentials/changed": return jsonvalue.isMap(v)
     case "extensions/changed": return jsonvalue.isMap(v)
     case "$/cancel_request": return positive(v, "request_id") && v is CancelRequestParams

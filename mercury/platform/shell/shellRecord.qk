@@ -115,7 +115,7 @@ function quoted(word: string): string {
 }
 
 function questionEnvironment(): Map<string, string> uses files, shell {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   for (const key of env.keys()) {
     const folded = hostSpawn.envVarKey(key, files.system())
     if (folded == "BASH_ENV" || folded == "ENV" || key.startsWith("BASH_FUNC_")) {

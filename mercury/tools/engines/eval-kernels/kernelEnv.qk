@@ -2,7 +2,7 @@ const SECRET_SUFFIX = regex.compile("(_API_KEY|_TOKEN|_SECRET|_PASSWORD|_CREDENT
 const DENIED = credentialEnvSpellings.childWithheldCredentialEnvVars().concat(["GH_TOKEN", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"])
 
 function buildKernelEnv(language: string): Map<string, string> uses shell, files {
-  let env = envStamps.scrubSessionEnvStamps(shell.environ()).env
+  let env = envStamps.scrubSessionEnvStamps(hostEnv.hostEnv("window")).env
   for (const key of env.keys()) {
     const upper = key.toUpperCase()
     if (upper.startsWith("OTEL_") || DENIED.includes(upper) || regex.test(SECRET_SUFFIX, upper)) {

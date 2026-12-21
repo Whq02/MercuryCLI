@@ -11,7 +11,7 @@ function fetchPrStatus(cwd: string): PrStatus | null uses files, shell {
   if (branch == defaultBranch || !gitFilesystem.branchIsOnARemote(cwd)) {
     return null
   }
-  const asked = git.execGit(cwd, ["gh", "pr", "view", "--json", "number,url,reviewDecision,isDraft,headRefName,state"], subprocessEnv.subprocessEnv(false), 5000)
+  const asked = git.execGit(cwd, ["gh", "pr", "view", "--json", "number,url,reviewDecision,isDraft,headRefName,state"], subprocessEnv.subprocessEnv("own", false), 5000)
   if (asked.fault != null || asked.status != 0 || asked.stdout.trim() == "") {
     return null
   }

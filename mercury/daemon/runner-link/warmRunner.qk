@@ -330,6 +330,7 @@ function claimWarmRunner(req: WarmClaimRequest): WarmClaimOutcome uses files, sh
     return declined(words)
   }
   dropEntry(req.workspaceId)
+  windowEnvironments.handOn(entry.short, req.sessionId)
   const patched = roster.patchSeatClaim(entry.short, { sessionId: req.sessionId, model: req.modelKey, modelSignOuts: req.modelSignOuts, effort: req.effort, respawnExtraArgv: ["--resume", req.sessionId], permissionMode: req.permissionMode, permissionModeTyped: req.permissionModeTyped })
   if (patched == null) {
     roster.kill(entry.short, "SIGTERM")

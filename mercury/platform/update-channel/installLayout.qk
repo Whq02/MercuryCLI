@@ -601,7 +601,7 @@ const HANDED_BY_THE_WINDOW = ["psmodulepath", "psexecutionpolicypreference"]
 
 function scriptPolicyEnv(): Map<string, string> uses files, shell {
   let env: Map<string, string> = new Map()
-  for (const [name, value] of subprocessEnv.subprocessEnv(false)) {
+  for (const [name, value] of subprocessEnv.subprocessEnv("own", false)) {
     if (!HANDED_BY_THE_WINDOW.includes(name.toLowerCase())) {
       env.set(name, value)
     }

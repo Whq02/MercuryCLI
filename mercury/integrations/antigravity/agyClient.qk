@@ -334,7 +334,7 @@ function startAgy(opts: AgyStartOptions): AgyClient uses files, shell, screen, n
     fail AgyError { message: acpProfile.ABORTED }
   }
   refuseWhenSuspended()
-  const env = subprocessEnv.subprocessEnv(false)
+  const env = subprocessEnv.subprocessEnv("own", false)
   const child = ndjsonChild.realNdjsonChild(opts.path, agyArgs(opts.mcpServers), opts.cwd, env)
   const aid = opened({ child, conn: 0, cwd: opts.cwd, mcpServers: opts.mcpServers, sessions: [], turnText: new Map(), asks: new Map(), aborted: [], asksMade: 0, exited: false, onUpdate: opts.onUpdate, onPermission: opts.onPermission, onExit: opts.onExit })
   connSet(aid, acpProfile.connect(child, requestHandler(aid), notificationHandler(aid)))

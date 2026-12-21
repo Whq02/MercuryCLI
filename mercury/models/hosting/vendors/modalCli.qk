@@ -38,7 +38,7 @@ function requireInstalled() uses files, shell fails hostStore.HostFailed {
 
 function cleanEnvironment(): Map<string, string> uses shell {
   let env: Map<string, string> = new Map()
-  for (const [key, value] of shell.environ()) {
+  for (const [key, value] of hostEnv.hostEnv("own")) {
     if (!key.toLowerCase().startsWith("modal_")) {
       env.set(key, value)
     }

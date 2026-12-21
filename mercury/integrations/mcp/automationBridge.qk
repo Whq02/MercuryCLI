@@ -165,7 +165,7 @@ function open(o: Options, opening: Opening) : string uses files, shell, screen, 
     peer.onRequest(p, "permission/request", _asked => denied())
   }
   const command = `cd ${shellQuote.quote([o.cwd])} && exec ${shellQuote.quote(argvOf(o, opening))}`
-  started(key, p, command, hostEnv.hostEnv())
+  started(key, p, command, hostEnv.hostEnv("own"))
   let host: Map<string, json.Value> = new Map()
   host.set("name", jsonvalue.text(opening.host))
   host.set("version", jsonvalue.text("1"))

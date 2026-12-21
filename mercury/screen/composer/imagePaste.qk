@@ -106,7 +106,7 @@ function saveClipboardImage(platform: string, path: string): bool uses files, sh
     return clipboard(["osascript", "-e", `set theFile to open for access POSIX file "${literal}" with write permission`, "-e", "write (the clipboard as \u{ab}class PNGf\u{bb}) to theFile", "-e", "close access theFile"])?.code == 0
   }
   if (platform == "win32") {
-    let env = shell.environ()
+    let env = hostEnv.hostEnv("own")
     env.set("MERCURY_CLIPBOARD_IMAGE", path)
     return clipboard(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Drawing; $img = Get-Clipboard -Format Image; if ($null -eq $img) { exit 1 }; $img.Save($env:MERCURY_CLIPBOARD_IMAGE, [System.Drawing.Imaging.ImageFormat]::Png); exit 0"], env)?.code == 0
   }

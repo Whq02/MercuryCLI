@@ -18,7 +18,7 @@ function inspectBoxMachine(target: SshTarget | null, os: string | null): BoxInsp
     }
     return { ok: true, text: said, said: "" }
   }
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   let words = ["/bin/sh", "-c", BOX_INSPECTION_SCRIPT]
   if (windows) {
     for (const key of env.keys()) {
@@ -40,7 +40,7 @@ function inspectBoxMachine(target: SshTarget | null, os: string | null): BoxInsp
 type HostKey = { path: string, publicKey: string }
 
 function keygen(args: string[]): string uses files, shell fails hostStore.HostFailed {
-  const ran = shell.run(spawnPlan.commandLineOf(args), { timeout: 60000, env: subprocessEnv.subprocessEnv(false) }) catch (e) {
+  const ran = shell.run(spawnPlan.commandLineOf(args), { timeout: 60000, env: subprocessEnv.subprocessEnv("own", false) }) catch (e) {
     fail hostStore.HostFailed { message: `ssh-keygen could not run: ${e}` }
   }
   if (ran.code != 0) {
@@ -220,7 +220,7 @@ function tail(text: string, chars: int): string {
 }
 
 function childEnv(command: string, given: Map<string, string> | null): Map<string, string> uses files, shell {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   if (given != null) {
     for (const key of given.keys()) {
       env.set(key, given.get(key) ?? "")
@@ -949,7 +949,7 @@ door function launchTunnel(key: string, program: string, args: string[]): int us
 }
 
 function tunnelWatch(key: string, program: string, args: string[]): int uses files, shell, clock {
-  const child = shell.start([program, ...args], { env: subprocessEnv.subprocessEnv(false) }) catch {
+  const child = shell.start([program, ...args], { env: subprocessEnv.subprocessEnv("own", false) }) catch {
     tunnelFailed(key, "ssh could not start.")
     return 0
   }

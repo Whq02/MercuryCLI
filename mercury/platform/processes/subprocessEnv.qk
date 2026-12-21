@@ -109,9 +109,9 @@ function deleteNames(mut env: Map<string, string>, names: string[], platform: st
   }
 }
 
-function subprocessEnv(stripProviderCredentials: bool): Map<string, string> uses files, shell {
+function subprocessEnv(whose: hostEnv.Whose, stripProviderCredentials: bool): Map<string, string> uses files, shell {
   const platform = files.system()
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv(whose)
   const scrubForCI = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_ENV_SCRUB"))
   const isolateCredentials = stripProviderCredentials || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION"))
   let flagged = false
@@ -203,10 +203,6 @@ function loginExportsCarried(exported: Map<string, string>): Map<string, string>
   return carried
 }
 
-function pathWithLoginEntries(own: string, carried: Map<string, string> | null): string uses files {
-  return hostSpawn.mergeLoginPath(own, carried, files.system())
-}
-
 function withLoginExports(env: Map<string, string>, carried: Map<string, string> | null, scrubbed: string[]): Map<string, string> uses files {
   if (carried == null) {
     return env
@@ -237,13 +233,16 @@ function withLoginExports(env: Map<string, string>, carried: Map<string, string>
   return changed ? gained : env
 }
 
-function languageServerEnv(): Map<string, string> uses files, shell {
-  let clone = subprocessEnv(false)
+function languageServerEnv(whose: hostEnv.Whose): Map<string, string> uses files, shell {
+  let clone = subprocessEnv(whose, false)
   deleteNames(clone, credentialEnvSpellings.childWithheldCredentialEnvVars(), files.system())
   return clone
 }
 
-function handedOnSecrets(stripProviderCredentials: bool): string[] uses files, shell {
+function handedOnSecrets(whose: hostEnv.Whose, stripProviderCredentials: bool): string[] uses files, shell {
+  if (hostEnv.carried(whose)) {
+    return []
+  }
   const platform = files.system()
   let withheld = [...ALWAYS_STRIP_TOKEN_VARS]
   if (stripProviderCredentials || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION"))) {

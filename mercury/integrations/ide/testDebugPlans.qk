@@ -39,7 +39,7 @@ type SourceTest = { nameParts: string[], line: int, column?: int }
 type RunnerPackage = { bin?: json.Value }
 
 function capture(bin: string, args: string[], cwd: string, timeoutMs: int): Captured uses files, shell, clock {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("window", false)
   env.set("NO_COLOR", "1")
   const run = childSettle.settleChildRun({ argv: [bin, ...args], cwd, env, timeoutMs, headCap: 0, tailCap: 0, apart: true })
   const ended = run.spawnError != null ? run.spawnError : run.timedOut ? `timed out after ${Math.round(timeoutMs / 1000)}s` : null

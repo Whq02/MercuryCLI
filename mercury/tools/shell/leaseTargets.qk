@@ -369,7 +369,7 @@ function tarForm(argv: string[]): ReadForm | null {
 
 function ran(program: string, args: string[], here: string, anyStatus: bool): string | null uses files, shell {
   try {
-    const out = shell.run({ command: `cd ${shellQuote.quoteOne(here)} && ${shellQuote.quote([program].concat(args))} </dev/null 2>/dev/null`, timeout: LIST_QUERY_MS, env: subprocessEnv.subprocessEnv(false) })
+    const out = shell.run({ command: `cd ${shellQuote.quoteOne(here)} && ${shellQuote.quote([program].concat(args))} </dev/null 2>/dev/null`, timeout: LIST_QUERY_MS, env: subprocessEnv.subprocessEnv("own", false) })
     return (!anyStatus && out.code != 0) || out.stdout.length > LIST_BYTES ? null : out.stdout
   } catch (e: shell.TimedOut) {
     return null
@@ -806,7 +806,7 @@ function shellOperandPaths(raw: string, cwd: string): string[] uses files, shell
 }
 
 function gitText(workTree: string, args: string[]): string | null uses files, shell {
-  const result = git.execGit(workTree, [gitExe.gitExe()].concat(spawnArgs.gitArgs(["-C", workTree].concat(args), workTree)), subprocessEnv.subprocessEnv(false), GIT_QUERY_MS)
+  const result = git.execGit(workTree, [gitExe.gitExe()].concat(spawnArgs.gitArgs(["-C", workTree].concat(args), workTree)), subprocessEnv.subprocessEnv("own", false), GIT_QUERY_MS)
   return result.fault != null || result.status != 0 ? null : result.stdout
 }
 

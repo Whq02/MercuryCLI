@@ -133,7 +133,7 @@ function argvOf(opts: SpawnChildOptions): string[] uses shell {
 }
 
 function envOf(opts: SpawnChildOptions): Map<string, string> uses shell {
-  let env = hostEnv.hostEnv()
+  let env = hostEnv.hostEnv("window")
   env.set("MERCURY_TASKS", flagRegistry.flagEnv("MERCURY_TASKS") ?? "1")
   env.set("MERCURY_TASK_LIST_ID", opts.resumeSessionId != "" ? opts.resumeSessionId : opts.sessionId)
   if (opts.effort != "") {
