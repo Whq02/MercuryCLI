@@ -6,7 +6,7 @@ type State = { scroll: int, expanded: bool, cursor: string }
 type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", text: string, system?: SystemTextMessage.SystemNote, pending?: { value: systemNotice.Notice, sentAt: int }, crewRunning?: bool }
 
 type Row =
-  | { kind: "prompt", at: int | null, text: string, drained?: bool }
+  | { kind: "prompt", at: int | null, text: string, drained?: bool, main?: bool }
   | { kind: "queued", text: string }
   | { kind: "cut", why: string }
   | { kind: "fold", text: string }
@@ -472,7 +472,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           w.anchored = true
           settled = true
         }
-        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, part.rowAt ?? turn.at, part.id, part.system ?? false)) {
+        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, part.rowAt ?? turn.at, part.id, part.system ?? false, operatorTurns.fromMain(turn))) {
           w.rows.push({ kind: "fold", text: part.text })
           if (at == 0 && fold != null) {
             const asked = fold.asked
@@ -885,7 +885,7 @@ function parkedRow(mut w: Walk, origin: crew.Line, at: int | null): bool {
   return true
 }
 
-function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null, id: string = "", system: bool = false): bool {
+function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null, id: string = "", system: bool = false, main: bool = false): bool {
   const cut = turnCut.turnCutOfText(said)
   if (said.startsWith("<bash-stdout") || said.startsWith("<bash-stderr")) {
     w.rows.push({ kind: "bash-output", text: said })
@@ -924,7 +924,7 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
       w.rows.push({ kind: "echo", text: said })
     }
   } else if (said.trim() != "") {
-    w.rows.push({ kind: "prompt", at, text: said })
+    w.rows.push({ kind: "prompt", at, text: said, main })
   }
   return false
 }
@@ -1227,7 +1227,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   let skip = 0
   switch (row.kind) {
     case "prompt":
-      body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: false, queued: false }, user, state.crewmatePlate), row.text, width)
+      body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: false, queued: false, main: row.main == true }, user, state.crewmatePlate), row.text, width)
     case "queued":
       body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: null, agent: false, queued: true }, user, state.crewmatePlate), row.text, width)
     case "cut":

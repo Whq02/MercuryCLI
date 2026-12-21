@@ -118,7 +118,7 @@ function relaunch(record: string, meta: crew.SeatMeta, allowed: bool): bool uses
   const name = resumeCrewmateCall.restoreSeat(record, meta, allowed)
   if (name == null) return false
   crew.resumedBy(name, meta.toolUseId)
-  const error = crew.resume(name, CREWMATE_RELAUNCH_NOTE)
+  const error = crew.resume(name, CREWMATE_RELAUNCH_NOTE, "main")
   if (error != "") runnerRows.noticed("warning", error, "", clock.now())
   return error == ""
 }

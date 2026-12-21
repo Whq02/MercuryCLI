@@ -20,7 +20,9 @@ type Agent = { id: string, name: string, description: string, agentType: string,
 type Outcome = { billingSources?: crewBilling.Source[], status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, costUSD: float, unpriced: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
 type Launch = { text: string, modelText?: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
 type Note = { notice: systemNotice.Notice, at: int }
-type SeatTurn = { kind: "message", text: string } | { kind: "wake", notices: systemNotice.Notice[] }
+type From = "operator" | "main"
+
+type SeatTurn = { kind: "message", text: string, from: From } | { kind: "wake", notices: systemNotice.Notice[] }
 
 let seats: Map<string, int> = new Map()
 let roster: Map<string, helmLanesModelTypes.CrewSeat> = new Map()
@@ -754,7 +756,7 @@ function tell(name: string, text: string): Told uses files, shell, screen, netwo
     pauseGate.lift(name)
     return { outcome: "queued", detail: "" }
   }
-  const told = resume(name, text)
+  const told = resume(name, text, "operator")
   if (told == "") {
     speaking(name)
   }
@@ -787,7 +789,7 @@ door function heardOperator(name: string): string {
 }
 
 function operatorResume(name: string): string uses files, shell, screen, network, clock, random, secrets {
-  const told = resume(name, prompts.CREWMATE_RESUME_NOTE)
+  const told = resume(name, prompts.CREWMATE_RESUME_NOTE, "operator")
   const agent = agentNamed(name)
   if (told == "" && agent != null) {
     crewmateTask.enqueueCrewmateReceiptRow(agent.id, prompts.operatorResumeWords(agent.description != "" ? agent.description : name), "resumed")
@@ -795,7 +797,7 @@ function operatorResume(name: string): string uses files, shell, screen, network
   return told
 }
 
-function resume(name: string, note: string): string uses files, shell, screen, network, clock, random, secrets {
+function resume(name: string, note: string, from: From): string uses files, shell, screen, network, clock, random, secrets {
   if (held(name)) {
     return crewFacts.CREW_RESUME_RUNNING_WORDS
   }
@@ -806,7 +808,7 @@ function resume(name: string, note: string): string uses files, shell, screen, n
     return prompts.noCrewmate(name)
   }
   revive(name)
-  begin(name, note)
+  begin(name, note, from)
   return ""
 }
 
@@ -1249,7 +1251,7 @@ door function nextOrEnd(name: string): SeatTurn | null uses clock {
     }
     if (next != null) {
       queued.delete(name)
-      return { kind: "message", text: next }
+      return { kind: "message", text: next, from: "main" }
     }
   }
   const said = queued.get(`say:${name}`)
@@ -1261,7 +1263,7 @@ door function nextOrEnd(name: string): SeatTurn | null uses clock {
       agents.set(name, { ...agent, status: "running", stopReason: "" })
       runnerRows.factsMoved()
     }
-    return { kind: "message", text: said }
+    return { kind: "message", text: said, from: "operator" }
   }
   seats.delete(name)
   freed(freeing.get(name) ?? [])
@@ -1317,13 +1319,13 @@ door function launchGrant(name: string): string | null {
   return granted
 }
 
-function begin(name: string, prompt: string) uses files, shell, screen, network, clock, random, secrets {
+function begin(name: string, prompt: string, from: From) uses files, shell, screen, network, clock, random, secrets {
   if (held(name)) {
     enqueue(name, prompt)
     return
   }
   crewmateLifecycle.disarm(name)
-  hold(name, start(name, { kind: "message", text: prompt }, launchLeasesOf(name)))
+  hold(name, start(name, { kind: "message", text: prompt, from }, launchLeasesOf(name)))
 }
 
 function wake(name: string, packet: systemNotice.Notice) uses files, shell, screen, network, clock, random, secrets {

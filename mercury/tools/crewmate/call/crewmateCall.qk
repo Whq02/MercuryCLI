@@ -199,7 +199,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   if (batch != null && on.target.wire == "anthropic" && on.target.family == "anthropic") {
     messageStarts.include(batch, on.selector, name)
   }
-  crew.begin(name, prompt)
+  crew.begin(name, prompt, "main")
   if (prior == null) {
     boardSeam.saved()
   }

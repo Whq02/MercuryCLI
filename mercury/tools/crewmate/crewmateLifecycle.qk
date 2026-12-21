@@ -75,7 +75,7 @@ function resume(name: string, generation: int, account: bool) uses files, shell,
   const overloaded = saved.pause.why == "provider overloaded"
   const words = overloaded ? crewmateOverload.CREWMATE_OVERLOAD_RESUME_NOTE : account ? crewmatePause.CREW_ACCOUNT_RESUME_NOTE : crewmatePause.CREWMATE_WINDOW_RESUME_NOTE
   crew.resumedBy(name, saved.toolUseId)
-  const error = crew.resume(name, words)
+  const error = crew.resume(name, words, "main")
   if (error != "") {
     crewmateTask.enqueueCrewmateReceiptRow(agent.id, `Crewmate "${saved.description}" could not be resumed automatically (${error}) — ${prompts.RESUME_DOOR}`, "failed")
     return

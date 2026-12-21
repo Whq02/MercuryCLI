@@ -288,6 +288,6 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   crew.revive(name)
   runnerRows.taskNote(agent.id, agent.toolUseId, prompts.MAIN_AGENT_MESSAGE_SUMMARY, clock.now())
   crew.resumedBy(name, use.id)
-  crew.begin(name, `${notice}${directoryNote.today}`)
+  crew.begin(name, `${notice}${directoryNote.today}`, "main")
   return answer(use, true, crewResult.join([resumed(named, ended, crew.outputFile(name)), directoryNote], ""))
 }

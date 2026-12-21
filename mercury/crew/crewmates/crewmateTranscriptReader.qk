@@ -34,6 +34,10 @@ function row(turn: dialog.Turn): string {
   if (turn.apiError == true) {
     out.push(",\"apiError\":true")
   }
+  const origin = turn.origin
+  if (origin != null) {
+    out.push(`,"origin":${json.stringify(origin)}`)
+  }
   out.push(",\"parts\":[")
   transcriptsWriter.parts(turn.parts.map(part => part.kind == "result" ? { ...part, toolUseResult: null } : part), out)
   out.push("]")
