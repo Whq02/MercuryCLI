@@ -91,7 +91,8 @@ You see the state in the chat, in the card `crew` and in `/crewmates`.
 | --- | --- | --- |
 | `running` | It works. The chat shows its last step. | |
 | `initialising…` | It has not sent a request. | |
-| `waiting for a seat` | All seats are in use. | It continues when another request ends. See [How many crewmates can work at once](#how-many-crewmates-can-work-at-once). |
+| `waiting for an answer` | It needs your approval. | Select an answer on the card. See [Permissions](#permissions). |
+| `waiting its turn`, `waiting for a seat` | The maximum number of crewmates or of requests is in use. In `/crewmates` you see only `waiting`. | It continues automatically. See [How many crewmates can work at once](#how-many-crewmates-can-work-at-once). |
 | `landed`, `completed` | It finished. | Read its report, or write to it to give it more to do. |
 | `parked` | It waits for a message. The chat row says which one: `waiting on seat main posts`. `main` is the chat. | Write to it to wake it. |
 | `paused` with a reason | The provider refused its request, usually because of a usage limit. | Wait, or use a different model. See [A crewmate reached a usage limit](#a-crewmate-reached-a-usage-limit). |
@@ -163,8 +164,8 @@ Mercury starts the crewmate again at that time, on the same model. It continues 
 
 Two rows of `/config` limit the number:
 
-- `Crewmates at once` is 8 by default. When 8 crewmates run, Mercury refuses the next one: `8 crewmates are already running and the cap is 8`. If the chat starts more than 8 crewmates in one step, all of them start.
-- `Seats` is the number of requests to models that can run at the same time, in all your sessions together. A crewmate that gets no seat waits. `/seats` shows the number. `/seats 8` changes it, and `/seats auto` sets it back to the number for your computer.
+- `Crewmates at once` is 8 by default. If the chat starts more crewmates, those crewmates wait: `waiting its turn — 8 of 8 at work`. Each one starts when another crewmate ends.
+- `Seats` is the number of requests to models that can run at the same time, in all your sessions together. A crewmate that gets no seat waits, but your chat does not. `/seats` shows the number. `/seats 8` changes it, and `/seats auto` sets it back to the number for your computer.
 
 ## Leave the chat or close Mercury
 
@@ -229,7 +230,7 @@ If two crewmates can write the same file, give each its own worktree, or give on
 
 ## Permissions
 
-A crewmate follows the permission mode of the chat. If it needs your approval, the usual card opens in the chat. The line `△ crewmate Push the branch` on the card tells you which crewmate asks.
+A crewmate follows the permission mode of the chat. If it needs your approval, the usual card opens in the chat. The line `△ crewmate Push the branch` on the card tells you which crewmate asks. The crewmate waits until you select an answer.
 
 In Default mode Mercury also asks before a crewmate starts in a folder outside the project.
 

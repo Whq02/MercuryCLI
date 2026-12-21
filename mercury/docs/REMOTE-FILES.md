@@ -1,67 +1,89 @@
 # Files on another machine
 
-Read, Edit, Write, Grep and Glob take a path on another machine wherever they take a path on this one:
+<!-- answers: How do I read, edit or search a file on my server or another computer over SSH? What an ssh:// path looks like, which SSH setup it needs, what Mercury asks first, and why it says "ssh could not reach". -->
 
-```
-ssh://web1/srv/app/config.yml
-ssh://deploy@web1:2222/var/log/app.log
-ssh://web1/~/notes.md
-```
+Mercury reads, changes and searches files on another machine over SSH. Write the path of the file with `ssh://` and the name of the machine before it: `ssh://web1/srv/app/config.toml`. You install nothing on the other machine.
 
-`web1` is whatever `ssh web1` accepts: a `Host` of your ssh configuration, a name, an address. Nothing is set up in Mercury. Your ssh configuration, your keys and your agent are used as they are, and a host whose key is not known is refused in ssh's own words: Mercury never answers a host-key question for you, and never asks for a password inside a file call.
+## Edit a file on another machine
 
-## The path
+1. In your own terminal, run `ssh web1 true`. It must end without a question.
+2. In Mercury, write the path in your prompt: `Set the port to 9090 in ssh://web1/srv/app/config.toml`.
+3. If Mercury shows a card, press `↵` for `Yes`.
 
-- `ssh://host/abs/path` is an absolute path on that machine.
-- `ssh://host/~/x` is under the home of the account that signs in; `ssh://host/~name/x` is under another account's home; `ssh://host` alone is the home folder.
-- `ssh://user@host:port/path` names the account and the port. An IPv6 address is written in brackets: `ssh://[2001:db8::7]:2222/etc/hosts`. A path written with a password is refused: ssh signs in with your keys and agent.
-- A character with a meaning in a path is written with a percent sign: `%20` for a space is accepted, `%25` is a percent sign, `%7E` is a literal tilde. A space may also be written as a space.
-- `ssh://host/path/file.log:120-180` is Read's line selector, as on a local path. A file whose own name ends in a colon and a number is read as that file.
-- Read of `ssh://` alone lists the hosts of your ssh configuration: the names with no wildcard, from `~/.ssh/config`, the files it includes and the system file. Any destination ssh accepts is a path too, listed or not.
+`web1` is the name that you give to `ssh`: a `Host` of your `~/.ssh/config`, a DNS name or an address. To see the hosts that Mercury finds in your SSH configuration, write `Read ssh://` in your prompt.
 
-## What each tool does
+## Write the path
 
-- **Read** pages a remote file as it pages a local one: only the page asked for travels, whatever the file's size, and a folder is listed. Images, PDFs, notebooks, office documents, databases, archives and their entries are read as they are locally, from a private copy that is removed when the answer is built.
-- **Write** creates the file and its folders, or replaces a file that was read. Line endings, a byte-order mark and UTF-16 are kept; the file's mode is kept; a link is written through.
-- **Edit** works in all four ways (old and new text, hunks, append, section) on the file as the remote machine holds it at that moment.
-- **Glob** and **Grep** search a remote folder with the patterns, ignore files, types and output of a local search. The remote machine lists the names; Mercury's own ripgrep does the selecting and the searching, over the files it selected, in a private folder that is removed when the call ends. A remote machine that has ripgrep 11 or later is asked which of those files hold a match, and only they are read. A Grep answer closes with what was read to find it, for example `(read 214 files, 3.1 MB, from web1)`; where the remote machine has no ripgrep, the line says so.
+| Path | What it is |
+| --- | --- |
+| `ssh://web1/srv/app/config.toml` | It is the file `/srv/app/config.toml` on `web1`. |
+| `ssh://web1/~/notes.md` | It is in the home folder of the account that signs in. |
+| `ssh://web1` | It is that home folder. |
+| `ssh://ana@web1:2222/srv/app` | It names the account `ana` and the port `2222`. |
+| `ssh://web1/var/log/app.log:120-180` | It is lines 120 to 180 of the file. |
+| `ssh://` | It is the list of the hosts in your SSH configuration. |
 
-Found and written files are named as `ssh://` paths in the spelling the path was written in, so each can be handed to the next tool as it stands.
+If a name contains a space, write the space or `%20`. Write an IPv6 address as in this example: `ssh://[2001:db8::7]/etc/hosts`.
 
-The first prompt of a conversation that holds an `ssh://` path tells the model, once, that such a path is a file on another machine. A prompt without one sends nothing about any of this, and starts nothing.
+## Set up SSH
 
-## Changes are checked
+- Your computer needs the `ssh` program (OpenSSH).
+- `ssh` signs in with your SSH key or your SSH agent. Mercury does not type a password, and it refuses a path that contains one.
+- The host key of the machine must be known. If `ssh` asks `Are you sure you want to continue connecting`, Mercury does not answer. Connect in your own terminal first, and answer there.
+- The other machine needs `sh`, `bash` or `zsh`. A Windows machine without them does not work.
 
-An Edit or a Write of a file that is there needs the file to have been read in the session, as on this machine. Mercury keeps the file's time, size and checksum from that read; a file that another writer changed since is not edited or replaced, and the answer says so. The bytes are written beside the file and renamed over it only if the file still holds what was read, and the result is read back before the answer says the file was written. The check and the rename are one request to the remote machine; they are not one atomic step of its file system.
+## What Mercury asks first
 
-If the connection is lost while a write is under way, Mercury looks at the file again over a new connection. The answer then says that the write was made, or that it was not made and the file holds what it held, or that the file should be read before it is relied on.
+| Permission mode | Read and search | Change a file |
+| --- | --- | --- |
+| Flow mode | It does not ask. | It asks: `Flow asks before writing ssh://web1/...: it is on another machine.` |
+| Default mode | It asks. | It asks. |
+| Sovereign mode | It does not ask. | It does not ask. |
 
-Read a remote file before an Edit: the lines a search shows do not count as read.
+The second row of the card stops the question for that machine until the chat ends: `Yes, allow reading from web1 for this session`, or `Yes, allow all edits on web1 for this session`.
 
-A rewind does not reach another machine. The rewind page says which files stay as written there.
-
-## Permissions
-
-A rule whose pattern begins `ssh://` is a rule for a remote path, in the same lists as every other rule:
+To permit or refuse a path in all chats, add a rule in `/permissions` or in `settings.json`. This example permits all reads on `web1`, but not in `/srv/private`. It also refuses each `.env` file on each machine:
 
 ```json
-{ "guardrails": { "allow": ["Read(ssh://web1/**)"], "deny": ["Read(ssh://*/**/.env)", "Edit(ssh://web1/etc/**)"] } }
+{
+  "guardrails": {
+    "allow": ["Read(ssh://web1/**)"],
+    "deny": ["Read(ssh://web1/srv/private/**)", "Read(ssh://*/**/.env)"]
+  }
+}
 ```
 
-- A rule that names a host covers every account and port on it; `user@` and `:port` narrow it. A `Host` name of your ssh configuration and its `HostName` are one host. Two names for one machine that your ssh configuration does not relate, such as a DNS alias, are two hosts to a rule.
-- A rule for a local path never matches a remote path, and the reverse: a deny of `**/.env` on this machine does not cover a remote `.env`, which `Read(ssh://*/**/.env)` does.
-- `Read(ssh://*/**)` covers every host. `Read(ssh://**)` covers none: write the host part, even as `*`.
-- The path as written is judged before any ssh process starts. After permission is granted, ssh evaluates the configuration and Mercury checks the resolved host against the rules and this machine's floors before connecting. An allow rule for a resolved host can therefore need the ordinary first ask when the written alias has not been resolved yet. A deny is checked again against the path the remote machine resolves (a link, a `..`) before a byte is read or written. Search answers leave out what a deny covers.
-- In the default mode the first use of a host asks, as any path outside the project does, and one of its answers allows the host for the session. In sovereign mode nothing is asked; a deny still refuses.
-- When the host is this machine, Mercury's own store and runtime are refused through it as they are directly.
+- `Edit(ssh://web1/srv/app/**)` is a rule for changes. It also applies to new files.
+- Write the same machine name in the rule and in the path. A rule for `web1` applies to each account and each port of `web1`.
+- `ssh://*/**` means each machine.
+- A rule without `ssh://` applies only to files on this computer. `Read(**/.env)` does not refuse a `.env` file on `web1`.
+- A search and a folder list do not show the files that a deny rule names.
 
-## What stays on this machine
+[Trust and permissions](TRUST.md) explains rules and modes.
 
-Checkpoints, language servers, project instructions and skills are not looked for on the remote machine. NotebookEdit, ChangeSet, AstSearch and AstEdit work on this machine's files.
+## Search a folder on another machine
 
-## Limits
+Write the folder in your prompt: `Find TODO in ssh://web1/srv/app`. The ignore files of that folder apply. The last line shows how many files Mercury read: `(read 2 files (98 bytes) from web1)`.
 
-- The remote machine needs a POSIX shell (`sh`, `bash` or `zsh`) and its ordinary utilities. A machine with none is said to have none.
-- A search of a folder brings the files it selects through the connection (on a machine with ripgrep, the ones that hold a match), so a large tree is slower to search than a local one. A file that matches travels whole: for one file of many gigabytes, a command run on the remote machine is quicker. The search applies this machine's global git ignore file; the remote account's is not read.
-- A name that holds a line break is not found by a search.
-- One connection per host is kept open while the session lasts and closed when it ends. A host that stops answering is said to have stopped after a minute of silence; a long command on a live connection is not cut short.
+If the other machine has `rg` (ripgrep), the search runs there and is fast. If not, Mercury copies each file that it must search, and the line contains `no ripgrep there`. For a large folder, install ripgrep on the other machine, or ask Mercury to run `ssh web1 grep -r TODO /srv/app`.
+
+## What does not work
+
+- Shell commands do not accept `ssh://` paths. To run a program on the other machine, Mercury uses `ssh web1 COMMAND` in its shell.
+- Notebook edits, change sets, code patterns and language servers work only with files on this computer.
+- Mercury does not read `MERCURY.md` files or skills on the other machine.
+- `/rewind` does not change files on another machine. Its page names them: `Stays as written on another machine: ssh://web1/...`. Before a large change, make a copy there, or use git there.
+
+To run a test command or an agent on another machine, see [Run work on a Linux machine](CLOUD-RUNNERS.md).
+
+## When it fails
+
+| Mercury says | What to do |
+| --- | --- |
+| `ssh could not reach web1: Host key verification failed.` | Run `ssh web1` in your terminal and answer the question about the host key. If `ssh` says that the key changed, ask the owner of the machine for the reason before you connect. |
+| `ssh could not reach web1: ... Permission denied (publickey).` | It refused your SSH key. If `ssh` asks for the password of the key in your terminal, run `ssh-add` first. Then run `ssh web1 true` again. |
+| `ssh could not reach web1: ... Connection refused` | Start the machine. Then examine the address and the port in your SSH configuration. |
+| `ssh was not found on this machine` | Install the OpenSSH client. On Windows, find it under Optional features in Settings. |
+| `web1 has no POSIX shell that answers` | Give the account `sh`, `bash` or `zsh` on that machine. |
+| `There is no file at that path on web1.` | Examine the path. If Mercury finds a file with a name that is near it, it shows that name. |
+| `The file changed on disk after your last read.` | Another program changed the file. Ask Mercury to read it again. |

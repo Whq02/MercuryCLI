@@ -28,6 +28,7 @@ const MERCURY_DOC_PAGES: [string, string][] = [
   ["docs/MCP-SERVER.md", carried("mercury/docs/MCP-SERVER.md")],
   ["docs/MEDIA.md", carried("mercury/docs/MEDIA.md")],
   ["docs/MNEME.md", carried("mercury/docs/MNEME.md")],
+  ["docs/MODELS.md", carried("mercury/docs/MODELS.md")],
   ["docs/PHONE.md", carried("mercury/docs/PHONE.md")],
   ["docs/REMOTE-FILES.md", carried("mercury/docs/REMOTE-FILES.md")],
   ["docs/SAMPLES.md", carried("mercury/docs/SAMPLES.md")],

@@ -169,5 +169,5 @@ Mercury shows this question when the `MERCURY.md` of a project imports a file fr
 
 - **`mercury run`:** Mercury refuses each action that needs an answer, and the run continues. The outcome says which tool was not approved. Permit the tools that you need with `--allowed-tools "Bash(npm test)"`, or select a different mode with `--mode`. `--mode dontAsk` runs only what your rules permit.
 - **A folder without trust:** `mercury run` works there, but without the instructions, hooks, skills, MCP servers and settings of the project. Its deny and ask rules still apply.
-- **A crewmate:** its question opens in your chat. After ten minutes without an answer, Mercury refuses the action and the crewmate continues.
+- **A crewmate:** its question opens in your chat. The crewmate waits until you select an answer.
 - **A phone:** if you connected your phone, it shows the questions of the chat. See [Phone](PHONE.md).
