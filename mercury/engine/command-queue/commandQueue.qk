@@ -139,7 +139,7 @@ door function getCommandQueue(): QueuedCommand[] {
 function getDrainableCommands(commands: QueuedCommand[], sleepBoundary: bool, wordsWait: bool): QueuedCommand[] {
   let drainable: QueuedCommand[] = []
   for (const cmd of commands) {
-    if (cmd.localCommand == true || (wordsWait && cmd.waitsForTurnEnd == true)) {
+    if (cmd.localCommand == true || cmd.schema != null || (wordsWait && cmd.waitsForTurnEnd == true)) {
       continue
     }
     if (priorityOrder(cmd.priority) <= 1 || (sleepBoundary && cmd.value.kind == "notice")) {
