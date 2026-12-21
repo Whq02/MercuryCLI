@@ -1534,14 +1534,19 @@ door function release(agent: string) {
   board.claims.delete(agent)
 }
 
-door function leadWakeDue(): bool {
-  if (board.notices.some(notice => notice.recipient == LEAD && notice.id.startsWith("notice:wake:"))) {
+function leadWakeDue(): bool {
+  return wakeDue(LEAD, [])
+}
+
+door function wakeDue(agent: string, seen: string[]): bool {
+  if (board.notices.some(notice => notice.recipient == agent && notice.id.startsWith("notice:wake:") && !seen.includes(notice.id))) {
     return true
   }
   indexDeliveries(board, inboxes)
-  for (const i of inboxes.pending.get(LEAD) ?? []) {
+  for (const i of inboxes.pending.get(agent) ?? []) {
     const delivery = board.deliveries[i]
-    if (delivery.recipient == LEAD && delivery.mode == "mention-wake-body" && delivery.state == "pending" && !board.seen.has(seenKey(LEAD, delivery.event))) {
+    const waking = agent == LEAD ? delivery.mode == "mention-wake-body" : delivery.mode.startsWith("mention-") && delivery.mode != "mention-held"
+    if (delivery.recipient == agent && waking && delivery.state == "pending" && !board.seen.has(seenKey(agent, delivery.event)) && !seen.includes(delivery.event)) {
       return true
     }
   }
