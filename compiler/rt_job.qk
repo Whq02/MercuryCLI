@@ -47,6 +47,8 @@ const KEYED = QUIETED + 8
 const FAULT_LAST = KEYED + 8
 const FAULT_RUN = FAULT_LAST + 8
 const HEARD = FAULT_RUN + 8
+const UNSEEN = HEARD + 8
+const UNSEEN_KEPT = UNSEEN + 8
 const RESCUE_BYTES = 0x4000
 const INSIDE = 0x100000000
 
@@ -313,7 +315,7 @@ function begin(h: block, args: list, program: int, code: number, words: number, 
   if (simulate || first != 0 && rt_text.alike(first, literal("--record")) != 0) {
     input = rt_journal.begin(h, args, program, simulate)
   }
-  const state = rt_heap.alloc(h, HEARD + 8)
+  const state = rt_heap.alloc(h, UNSEEN_KEPT + 8)
   store(state + SIMULATION, simulate ? 1 : 0)
   store(state + SINCE, rt_segment.tick())
   store(state + BEGUN, rt_os.steady(h))
@@ -657,10 +659,37 @@ function settle(h: block, state: block, task: block, value: int): int {
   if (load(task + FAULT) != 0 && load(task + SEEN) == 0 && task != load(state + ROOT)) {
     store(task + LOST, load(state + FAILED))
     store(state + FAILED, task)
+    store(state + UNSEEN, load(state + UNSEEN) + 1)
+    if (load(state + UNSEEN) > load(state + UNSEEN_KEPT) * 2 + 64) forgotten(h, state)
   } else if (task != load(state + ROOT)) {
     rt_share.lose(h, task)
   }
   return 0
+}
+
+function unawaitable(task: block): bool {
+  return load(task + SEEN) == 0 && load(task + layout.SHARED) == 0 && !apart(task)
+}
+
+function forgotten(h: block, state: block) {
+  let named = 0
+  for (let task = load(state + FAILED); task != 0; task = load(task + LOST)) {
+    if (unawaitable(task)) named = task
+  }
+  let kept = 0
+  let link = state + FAILED
+  while (load(link) != 0) {
+    const task = load(link)
+    if (task == named || load(task + SEEN) == 0 && load(task + layout.SHARED) != 0) {
+      kept += 1
+      link = task + LOST
+    } else {
+      store(link, load(task + LOST))
+      rt_share.lose(h, task)
+    }
+  }
+  store(state + UNSEEN, kept)
+  store(state + UNSEEN_KEPT, kept)
 }
 
 function complete(h: block, f: int, value: int): int {
