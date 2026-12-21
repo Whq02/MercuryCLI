@@ -200,7 +200,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       catalogueOnDemand.readCataloguesForOtherFamilies("anthropic")
     }
     anthropicLimits.extractQuotaStatusFromError(fault, clock.now())
-    const row = apiErrorRows.getAssistantMessageFromError(fault, request.model, processState.getIsNonInteractiveSession(), clock.now())
+    const row = apiErrorRows.getAssistantMessageFromError(fault, request.model, runtimePosture.noScreen(), clock.now())
     reply.fault = { ...fault, message: row.content, failover: row.failover, error: row.error, imageSidePx: requestImages.statedManyImageLimit(row.errorDetails ?? fault.said ?? fault.message) }
     return reply
   }

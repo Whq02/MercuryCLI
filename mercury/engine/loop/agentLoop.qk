@@ -88,7 +88,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       const asking = prepared.asking
       const oversized = imageValidation.validateImagesForAPI(asking.history, request.model)
       if (oversized != null) {
-        request.history.push({ role: "assistant", parts: [dialog.text(apiErrorRows.getImageTooLargeErrorMessage(processState.getIsNonInteractiveSession()))], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true })
+        request.history.push({ role: "assistant", parts: [dialog.text(apiErrorRows.getImageTooLargeErrorMessage(runtimePosture.noScreen()))], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true })
         crew.spoken(session.crew, request.history)
         turn.error = project.outcomeError("The turn failed: an image in the conversation could not be sent to the model (too large, or it could not be resized)", "image")
         if (session.crew.name == crew.LEAD) runnerPorts.recordFailure(turn.error)
