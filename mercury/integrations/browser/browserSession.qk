@@ -2,6 +2,7 @@ function screenshotPath(label: string): string uses files, shell, clock {
   const sep = files.system() == "windows" ? "\\" : "/"
   const dir = `${settings.home() ?? "."}${sep}browser-shots`
   folders.make(dir) catch {}
+  desktopSession.pruneDesktopShots(dir, desktopSession.DESKTOP_SHOTS_KEEP - 1)
   let safe = ""
   let run = false
   for (const piece of label) {
