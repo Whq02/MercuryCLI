@@ -156,6 +156,7 @@ door function useAccount(owner: string, signedIn: bool) {
 }
 
 door function applyRecord(record: UsageReaderRecord) {
+  known.set(activeOwner, record)
   const reading = record.reading
   if (reading != null) anthropicLimits.foldUtilizationFromEndpoint(reading)
   lastAttemptAtMs = record.attemptedAtMs ?? -1
@@ -206,26 +207,51 @@ function delay(episode: UsageReaderEpisode): int {
   return wait > 0 ? max(ttl, wait) : FAILURE_BACKOFF_CADENCES * ttl
 }
 
-function readRecord(path: string, owner: string): UsageReaderRecord uses files {
+type ReaderLedger = { version: int, accounts?: Map<string, UsageReaderRecord> }
+
+cache(32) let known: Map<string, UsageReaderRecord> = new Map()
+
+function readRecords(path: string, owner: string): Map<string, UsageReaderRecord> uses files {
   try {
-    const record = json.parse<UsageReaderRecord>(files.read(path))
-    if (record.version == 1 && (record.owner == owner || record.owner == null)) return record
+    const text = files.read(path)
+    const data = json.parse<ReaderLedger>(text)
+    if (data.version == 2 && data.accounts != null) return data.accounts
+    if (data.version == 1) {
+      const record = json.parse<UsageReaderRecord>(text)
+      let records: Map<string, UsageReaderRecord> = new Map()
+      records.set(record.owner ?? owner, record)
+      return records
+    }
   } catch {
   }
-  return { version: 1, families: {}, owner }
+  return new Map()
+}
+
+type MergedRecords = { records: Map<string, UsageReaderRecord>, restored: bool }
+
+door function restoreKnown(disk: Map<string, UsageReaderRecord>): MergedRecords {
+  let records = disk
+  let restored = false
+  for (const [owner, held] of known) {
+    const saved = disk.get(owner)
+    if (saved == null || (saved.attemptedAtMs ?? -1) < (held.attemptedAtMs ?? -1)) {
+      records.set(owner, held)
+      restored = true
+    }
+  }
+  for (const [owner, record] of records) {
+    known.set(owner, record)
+  }
+  return { records, restored }
 }
 
 function recordPath(home: string): string uses files, shell {
   return paths.join(filesPath.style(), home, "usage-reader.json")
 }
 
-function writeUsageReaderRecord(path: string, data: UsageReaderRecord) uses files, shell, clock, random, screen {
-  const stage = `${path}.${shell.self()}.tmp`
-  try {
-    files.writeNew(stage, json.stringify(data, 2), 0o600)
-    files.rename(stage, path)
-  } catch {
-    files.remove(stage) catch {}
+function writeRecords(path: string, records: Map<string, UsageReaderRecord>) uses files, shell, clock, random, screen {
+  const data: ReaderLedger = { version: 2, accounts: records }
+  fileStore.publishAtomicSync(path, json.stringify(data, 2), { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
     debugLog.logForDebugging("[usage] the usage reader's record could not be written", "debug")
   }
 }
@@ -236,21 +262,14 @@ function episodeTime(zone: localtime.Zone, ms: int): string {
   return `${at.hour < 10 ? "0" : ""}${at.hour}:${at.minute < 10 ? "0" : ""}${at.minute}`
 }
 
-function usageReaderRecordWords(zone: localtime.Zone): string | null uses files, shell {
-  const home = envUtils.getMercuryHome()
-  if (home == null || home == "") return null
-  try {
-    const data = json.parse<UsageReaderRecord>(files.read(recordPath(home)))
-    const record = data.families.anthropic
-    if (data.version != 1 || record == null) return null
-    const wait = record.retryAfterMs
-    const what = record.kind == "http" && record.status == 429 && wait != null && wait > 0 ? `the endpoint asked us to wait ${usageFreshness.formatUsageAge(wait)} (HTTP 429)` : record.detail
-    const recovered = record.recoveredAtMs
-    const tail = recovered == null ? "not yet recovered" : `recovered ${episodeTime(zone, recovered)}`
-    return `last usage read failure: ${what} from ${record.host} at ${episodeTime(zone, record.failedAtMs)}${itemGap.GAP}${tail}`
-  } catch {
-    return null
-  }
+door function usageReaderRecordWords(zone: localtime.Zone): string | null {
+  const record = known.get(activeOwner)?.families.anthropic
+  if (record == null) return null
+  const wait = record.retryAfterMs
+  const what = record.kind == "http" && record.status == 429 && wait != null && wait > 0 ? `the endpoint asked us to wait ${usageFreshness.formatUsageAge(wait)} (HTTP 429)` : record.detail
+  const recovered = record.recoveredAtMs
+  const tail = recovered == null ? "not yet recovered" : `recovered ${episodeTime(zone, recovered)}`
+  return `last usage read failure: ${what} from ${record.host} at ${episodeTime(zone, record.failedAtMs)}${itemGap.GAP}${tail}`
 }
 
 door function savedRecord(prior: UsageReaderRecord, owner: string, read: anthropicUsageFetch.Fetched, now: int): UsageReaderRecord uses files, shell, clock, random, screen {
@@ -274,18 +293,30 @@ door function savedRecord(prior: UsageReaderRecord, owner: string, read: anthrop
 
 function refreshLocked(path: string, owner: string, signedIn: bool) uses network, secrets, clock, files, shell, random, screen {
   useAccount(owner, signedIn)
-  const prior = readRecord(path, owner)
+  const merged = restoreKnown(readRecords(path, owner))
+  let records = merged.records
+  const prior = records.get(owner) ?? { version: 1, families: {}, owner }
   applyRecord(prior)
-  if (!admitted(clock.now())) return
+  const at = clock.now()
+  if (!admitted(at)) {
+    if (merged.restored) writeRecords(path, records)
+    return
+  }
+  records.set(owner, { ...prior, attemptedAtMs: at })
+  writeRecords(path, records)
   const read = anthropicUsageFetch.fetchUtilization(clock.now())
-  const now = clock.now()
+  const data = savedRecord(prior, owner, read, clock.now())
+  applyRecord(data)
+  records.set(owner, data)
+  writeRecords(path, records)
   if (read.kind == "ok" && wantsProfile()) {
     const profile = anthropicUsageFetch.fetchProfile(clock.now())
-    if (profile.kind == "ok") profileRead(profile.body)
+    if (profile.kind == "ok") {
+      profileRead(profile.body)
+      records.set(owner, { ...data, email: anthropicAccountEmail(), plan: anthropicSubscriptionType() })
+      writeRecords(path, records)
+    }
   }
-  const data = savedRecord(prior, owner, read, now)
-  applyRecord(data)
-  writeUsageReaderRecord(path, data)
 }
 
 function refreshAnthropicUsage(reason: Reason): bool uses network, secrets, clock, files, shell, random, screen {
