@@ -4,6 +4,7 @@ const REVS = "revs.json"
 const REVS_RESERVED_AHEAD = 600000
 const COMPARED_AT_ONCE = 65536
 const APP = "app"
+const AWAY = "away"
 const APP_PAGE = "index.html"
 const SET_UP_PAGE = "install.html"
 const LOCK_TRIES = 40
@@ -27,8 +28,12 @@ type CopyInto = { door: string, taking: string }
 
 failure Unfit { words: string }
 
+function doorFolderIn(home: string): string uses files {
+  return paths.join(gitRoot.style(), home, "phone-door")
+}
+
 function familyDoorFolder(): string uses files, shell {
-  return paths.join(gitRoot.style(), profiles.firstProfileHome(), "phone-door")
+  return doorFolderIn(profiles.firstProfileHome())
 }
 
 function joined(folder: string, name: string): string uses files {
@@ -203,6 +208,46 @@ function writeDoorRecord(held: HeldDoorLock, change: DoorChange): DoorRecord use
     fileStore.publishAtomicSync(doorRecordPath(held.folder), `${text}\n`, { mode: 0o600 })
   }
   return { ...record, offRequested: record.offRequested && !record.on && record.agreedAt != null }
+}
+
+function carried(from: string, to: string) uses files {
+  const text = files.read(from) catch {
+    return
+  }
+  try {
+    made(paths.dirname(gitRoot.style(), to))
+    files.write(to, text)
+    files.chmod(to, 0o600)
+  } catch (e: NotFound | Denied) {
+  }
+}
+
+function takenOver(theirs: string, ours: string) uses files, shell, clock, random {
+  if (folders.exists(doorRecordPath(ours))) {
+    return
+  }
+  const read = readDoorRecord(theirs) catch {
+    return
+  }
+  if (read == null) {
+    return
+  }
+  const held = familyDoorLock(ours)
+  if (held == null) {
+    return
+  }
+  const away = joined(theirs, AWAY)
+  for (const entry of listed(away)) {
+    if (entry.kind == "file" && entry.name.endsWith(".json")) {
+      carried(joined(away, entry.name), joined(joined(ours, AWAY), entry.name))
+    }
+  }
+  carried(joined(theirs, REVS), joined(ours, REVS))
+  try {
+    fileStore.publishAtomicSync(doorRecordPath(ours), `${recordJson({ ...read, appTakenAt: null, app: null, host: null })}\n`, { mode: 0o600 })
+  } catch (e: durablePublish.DurablePublishError) {
+  }
+  releaseDoorLock(held)
 }
 
 function revsReservedIn(folder: string): int uses files {

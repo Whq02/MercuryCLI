@@ -30,6 +30,7 @@ function takeOver() uses files, shell, clock, random, screen, secrets {
   grokSignIn(paths.join(style, theirs, ".xai-auth.json"))
   ledger(paths.join(style, theirs, LEDGER), paths.join(style, ours, LEDGER))
   refusals(paths.join(style, theirs, REFUSALS), paths.join(style, ours, REFUSALS))
+  record.takenOver(record.doorFolderIn(theirs), record.familyDoorFolder())
   for (const name of CARRIED) {
     const to = paths.join(style, ours, name)
     if (folders.exists(to)) {
