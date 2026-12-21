@@ -48,9 +48,10 @@ function rowOf(record: pythonTests.TestRunRecord, id: string): pythonTests.TestC
     }
   }
   for (const row of record.cases) {
-    if (row.file != null && `${row.file}::${row.id}` == id) {
-      return row
+    if (row.file == null || `${row.file}::${row.id}` != id) {
+      continue
     }
+    return row
   }
   for (const row of record.cases) {
     if (id.endsWith(`::${row.id}`)) {
@@ -204,9 +205,10 @@ function compareRuns(one: pythonTests.TestRunRecord, other: pythonTests.TestRunR
     unshown.push(facts.unshown)
   }
   for (const record of [earlier, later]) {
-    if (record.verdictNote != null && record.verdictNote != "") {
-      unshown.push(`that ${record.id} ran cleanly: ${record.verdictNote}`)
+    if (record.verdictNote == null || record.verdictNote == "") {
+      continue
     }
+    unshown.push(`that ${record.id} ran cleanly: ${record.verdictNote}`)
   }
   return { state: "compared", earlier: comparedRun(earlier), later: comparedRun(later), cases, pinned: facts.pinned, unshown }
 }

@@ -68,9 +68,10 @@ door function takeOutbox(id: int): string[] {
 
 door function faulted(id: int, words: string) {
   const found = children.get(id)
-  if (found != null && found.fault == null) {
-    children.set(id, { ...found, fault: words })
+  if (found == null || found.fault != null) {
+    return
   }
+  children.set(id, { ...found, fault: words })
 }
 
 door function stderrHeard(id: int, chunk: string) {
@@ -369,9 +370,10 @@ door function watchOf(id: int): Watch | null {
 
 door function watchSettled(id: int, result: LineAwait) {
   const found = watches.get(id)
-  if (found != null && found.result == null) {
-    watches.set(id, { ...found, result })
+  if (found == null || found.result != null) {
+    return
   }
+  watches.set(id, { ...found, result })
 }
 
 door function watchMalformed(id: int): int {

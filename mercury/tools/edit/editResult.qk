@@ -443,10 +443,11 @@ function closestStarts(fileKeys: string[], readAt: bool[], oldKeys: string[]): C
       anchor = i
     }
     const at = index.get(key)
-    if (at != null && at.length <= NO_MATCH_COMMON_LINE) {
-      for (const j of at) {
-        starts.set(j - i, true)
-      }
+    if (at == null || !(at.length <= NO_MATCH_COMMON_LINE)) {
+      continue
+    }
+    for (const j of at) {
+      starts.set(j - i, true)
     }
   }
   if (anchor == -1) {

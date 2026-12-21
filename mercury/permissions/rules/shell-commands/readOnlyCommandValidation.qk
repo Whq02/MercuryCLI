@@ -488,9 +488,10 @@ function walkedRuleFor(tokens: string[]): ReadOnlyRule | null {
   while (size > 0) {
     const key = tokens.slice(0, size).join(" ")
     for (const one of READ_ONLY_RULES) {
-      if (one.flags != null && one.words.join(" ") == key) {
-        return one
+      if (one.flags == null || one.words.join(" ") != key) {
+        continue
       }
+      return one
     }
     size -= 1
   }

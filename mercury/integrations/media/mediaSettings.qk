@@ -97,9 +97,10 @@ function writeMediaConfigFor(given: MediaSettings, imageModel: string | null, vi
 }
 
 function chosenFits(catalogue: mediaCatalogue.MediaCatalogue, kind: MediaKind, id: string | null) fails MediaFailed {
-  if (id != null && !catalogue.models.some(row => row.id == id && row.kind == kind && row.control == null && row.upscaler == null)) {
-    fail MediaFailed { message: `Choose a ${kind} model from /imagesetup.` }
+  if (id == null || catalogue.models.some(row => row.id == id && row.kind == kind && row.control == null && row.upscaler == null)) {
+    return
   }
+  fail MediaFailed { message: `Choose a ${kind} model from /imagesetup.` }
 }
 
 function saveMediaSettings(patch: MediaSettings) uses files, shell, clock, random fails MediaFailed {

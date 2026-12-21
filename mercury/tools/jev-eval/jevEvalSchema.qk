@@ -141,12 +141,13 @@ function inputIssues(input: Input): string[] {
       issues.push(issue(`evidence[${index}]`, prompts.jevEvalNeedsNamedFact(index)))
     }
     const id = wirecore.at(item, "id")
-    if (id != null && id.kind == "string") {
-      if (seen.has(id.string)) {
-        issues.push(issue(`evidence[${index}].id`, prompts.jevEvalIdTwice(index, id.string)))
-      }
-      seen.set(id.string, `evidence[${index}]`)
+    if (id == null || id.kind != "string") {
+      continue
     }
+    if (seen.has(id.string)) {
+      issues.push(issue(`evidence[${index}].id`, prompts.jevEvalIdTwice(index, id.string)))
+    }
+    seen.set(id.string, `evidence[${index}]`)
   }
   let ids: string[] = []
   for (let index = 0; index < input.questions.length; index += 1) {

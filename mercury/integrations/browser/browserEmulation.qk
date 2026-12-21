@@ -628,9 +628,10 @@ function headersOf(value: json.Value): sessionShapes.Header[] {
   if (value != null && value.kind == "map") {
     for (const key of value.map.keys()) {
       const held = value.map.get(key)
-      if (held != null && held.kind == "string") {
-        out.push({ name: key, value: held.string })
+      if (held == null || held.kind != "string") {
+        continue
       }
+      out.push({ name: key, value: held.string })
     }
   }
   return out

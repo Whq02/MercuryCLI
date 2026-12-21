@@ -22,9 +22,10 @@ door function seenTree(): string | null {
 
 door function saw(tree: string | null, now: int) {
   seen = tree
-  if (tree != null && confirmAt == 0) {
-    confirmAt = now + BUILD_BEHIND_CONFIRM_MS
+  if (tree == null || confirmAt != 0) {
+    return
   }
+  confirmAt = now + BUILD_BEHIND_CONFIRM_MS
 }
 
 door function told(tree: string): bool {

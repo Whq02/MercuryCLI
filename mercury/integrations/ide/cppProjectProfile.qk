@@ -115,9 +115,10 @@ function readPresetFile(file: string, root: string): PresetFileRead uses files {
     for (const p of buildPresets.list) {
       const name = p?.name
       const hidden = p?.hidden
-      if (name != null && name.kind == "string" && !(hidden != null && hidden.kind == "bool" && hidden.bool)) {
-        build.push(name.string)
+      if (name == null || name.kind != "string" || (hidden != null && hidden.kind == "bool" && hidden.bool)) {
+        continue
       }
+      build.push(name.string)
     }
   }
   return { configure, build, error: "" }

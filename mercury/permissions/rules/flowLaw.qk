@@ -303,9 +303,10 @@ function projectRoots(): string[] uses files, shell {
     }
     const worktree = regex.find(WORKTREE, start, 0)
     const above = worktree == null ? null : regex.group(worktree, start, 1)
-    if (above != null && above != "" && !roots.includes(above)) {
-      roots.push(above)
+    if (above == null || above == "" || roots.includes(above)) {
+      continue
     }
+    roots.push(above)
   }
   return roots
 }
@@ -1335,9 +1336,10 @@ function scanReading(command: string, cwd: string | null, mut scan: Scan, nested
     let entersHome = false
     for (const one of read.commands) {
       const move = layers.moveOf(one.argv, one.dialect)
-      if (move != null && move.operands.some(word => word == "~" || word.startsWith("~/") || word == home || word.startsWith(`${home}/`))) {
-        entersHome = true
+      if (move == null || !move.operands.some(word => word == "~" || word.startsWith("~/") || word == home || word.startsWith(`${home}/`))) {
+        continue
       }
+      entersHome = true
     }
     if (entersHome) {
       let again: Scan = { ...scan, cwd }
@@ -1384,9 +1386,10 @@ function startedCommandOf(tool: permissions.PermissionTool, input: json.Value): 
     }
     let args: string[] = []
     for (const arg of wirecore.list(input, "args")) {
-      if (arg != null && arg.kind == "string") {
-        args.push(arg.string)
+      if (arg == null || arg.kind != "string") {
+        continue
       }
+      args.push(arg.string)
     }
     return bashAst.startedCommandText(textOf(input, "program"), args)
   }

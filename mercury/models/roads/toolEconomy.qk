@@ -256,9 +256,10 @@ function toolRosterLatchFor(latchKey: string, messages: dialog.Turn[], model: st
 function carriedNamesOf(fields: json.Value): string[] {
   let names: string[] = []
   for (const name of wirecore.list(fields, "preCompactDiscoveredTools")) {
-    if (name != null && name.kind == "string" && !names.includes(name)) {
-      names.push(name)
+    if (name == null || name.kind != "string" || names.includes(name)) {
+      continue
     }
+    names.push(name)
   }
   return names
 }
@@ -512,11 +513,12 @@ function toolsCarriedAcrossFold(messages: dialog.Turn[], deferred: string[]): Fo
   let carried: string[] = []
   for (let i = 0; i < messages.length; i += 1) {
     for (const part of messages[i].parts) {
-      if (part.kind == "text" && wirecore.at(part.fields ?? null, "preCompactDiscoveredTools") != null) {
-        at = i
-        boundary = wirecore.text(part.fields ?? null, "boundary")
-        carried = carriedNamesOf(part.fields ?? null)
+      if (part.kind != "text" || wirecore.at(part.fields ?? null, "preCompactDiscoveredTools") == null) {
+        continue
       }
+      at = i
+      boundary = wirecore.text(part.fields ?? null, "boundary")
+      carried = carriedNamesOf(part.fields ?? null)
     }
   }
   if (at < 0) {

@@ -756,11 +756,12 @@ function folderOf(local: string, mut madeFolders: string[]) uses files {
 
 function stamp(mirror: RemoteMirror, path: string) uses files {
   const entry = mirror.held.get(path)
-  if (entry != null && entry.leaf.mtimeMs > 0) {
-    try {
-      files.setTimes(entry.local, entry.leaf.mtimeMs * 1000000, entry.leaf.mtimeMs * 1000000)
-    } catch {
-    }
+  if (entry == null || !(entry.leaf.mtimeMs > 0)) {
+    return
+  }
+  try {
+    files.setTimes(entry.local, entry.leaf.mtimeMs * 1000000, entry.leaf.mtimeMs * 1000000)
+  } catch {
   }
 }
 
@@ -784,9 +785,10 @@ function remotesOf(mirror: RemoteMirror, locals: string[]): string[] {
   let out: string[] = []
   for (const local of locals) {
     const remote = mirror.remoteOf.get(unicodeNormalize.normalize(local, "NFC"))
-    if (remote != null && !out.includes(remote)) {
-      out.push(remote)
+    if (remote == null || out.includes(remote)) {
+      continue
     }
+    out.push(remote)
   }
   return out
 }

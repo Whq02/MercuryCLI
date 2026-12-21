@@ -12,9 +12,10 @@ function overridesOf(read: json.Value): string[][] {
   }
   let filtered: string[][] = []
   for (const [key, value] of raw.map) {
-    if (builtInModelTable.canonicalIdToKey(key) != null && value != null && value.kind == "string" && value.string != "") {
-      filtered.push([key, value.string])
+    if (builtInModelTable.canonicalIdToKey(key) == null || value == null || value.kind != "string" || value.string == "") {
+      continue
     }
+    filtered.push([key, value.string])
   }
   return filtered
 }
@@ -61,9 +62,10 @@ function stringsOf(value: json.Value): Map<string, string> | null {
   }
   let strings: Map<string, string> = new Map()
   for (const [key, entry] of value.map) {
-    if (entry != null && entry.kind == "string") {
-      strings.set(key, entry.string)
+    if (entry == null || entry.kind != "string") {
+      continue
     }
+    strings.set(key, entry.string)
   }
   return strings
 }

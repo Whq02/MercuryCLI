@@ -55,9 +55,10 @@ function decls(t: schema.Tree, b: schema.Table, ty: string): int[] {
   const inside = boxed(t, b, ty)
   for (const key of inside.length > 0 ? typekey.texts(t, inside) : [ty]) {
     const decl = b.symbols.get(key)
-    if (decl != null && t.nodes[decl].tag == tag.TYPE_DECL) {
-      found.push(decl)
+    if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL) {
+      continue
     }
+    found.push(decl)
   }
   return found
 }

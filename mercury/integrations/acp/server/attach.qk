@@ -132,9 +132,10 @@ function onToolResult(key: string, toolUseId: string, isError: bool, output: str
   }
   sessionUpdate(key, map(update))
   const name = state.takeTool(key, toolUseId)
-  if (name != null && TASK_PLAN_TOOLS.includes(name) && !isError) {
-    emitPlan(key)
+  if (name == null || !TASK_PLAN_TOOLS.includes(name) || isError) {
+    return
   }
+  emitPlan(key)
 }
 
 function onUsage(key: string, lastRoundTrip: json.Value, model: string, turnCostUsd: json.Value) uses screen, files, shell {

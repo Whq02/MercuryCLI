@@ -214,11 +214,12 @@ door function suspend(): bool uses screen {
 }
 
 door function resume() uses screen, shell {
-  if (app != null && oasisBg.continueTerminal(terminalLeave(app.keyboard), entered(app.keyboard, app.capture, app.system))) {
-    app.previous = compositor.start()
-    app.mark = ""
-    app.shape = ""
+  if (app == null || !oasisBg.continueTerminal(terminalLeave(app.keyboard), entered(app.keyboard, app.capture, app.system))) {
+    return
   }
+  app.previous = compositor.start()
+  app.mark = ""
+  app.shape = ""
 }
 
 door function capture(word: string): mouseCapture.Switched uses screen {
@@ -437,9 +438,10 @@ door function clearCloudSeat() {
     return
   }
   const shown = app.state.composer.surface
-  if (shown != null && shown.kind == "cloudSeatAsk") {
-    app.state.composer.surface = null
+  if (shown == null || shown.kind != "cloudSeatAsk") {
+    return
   }
+  app.state.composer.surface = null
 }
 
 door function prSeen(status: ghPrStatus.PrStatus | null) {
@@ -484,10 +486,11 @@ door function transcriptExport(): string | null {
 }
 
 door function transcriptExported(status: string, now: int) {
-  if (app != null && app.state.messages.expanded) {
-    app.state.transcript.status = status
-    app.state.transcript.statusAt = now
+  if (app == null || !app.state.messages.expanded) {
+    return
   }
+  app.state.transcript.status = status
+  app.state.transcript.statusAt = now
 }
 
 door function editing(): string | null {
@@ -519,9 +522,10 @@ door function subModelsNoted(known: SubModelPicker.Facts, note: string) {
     return
   }
   const open = app.state.composer.modal
-  if (open != null && open.kind == "submodels") {
-    app.state.composer.modal = { kind: "submodels", picker: SubModelPicker.refreshed(open.picker, known, note) }
+  if (open == null || open.kind != "submodels") {
+    return
   }
+  app.state.composer.modal = { kind: "submodels", picker: SubModelPicker.refreshed(open.picker, known, note) }
 }
 
 door function skillsNoted(note: string) {
@@ -529,9 +533,10 @@ door function skillsNoted(note: string) {
     return
   }
   const open = app.state.composer.modal
-  if (open != null && open.kind == "sessionSkills") {
-    app.state.composer.modal = { kind: "sessionSkills", dial: SessionSkillsDial.noted(open.dial, note), session: open.session }
+  if (open == null || open.kind != "sessionSkills") {
+    return
   }
+  app.state.composer.modal = { kind: "sessionSkills", dial: SessionSkillsDial.noted(open.dial, note), session: open.session }
 }
 
 door function critterNoted(note: string) {
@@ -539,9 +544,10 @@ door function critterNoted(note: string) {
     return
   }
   const open = app.state.composer.modal
-  if (open != null && open.kind == "critter") {
-    app.state.composer.modal = { kind: "critter", critter: CritterSelect.noted(open.critter, note) }
+  if (open == null || open.kind != "critter") {
+    return
   }
+  app.state.composer.modal = { kind: "critter", critter: CritterSelect.noted(open.critter, note) }
 }
 
 door function rewindFailed(message: string) {
@@ -549,9 +555,10 @@ door function rewindFailed(message: string) {
     return
   }
   const open = app.state.composer.surface
-  if (open != null && open.kind == "rewind") {
-    app.state.composer.surface = { kind: "rewind", rewind: { ...open.rewind, busy: false, error: message } }
+  if (open == null || open.kind != "rewind") {
+    return
   }
+  app.state.composer.surface = { kind: "rewind", rewind: { ...open.rewind, busy: false, error: message } }
 }
 
 door function rewindStats(userMessageId: string, stats: rewindStats.CodeStats | null) {
@@ -559,9 +566,10 @@ door function rewindStats(userMessageId: string, stats: rewindStats.CodeStats | 
     return
   }
   const open = app.state.composer.surface
-  if (open != null && open.kind == "rewind" && open.rewind.phase == "confirm" && RewindPicker.idOf(RewindPicker.chosen(open.rewind)) == userMessageId) {
-    app.state.composer.surface = { kind: "rewind", rewind: { ...open.rewind, storeStats: stats } }
+  if (open == null || open.kind != "rewind" || open.rewind.phase != "confirm" || RewindPicker.idOf(RewindPicker.chosen(open.rewind)) != userMessageId) {
+    return
   }
+  app.state.composer.surface = { kind: "rewind", rewind: { ...open.rewind, storeStats: stats } }
 }
 
 door function rewindDone(staged: bool) {
@@ -569,17 +577,18 @@ door function rewindDone(staged: bool) {
     return
   }
   const open = app.state.composer.surface
-  if (open != null && open.kind == "rewind") {
-    const turn = RewindPicker.chosen(open.rewind)
-    if (staged && turn != null && app.state.composer.input.text == "") {
-      const words = authWallHold.textForResubmit(authWallHold.userWords(turn) ?? "")
-      if (words != null) {
-        app.state.composer.input = input.insert(input.clear(app.state.composer.input), words.text)
-        app.state.composer.mode = words.mode
-      }
-    }
-    app.state.composer.surface = null
+  if (open == null || open.kind != "rewind") {
+    return
   }
+  const turn = RewindPicker.chosen(open.rewind)
+  if (staged && turn != null && app.state.composer.input.text == "") {
+    const words = authWallHold.textForResubmit(authWallHold.userWords(turn) ?? "")
+    if (words != null) {
+      app.state.composer.input = input.insert(input.clear(app.state.composer.input), words.text)
+      app.state.composer.mode = words.mode
+    }
+  }
+  app.state.composer.surface = null
 }
 
 door function transcriptEntered() {
@@ -651,10 +660,11 @@ door function explained(id: string, value: permissionExplainer.PermissionExplana
     return
   }
   const asking = app.state.composer.permission
-  if (asking != null && asking.ask.id == id) {
-    app.state.composer.permission = PermissionRequest.explainedWith(asking, value)
-    renderer.paint(app, now)
+  if (asking == null || asking.ask.id != id) {
+    return
   }
+  app.state.composer.permission = PermissionRequest.explainedWith(asking, value)
+  renderer.paint(app, now)
 }
 
 door function answerOf(id: string): PermissionRequest.Answer | null {
@@ -793,9 +803,10 @@ door function atlasNoticed(text: string) {
     return
   }
   const open = app.state.composer.modal
-  if (open != null && open.kind == "atlas") {
-    app.state.composer.modal = { ...open, atlas: MercuryInputAtlas.noticed(open.atlas, text) }
+  if (open == null || open.kind != "atlas") {
+    return
   }
+  app.state.composer.modal = { ...open, atlas: MercuryInputAtlas.noticed(open.atlas, text) }
 }
 
 door function history(): dialog.Turn[] {
@@ -828,9 +839,10 @@ door function unpop(view: string) {
     return
   }
   const open = app.state.composer.popup
-  if (open != null && open.view == view) {
-    app.state.composer = { ...app.state.composer, popup: null }
+  if (open == null || open.view != view) {
+    return
   }
+  app.state.composer = { ...app.state.composer, popup: null }
 }
 
 door function popdown(view: string) {
@@ -838,9 +850,10 @@ door function popdown(view: string) {
     return
   }
   const open = app.state.composer.popup
-  if (open != null && open.view == view) {
-    app.state.composer = { ...app.state.composer, popup: null }
+  if (open == null || open.view != view) {
+    return
   }
+  app.state.composer = { ...app.state.composer, popup: null }
 }
 
 door function popupOpen(view: string): bool {
@@ -962,15 +975,17 @@ door function pass(bytes: string | null, now: int): int uses files, shell, scree
 }
 
 door function queue(line: string) uses files, shell from Chat, useAuthWallHold {
-  if (app != null && line != "") {
-    ChatKeys.queued(app, line, false)
+  if (app == null || line == "") {
+    return
   }
+  ChatKeys.queued(app, line, false)
 }
 
 door function queueWith(input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>) uses files, shell {
-  if (app != null && input.text != "") {
-    ChatKeys.queuedWith(app, input.text, false, pastes, input.mode, null, input.sentAt)
+  if (app == null || input.text == "") {
+    return
   }
+  ChatKeys.queuedWith(app, input.text, false, pastes, input.mode, null, input.sentAt)
 }
 
 let inputTicket = 0
@@ -1207,10 +1222,11 @@ door function suspendAsked(): bool {
 }
 
 door function idled() {
-  if (app != null && app.state.busy) {
-    app.state.live = streamToScreen.ended(app.state.live)
-    app.state.busy = false
+  if (app == null || !app.state.busy) {
+    return
   }
+  app.state.live = streamToScreen.ended(app.state.live)
+  app.state.busy = false
 }
 
 door function stopDriving() {

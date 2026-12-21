@@ -90,9 +90,10 @@ function everConnected(): string[] uses files, shell {
   const list = globalConfig.getGlobalConfigRaw().get("claudeAiMcpEverConnected")
   if (list != null && list.kind == "list") {
     for (const item of list.list) {
-      if (item != null && item.kind == "string") {
-        names.push(item.string)
+      if (item == null || item.kind != "string") {
+        continue
       }
+      names.push(item.string)
     }
   }
   return names

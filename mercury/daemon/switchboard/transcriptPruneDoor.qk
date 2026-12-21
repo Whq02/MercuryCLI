@@ -60,9 +60,10 @@ function safeSessionDir(transcriptPath: string, sessionId: string): string | nul
 
 function settleParkedRecordsOf(sessionId: string) uses files, shell, clock, random, screen {
   for (const rec of concourseStore.readSessionWorkers().values()) {
-    if (rec.sessionId == sessionId && rec.parkedAt != null && rec.endedAt == null) {
-      settle.settleConcourseWorker(rec.runnerId) catch { }
+    if (rec.sessionId != sessionId || rec.parkedAt == null || rec.endedAt != null) {
+      continue
     }
+    settle.settleConcourseWorker(rec.runnerId) catch { }
   }
 }
 

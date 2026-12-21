@@ -5,9 +5,10 @@ function memberOf(members: json.Value[], value: string): string {
   const folded = value.toLowerCase()
   let alike: string[] = []
   for (const member of members) {
-    if (member != null && member.kind == "string" && member.string.toLowerCase() == folded) {
-      alike.push(member.string)
+    if (member == null || member.kind != "string" || member.string.toLowerCase() != folded) {
+      continue
     }
+    alike.push(member.string)
   }
   return alike.length == 1 ? alike[0] : value
 }

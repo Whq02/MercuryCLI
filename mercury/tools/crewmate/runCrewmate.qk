@@ -316,9 +316,10 @@ function partialResultOf(history: dialog.Turn[]): string {
 function contextOf(history: dialog.Turn[]): int {
   for (let i = history.length - 1; i >= 0; i -= 1) {
     const usage = history[i].usage
-    if (history[i].role == "assistant" && usage != null) {
-      return dialog.inputTokens(usage) + usage.output
+    if (history[i].role != "assistant" || usage == null) {
+      continue
     }
+    return dialog.inputTokens(usage) + usage.output
   }
   return 0
 }

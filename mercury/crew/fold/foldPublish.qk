@@ -216,9 +216,10 @@ function overlapping(checkout: string, changes: foldGit.TreeChange[]): string[] 
       continue
     }
     const standing = standingIn(checkout, change.path, leaving)
-    if (standing != null && !overlap.includes(standing)) {
-      overlap.push(standing)
+    if (standing == null || overlap.includes(standing)) {
+      continue
     }
+    overlap.push(standing)
   }
   return overlap.sort()
 }

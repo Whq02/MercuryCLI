@@ -578,11 +578,12 @@ door function releaseScope(p: int, scope: sessionVerbs.MethodScope) {
   }
   let s: PeerState = found
   const lane = s.lanes.get(scope)
-  if (lane != null && lane.holds > 0) {
-    lane.holds -= 1
-    s.lanes.set(scope, lane)
-    peers.set(p, s)
+  if (lane == null || !(lane.holds > 0)) {
+    return
   }
+  lane.holds -= 1
+  s.lanes.set(scope, lane)
+  peers.set(p, s)
 }
 
 function shutPeer(mut s: PeerState, reason: string) {

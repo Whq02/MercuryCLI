@@ -298,10 +298,11 @@ function buildLanesModel(input: helmLanesModelTypes.LanesInput): LanesModel {
       break
     }
     const s = built.find(x => x.key == k)
-    if (s != null && !mustKeep.includes(k)) {
-      shedSet.push(k)
-      spent -= costOf(s, chrome)
+    if (s == null || mustKeep.includes(k)) {
+      continue
     }
+    shedSet.push(k)
+    spent -= costOf(s, chrome)
   }
   let sections = built.filter(s => !shedSet.includes(s.key))
   let paintedRows = 0

@@ -38,9 +38,10 @@ function requestEdit(mut w: lspServerManager.World, env: opsTypes.OpEnv, req: Ed
     const shas = req.shas ?? new Map()
     for (const [path, text] of snapshots) {
       const sha = shas.get(path)
-      if (sha != null && sha != hash.sha256Hex(text)) {
-        fail lspServerManager.failure(prompts.lspChangedWhilePlanning(opsShared.displayPathFor(env.cwd, path), req.title))
+      if (sha == null || sha == hash.sha256Hex(text)) {
+        continue
       }
+      fail lspServerManager.failure(prompts.lspChangedWhilePlanning(opsShared.displayPathFor(env.cwd, path), req.title))
     }
     return req.edit ?? null
   }

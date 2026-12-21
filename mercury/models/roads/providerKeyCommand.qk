@@ -44,9 +44,10 @@ function commandFromSettings(settings: json.Value, family: string): string | nul
     }
     for (const name of [family, `compat/${endpoint}`, endpoint == "default" ? "openai-compat" : ""]) {
       const mapped = wirecore.at(commands, name)
-      if (name != "" && mapped != null) {
-        return mapped.kind == "string" ? worded(mapped.string) : null
+      if (name == "" || mapped == null) {
+        continue
       }
+      return mapped.kind == "string" ? worded(mapped.string) : null
     }
     return null
   }

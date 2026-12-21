@@ -266,9 +266,10 @@ function hfModel(row: ModelRow): HfModel {
   let dtypes: Map<string, int> = new Map()
   for (const [name, count] of row.safetensors?.parameters ?? new Map()) {
     const whole = wholeOf(count)
-    if (whole != null && whole > 0) {
-      dtypes.set(name, whole)
+    if (whole == null || !(whole > 0)) {
+      continue
     }
+    dtypes.set(name, whole)
   }
   let summed = 0
   for (const count of dtypes.values()) {
@@ -402,9 +403,10 @@ function ggufQuantGroups(listed: HfFile[], includeUnlabelled: bool): QuantGroup[
   let out: QuantGroup[] = []
   for (const key of keys) {
     const group = groups.get(key)
-    if (group != null && complete(group)) {
-      out.push(group)
+    if (group == null || !complete(group)) {
+      continue
     }
+    out.push(group)
   }
   return out
 }

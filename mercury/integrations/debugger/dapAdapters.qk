@@ -744,9 +744,10 @@ function adapterKeyForExtension(ext: string, program: string, cwd: string): stri
   }
   for (const key of BUILTIN_KEYS) {
     const a = builtin(key, cwd)
-    if (a != null && a.fileTypes.includes(ext)) {
-      return key
+    if (a == null || !a.fileTypes.includes(ext)) {
+      continue
     }
+    return key
   }
   return ""
 }

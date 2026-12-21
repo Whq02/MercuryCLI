@@ -147,9 +147,10 @@ function credentialStoreBehind(path: string, cwd: string, command: string): Stor
   const env = hostEnv.hostEnv()
   let homes: string[] = []
   for (const home of [env.get("HOME") ?? "", env.get("USERPROFILE") ?? "", filesPath.homedir(), envUtils.getAuthScope() ?? ""].concat(envUtils.homesGuarded())) {
-    if (home != null && home != "") {
-      homes.push(home)
+    if (home == null || home == "") {
+      continue
     }
+    homes.push(home)
   }
   const emptied = shellWord(path, cwd, command, "")
   let readings: string[] = [emptied == word ? "" : emptied]

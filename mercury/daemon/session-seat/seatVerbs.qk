@@ -133,9 +133,10 @@ function genericSeatVerbKey(action: string): string | null {
   for (const row of sessionVerbs.SESSION_VERBS) {
     const face = row.daemon
     const runner = row.runner
-    if (row.carrier == "empty-detail" && face != null && face.op == "sessionControl" && face.action == action && runner != null && runner.from == "host" && runner.kind == "request") {
-      return row.key
+    if (row.carrier != "empty-detail" || face == null || face.op != "sessionControl" || face.action != action || runner == null || runner.from != "host" || runner.kind != "request") {
+      continue
     }
+    return row.key
   }
   return null
 }

@@ -152,9 +152,10 @@ function typeOf(value: json.Value): VerdaType | null {
   if (listed != null) {
     let names: string[] = []
     for (const row of listed) {
-      if (row != null && row.kind == "string") {
-        names.push(row)
+      if (row == null || row.kind != "string") {
+        continue
       }
+      names.push(row)
     }
     os = names
   }

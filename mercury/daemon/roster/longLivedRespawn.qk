@@ -125,9 +125,10 @@ function errorTextOfOutcome(row: json.Value): string | null {
   }
   let entries: string[] = [read.outcomeErrorText(row) ?? ""]
   for (const v of wirecore.list(wirecore.at(row, "error"), "detail")) {
-    if (v != null && v.kind == "string") {
-      entries.push(v.string)
+    if (v == null || v.kind != "string") {
+      continue
     }
+    entries.push(v.string)
   }
   let listed: string[] = []
   for (const entry of entries) {

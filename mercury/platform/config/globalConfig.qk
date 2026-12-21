@@ -64,9 +64,10 @@ function createDefaultGlobalConfig(): Map<string, json.Value> {
     out.set(key, fallbackOf(one))
   }
   for (const one of configFields.GLOBAL_CONFIG_FIELDS) {
-    if (one.fallback != null && !out.has(one.key)) {
-      out.set(one.key, fallbackOf(one))
+    if (one.fallback == null || out.has(one.key)) {
+      continue
     }
+    out.set(one.key, fallbackOf(one))
   }
   return out
 }

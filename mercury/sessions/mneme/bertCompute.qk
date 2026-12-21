@@ -201,10 +201,11 @@ door function prepare(model: ggufBert.Model, total: int): Active | null uses fil
 door function release(model: ggufBert.Model) uses shell {
   if (unavailable == model.storage) { unavailable = 0 }
   const current = active
-  if (current != null && current.owner == model.storage) {
-    computePlan.release(current.core)
-    active = null
+  if (current == null || current.owner != model.storage) {
+    return
   }
+  computePlan.release(current.core)
+  active = null
 }
 
 door function encode(model: ggufBert.Model, x: int, inputs: int[][], total: int): bool uses files, shell {

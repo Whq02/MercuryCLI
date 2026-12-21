@@ -220,9 +220,10 @@ function withdrawTerminalParkRequest(rec: ConcourseWorkerRecordV1): ConcourseWor
 function terminalStampsOf(rec: ConcourseWorkerRecordV1): string[] {
   let stamps: string[] = []
   for (const stamp of [rec.attachedBy, rec.focusedBy]) {
-    if (stamp != null && stamp.trim() != "") {
-      stamps.push(stamp)
+    if (stamp == null || stamp.trim() == "") {
+      continue
     }
+    stamps.push(stamp)
   }
   for (const also of rec.focusedAlso ?? []) {
     if (also.by.trim() != "") {

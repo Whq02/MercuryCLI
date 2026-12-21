@@ -73,9 +73,10 @@ function prefillSpeedFromMetrics(dialect: string, text: string, model: string): 
       const ratio = seconds > 0.0 ? total / seconds : 0.0
       speed = ratio > 0.0 && Number.isFinite(ratio) ? ratio : null
     }
-    if (speed != null && (least == null || speed < least)) {
-      least = speed
+    if (speed == null || !(least == null || speed < least)) {
+      continue
     }
+    least = speed
   }
   return least == null ? null : Math.max(1, Math.round(least))
 }

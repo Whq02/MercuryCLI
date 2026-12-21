@@ -1099,9 +1099,10 @@ function reserveCount(b: Board, team: string, agent: string): int {
   let agents: string[] = []
   for (const one of b.members) {
     const label = b.teams.get(one.agent)
-    if (one.enrolled && one.agent != agent && one.agent != LEAD && label != null && labelKey(label) == labelKey(team) && !agents.includes(one.agent)) {
-      agents.push(one.agent)
+    if (!one.enrolled || one.agent == agent || one.agent == LEAD || label == null || labelKey(label) != labelKey(team) || agents.includes(one.agent)) {
+      continue
     }
+    agents.push(one.agent)
   }
   for (const one of b.enrollments) {
     if (!one.captain && one.agent != agent && one.team != "" && labelKey(one.team) == labelKey(team) && !agents.includes(one.agent)) {

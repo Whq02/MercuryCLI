@@ -22,9 +22,10 @@ function queuedNoticeTaskIds(notices: string[]): string[] {
 function owedLine(parts: (string | null)[]): string | null {
   let kept: string[] = []
   for (const part of parts) {
-    if (part != null && part != "") {
-      kept.push(part)
+    if (part == null || part == "") {
+      continue
     }
+    kept.push(part)
   }
   return kept.length == 0 ? null : kept.join("; ")
 }

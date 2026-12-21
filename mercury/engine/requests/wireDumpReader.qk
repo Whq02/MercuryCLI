@@ -115,9 +115,10 @@ function flattenResponsesUsage(usage: json.Value): Map<string, json.Value> {
     } else if (value != null && value.kind == "map") {
       for (const inner of value.map.keys()) {
         const nested = value.map.get(inner) ?? null
-        if (nested != null && (nested.kind == "int" || nested.kind == "decimal")) {
-          out.set(inner, nested)
+        if (nested == null || !(nested.kind == "int" || nested.kind == "decimal")) {
+          continue
         }
+        out.set(inner, nested)
       }
     }
   }

@@ -211,9 +211,10 @@ function daemonSignIns(): healthReport.CheckResult uses files, shell, network, c
     const daemon = theirs.families.find(f => f.family == gap.family)
     const clientAt = client?.catalogueReadAt
     const daemonAt = daemon?.catalogueReadAt
-    if (client != null && daemon != null && client.credentialed && daemon.credentialed && client.refused == null && daemon.refused == null && clientAt != null && daemonAt != null && daemonAt > 0 && clientAt <= now && daemonAt < clientAt) {
-      older.push(`${gap.family}: daemon list read ${healthCertCore.formatAge(now - daemonAt)}`)
+    if (client == null || daemon == null || !client.credentialed || !daemon.credentialed || client.refused != null || daemon.refused != null || clientAt == null || daemonAt == null || !(daemonAt > 0) || !(clientAt <= now) || !(daemonAt < clientAt)) {
+      continue
     }
+    older.push(`${gap.family}: daemon list read ${healthCertCore.formatAge(now - daemonAt)}`)
   }
   if (sameEstate && gaps.length > 0 && older.length == gaps.length) {
     return { status: "info", evidence: `daemon model lists are older \u{2014} ${older.join("; ")}${itemGap.GAP}${lists}${itemGap.GAP}${where}`, link: "/daemon" }

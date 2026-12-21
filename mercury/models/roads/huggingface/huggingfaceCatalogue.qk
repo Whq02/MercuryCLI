@@ -87,9 +87,10 @@ function smallestWindow(providers: compatRoadCatalogue.Provider[]): int | null {
   let least: int | null = null
   for (const row of providers) {
     const length = row.contextLength
-    if (length != null && (least == null || length < least)) {
-      least = length
+    if (length == null || !(least == null || length < least)) {
+      continue
     }
+    least = length
   }
   return least
 }

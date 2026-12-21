@@ -236,10 +236,11 @@ function idle(mut b: schema.Table, g: Group, functions: int[]) {
   for (const first of [true, false]) {
     for (const fn of functions) {
       const held = g.captures.get(fn)
-      if (held != null && !reached.has(fn) && (!first || !called.has(fn))) {
-        for (const decl of held) {
-          if (!b.idle.has(decl)) { b.idle.set(decl, fn) }
-        }
+      if (held == null || reached.has(fn) || !(!first || !called.has(fn))) {
+        continue
+      }
+      for (const decl of held) {
+        if (!b.idle.has(decl)) { b.idle.set(decl, fn) }
       }
     }
   }

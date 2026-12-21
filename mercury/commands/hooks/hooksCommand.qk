@@ -5,9 +5,10 @@ function sessionToolNames(): string[] uses files, shell, clock, secrets {
   if (selected == null && envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))) {
     for (const name of tools.BARE_TOOLS) {
       const t = toolList.TOOLS.find(one => one.name == name)
-      if (t != null && tools.wholeToolDenyRuleFor(t, context) == null) {
-        names.push(t.name)
+      if (t == null || tools.wholeToolDenyRuleFor(t, context) != null) {
+        continue
       }
+      names.push(t.name)
     }
   } else {
     const model = engineModel.getEngineModel()

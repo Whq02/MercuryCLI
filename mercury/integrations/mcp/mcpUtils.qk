@@ -258,9 +258,10 @@ function getProjectMcpServerStatus(serverName: string, config: mcpServerRecords.
   for (const source of sources) {
     const kit = kitOf(source)
     for (const name of wirecore.list(kit, "projectOff")) {
-      if (name != null && name.kind == "string" && normalization.normalizeNameForMCP(name.string) == normalized) {
-        return "rejected"
+      if (name == null || name.kind != "string" || normalization.normalizeNameForMCP(name.string) != normalized) {
+        continue
       }
+      return "rejected"
     }
     const trust = wirecore.at(kit, "trustProjectServers")
     if (trust != null && trust.kind == "bool" && trust.bool) {
@@ -329,9 +330,10 @@ function recordProjectMcpServerChoices(approved: ApprovedServer[], rejected: str
     const names = approved.map(each => normalization.normalizeNameForMCP(each.name))
     let projectOn: json.Value[] = []
     for (const entry of wirecore.list(current, "projectOn")) {
-      if (entry != null && entry.kind == "string" && !names.includes(normalization.normalizeNameForMCP(approvalEntryParts(entry.string)[0]))) {
-        projectOn.push(entry)
+      if (entry == null || entry.kind != "string" || names.includes(normalization.normalizeNameForMCP(approvalEntryParts(entry.string)[0]))) {
+        continue
       }
+      projectOn.push(entry)
     }
     for (const each of approved) {
       projectOn.push(projectMcpApprovalEntry(each.name, each.config))
@@ -342,10 +344,11 @@ function recordProjectMcpServerChoices(approved: ApprovedServer[], rejected: str
     let projectOff: json.Value[] = []
     let seen: string[] = []
     for (const entry of wirecore.list(current, "projectOff")) {
-      if (entry != null && entry.kind == "string" && !seen.includes(entry.string)) {
-        seen.push(entry.string)
-        projectOff.push(entry)
+      if (entry == null || entry.kind != "string" || seen.includes(entry.string)) {
+        continue
       }
+      seen.push(entry.string)
+      projectOff.push(entry)
     }
     for (const name of rejected) {
       if (!seen.includes(name)) {

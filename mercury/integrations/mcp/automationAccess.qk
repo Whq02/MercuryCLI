@@ -406,9 +406,10 @@ function launchingSession(cwd: string): string | null uses files, shell, clock {
   if (files.system() == "windows") {
     const parent = windowsJobs.parentPid()
     for (const row of workers) {
-      if (parent != null && row.pid == parent && queries.sessionOwnedByLiveWorker(row.sessionId) != null) {
-        return row.sessionId
+      if (parent == null || row.pid != parent || queries.sessionOwnedByLiveWorker(row.sessionId) == null) {
+        continue
       }
+      return row.sessionId
     }
     const jobs = sessionJob.sessionJobsHolding(shell.self(), null, sessionJob.ownHome())
     let makers: sessionJobName.SessionJobMaker[] = []
@@ -421,9 +422,10 @@ function launchingSession(cwd: string): string | null uses files, shell, clock {
     }
     for (const maker of makers.sorted((a, b) => b.madeAtMs - a.madeAtMs)) {
       for (const row of workers) {
-        if (row.pid == maker.pid && queries.sessionOwnedByLiveWorker(row.sessionId) != null) {
-          return row.sessionId
+        if (row.pid != maker.pid || queries.sessionOwnedByLiveWorker(row.sessionId) == null) {
+          continue
         }
+        return row.sessionId
       }
     }
     return null
@@ -440,9 +442,10 @@ function launchingSession(cwd: string): string | null uses files, shell, clock {
   while (pid != null && pid > 0 && !seen.includes(pid)) {
     seen.push(pid)
     for (const row of workers) {
-      if (row.pid == pid && queries.sessionOwnedByLiveWorker(row.sessionId) != null) {
-        return row.sessionId
+      if (row.pid != pid || queries.sessionOwnedByLiveWorker(row.sessionId) == null) {
+        continue
       }
+      return row.sessionId
     }
     pid = table.get(pid)?.ppid
   }

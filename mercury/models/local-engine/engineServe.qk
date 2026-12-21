@@ -157,9 +157,10 @@ function engineServiceOf(root: string, deadPid: int | null): EngineService | nul
 
 function rememberRestart(service: EngineService, pid: int) uses files, shell, clock, random, screen {
   const held = readServedRecord(service.role)
-  if (held != null && held.pid == service.record.pid && held.project == service.cwd && held.port == service.record.port) {
-    keepRecord({ ...held, pid }, service.role)
+  if (held == null || held.pid != service.record.pid || held.project != service.cwd || held.port != service.record.port) {
+    return
   }
+  keepRecord({ ...held, pid }, service.role)
 }
 
 function rememberedEnginePort(role: localEngineContracts.EngineServeRole): int | null uses files, shell, clock, random, screen {

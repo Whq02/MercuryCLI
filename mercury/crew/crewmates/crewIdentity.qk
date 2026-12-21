@@ -319,10 +319,11 @@ function registerAgentSessionLocked(args: SessionArgs): AgentSessionV1 uses file
     let toDrop = byAge.length - MAX_SESSIONS
     let dropped: string[] = []
     for (const s of byAge) {
-      if (toDrop > 0 && s.endedAt != null) {
-        dropped.push(s.sessionId)
-        toDrop -= 1
+      if (!(toDrop > 0) || s.endedAt == null) {
+        continue
       }
+      dropped.push(s.sessionId)
+      toDrop -= 1
     }
     for (const s of byAge) {
       if (toDrop > 0 && !dropped.includes(s.sessionId)) {

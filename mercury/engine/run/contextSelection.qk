@@ -376,9 +376,10 @@ function runSelectionStage(view: dialog.Turn[], policy: ContextPolicyClass, give
     let pairEdges: int[][] = []
     for (const [id, useIdx] of useAt) {
       const resIdx = resultAt.get(id)
-      if (resIdx != null && useIdx != resIdx) {
-        pairEdges.push([useIdx, resIdx])
+      if (resIdx == null || useIdx == resIdx) {
+        continue
       }
+      pairEdges.push([useIdx, resIdx])
     }
     let repaired = true
     while (repaired) {

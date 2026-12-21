@@ -8,10 +8,11 @@ door function running(id: string, child: int, frame: string) {
 
 door function interruptLead() uses shell {
   const active = lead
-  if (active != null && active.cutAt == -1) {
-    lead = { ...active, cutAt: clock.ticks() / 1000000 }
-    shell.write(active.child, active.frame) catch {}
+  if (active == null || active.cutAt != -1) {
+    return
   }
+  lead = { ...active, cutAt: clock.ticks() / 1000000 }
+  shell.write(active.child, active.frame) catch {}
 }
 
 door function cutAt(id: string): int {
@@ -104,18 +105,20 @@ door function sweep(): bool uses shell, network, clock, files, random {
   const now = (clock.ticks() / 1000000)
   for (const key of retained.keys()) {
     const entry = retained.get(key)
-    if (entry != null && now - entry.usedAt >= evalContracts.EVAL_IDLE_TTL_MS) {
-      retained.delete(key)
-      reaped.set(key, now - entry.usedAt)
-      jobs.kept(spawn release(entry.kernel))
+    if (entry == null || !(now - entry.usedAt >= evalContracts.EVAL_IDLE_TTL_MS)) {
+      continue
     }
+    retained.delete(key)
+    reaped.set(key, now - entry.usedAt)
+    jobs.kept(spawn release(entry.kernel))
   }
   for (const key of preparing.keys()) {
     const pending = preparing.get(key)
-    if (pending != null && now - pending.at >= evalContracts.EVAL_IDLE_TTL_MS) {
-      preparing.delete(key)
-      jobs.kept(spawn retire(pending.ticket))
+    if (pending == null || !(now - pending.at >= evalContracts.EVAL_IDLE_TTL_MS)) {
+      continue
     }
+    preparing.delete(key)
+    jobs.kept(spawn retire(pending.ticket))
   }
   sweeping = retained.size > 0 || preparing.size > 0
   return sweeping
@@ -137,17 +140,19 @@ door function disposeOwner(owner: string) uses shell, network, files, clock, ran
   const prefix = `${owner}\0`
   for (const key of preparing.keys()) {
     const pending = preparing.get(key)
-    if (key.startsWith(prefix) && pending != null) {
-      preparing.delete(key)
-      jobs.kept(spawn retire(pending.ticket))
+    if (!key.startsWith(prefix) || pending == null) {
+      continue
     }
+    preparing.delete(key)
+    jobs.kept(spawn retire(pending.ticket))
   }
   for (const key of retained.keys()) {
     const entry = retained.get(key)
-    if (key.startsWith(prefix) && entry != null) {
-      retained.delete(key)
-      jobs.kept(spawn release(entry.kernel))
+    if (!key.startsWith(prefix) || entry == null) {
+      continue
     }
+    retained.delete(key)
+    jobs.kept(spawn release(entry.kernel))
   }
   for (const key of reaped.keys()) {
     if (key.startsWith(prefix)) {

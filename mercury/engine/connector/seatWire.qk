@@ -185,9 +185,10 @@ function apply(value: json.Value, spec: WireSpec, toWire: bool): json.Value {
   for (const [camelKey, child] of spec.children) {
     const outKey = toWire ? spec.keys.get(camelKey) ?? camelKey : camelKey
     const held = out.get(outKey)
-    if (out.has(outKey) && held != null) {
-      out.set(outKey, apply(held, child, toWire))
+    if (!out.has(outKey) || held == null) {
+      continue
     }
+    out.set(outKey, apply(held, child, toWire))
   }
   for (const key of spec.alwaysOwn) {
     if (!out.has(key)) {

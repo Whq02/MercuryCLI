@@ -36,9 +36,10 @@ function promptText(row: Map<string, json.Value>): string | null {
   if (content != null && content.kind == "list") {
     for (const block of content.list) {
       const b = entryCodec.object(block)
-      if (b != null && rowGraph.str(b.get("type")) == "text") {
-        return rowGraph.str(b.get("text"))
+      if (b == null || rowGraph.str(b.get("type")) != "text") {
+        continue
       }
+      return rowGraph.str(b.get("text"))
     }
   }
   return null

@@ -272,9 +272,10 @@ function validateInput(input: StructureTool.Input, offered: string[]): tool.Vali
     let foreign = 0
     for (const glob of globs) {
       const found = regex.find(GLOB_EXTENSION, glob, 0)
-      if (found != null && !SELECT_LANE_EXTS.includes(glob.slice(found.start, found.end).toLowerCase())) {
-        foreign += 1
+      if (found == null || SELECT_LANE_EXTS.includes(glob.slice(found.start, found.end).toLowerCase())) {
+        continue
       }
+      foreign += 1
     }
     if (foreign == globs.length) {
       const reason = offered.includes("AstSearch") ? ideStructureWords.FOREIGN_AST : ideStructureWords.FOREIGN

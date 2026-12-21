@@ -68,9 +68,10 @@ function wordsOf(content: json.Value): string | null {
   let texts: string[] = []
   for (const block of content.list) {
     const text = wirecore.at(block, "text")
-    if (wirecore.text(block, "type") == "text" && text != null && text.kind == "string") {
-      texts.push(text.string)
+    if (wirecore.text(block, "type") != "text" || text == null || text.kind != "string") {
+      continue
     }
+    texts.push(text.string)
   }
   return texts.length == 0 ? null : texts.join("\n")
 }
@@ -621,9 +622,10 @@ function attachment(mut p: Projection, stored: Map<string, json.Value>, fresh: b
   const id = lineIdOf(p.session, own)
   const first = id == p.firstLine
   const content = promptIn(stored, first)
-  if (content != null && p.awaited.delete(id)) {
-    log(p, { kind: "map", map: { is: jsonvalue.text("prompt"), prompt: promptEntry(id, content, instantOr(p, wirecore.at(held, "sentAt"))) } }, { record: p.record, bytes: p.bytes, reply: -1, prompt: true, first })
+  if (content == null || !p.awaited.delete(id)) {
+    return
   }
+  log(p, { kind: "map", map: { is: jsonvalue.text("prompt"), prompt: promptEntry(id, content, instantOr(p, wirecore.at(held, "sentAt"))) } }, { record: p.record, bytes: p.bytes, reply: -1, prompt: true, first })
 }
 
 function ask(mut p: Projection, stored: Map<string, json.Value>, childCall: chatRecords.ChildCall | null) {
@@ -693,9 +695,10 @@ function system(mut p: Projection, stored: Map<string, json.Value>, fresh: bool)
     return
   }
   const content = field(stored, "content")
-  if (subtype == "local_command" && content != null && content.kind == "string") {
-    commandOutput(p, content.string)
+  if (subtype != "local_command" || content == null || content.kind != "string") {
+    return
   }
+  commandOutput(p, content.string)
 }
 
 function take(mut p: Projection, stored: chatRecords.StoredRecord): Entered[] {
@@ -750,9 +753,10 @@ function take(mut p: Projection, stored: chatRecords.StoredRecord): Entered[] {
     const waiting = p.early.get(callId)
     p.early.delete(callId)
     for (const held of waiting ?? []) {
-      if (held != null && held.kind == "map") {
-        ask(p, held.map, null)
+      if (held == null || held.kind != "map") {
+        continue
       }
+      ask(p, held.map, null)
     }
   }
   return p.out

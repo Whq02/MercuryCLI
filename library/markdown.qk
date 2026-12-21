@@ -249,12 +249,13 @@ function line(mut s: Stream, raw: string, partial: bool) {
 
 function fencedCode(mut s: Stream, f: fence.Fence, lines: string[]) {
   const highlight = s.look.highlight
-  if (highlight != null && lines.length != 0) {
-    const text = lines.join("\n")
-    const painted = highlight(f.info, text)
-    for (const row of painted.split("\n")) {
-      show(s, style.paint(row, s.look.block))
-    }
+  if (highlight == null || lines.length == 0) {
+    return
+  }
+  const text = lines.join("\n")
+  const painted = highlight(f.info, text)
+  for (const row of painted.split("\n")) {
+    show(s, style.paint(row, s.look.block))
   }
 }
 

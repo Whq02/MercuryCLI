@@ -239,10 +239,11 @@ door function release(id: int, serial: int): bool {
 
 door function spend(id: int, usd: float) {
   let relay = relays.get(id)
-  if (relay != null && usd > 0.0) {
-    relay.spentUsd += usd
-    relays.set(id, relay)
+  if (relay == null || !(usd > 0.0)) {
+    return
   }
+  relay.spentUsd += usd
+  relays.set(id, relay)
 }
 
 door function countedTokens(id: int, key: string): int | null {

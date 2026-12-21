@@ -12,9 +12,10 @@ door function geminiObservedWall(): GeminiWall | null {
 
 function recordGeminiRateHeaders(headers: Map<string, string>, now: int) {
   const retry = providerUsageShared.stateNumber(headers, "retry-after")
-  if (retry != null && retry > 0.0) {
-    wallAt({ resetsAtMs: now + Math.round(retry * 1000.0), observedAtMs: now })
+  if (retry == null || !(retry > 0.0)) {
+    return
   }
+  wallAt({ resetsAtMs: now + Math.round(retry * 1000.0), observedAtMs: now })
 }
 
 function geminiLimitWindow(now: int): laneWindowFact.LaneLimitWindow {

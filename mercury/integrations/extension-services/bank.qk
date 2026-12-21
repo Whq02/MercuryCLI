@@ -22,9 +22,10 @@ function recipeOf(raw: json.Value): recipes.HostRecipe fails externalFailed.Exte
     fail externalFailed.ExternalFailed { message: "A SHA256 manifest is required" }
   }
   for (const path of [recipe.weightFile, recipe.mmproj, recipe.chatTemplateFile]) {
-    if (path != null && !(relative(path) && manifest.files.some(file => file.path == path))) {
-      fail externalFailed.ExternalFailed { message: "Model files must be relative manifest members" }
+    if (path == null || (relative(path) && manifest.files.some(file => file.path == path))) {
+      continue
     }
+    fail externalFailed.ExternalFailed { message: "Model files must be relative manifest members" }
   }
   return recipe
 }

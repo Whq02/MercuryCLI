@@ -19,9 +19,10 @@ function entriesFor(source: settingSources.SettingSource): string[] uses files, 
   const list = at(settings.getSettingsForSource(source), ["extensions", "blocked"])
   if (list != null && list.kind == "list") {
     for (const entry of list.list) {
-      if (entry != null && entry.kind == "string" && entry.string.trim() != "") {
-        out.push(entry.string.trim())
+      if (entry == null || entry.kind != "string" || entry.string.trim() == "") {
+        continue
       }
+      out.push(entry.string.trim())
     }
   }
   return out
@@ -54,9 +55,10 @@ function hit(entries: string[], wanted: string[]): string | null {
       return entry
     }
     const host = hostOf(entry)
-    if (host != null && wanted.includes(host)) {
-      return entry
+    if (host == null || !wanted.includes(host)) {
+      continue
     }
+    return entry
   }
   return null
 }

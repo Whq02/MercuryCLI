@@ -113,10 +113,11 @@ function dropEmptyOptionalArgs(tool: string, schema: json.Value, given: json.Val
   const keep = KEEP_EMPTY_INPUTS.get(tool) ?? []
   let items = given.map
   for (const [name, value] of given.map) {
-    if (value != null && (value.kind == "string" && value.string == "" || value.kind == "list" && value.list.length == 0) && fields.map.has(name) && !keep.includes(name)) {
-      if (required == null || required.kind != "list" || !required.list.some(key => key != null && key.kind == "string" && key.string == name)) {
-        items.delete(name)
-      }
+    if (value == null || !(value.kind == "string" && value.string == "" || value.kind == "list" && value.list.length == 0) || !fields.map.has(name) || keep.includes(name)) {
+      continue
+    }
+    if (required == null || required.kind != "list" || !required.list.some(key => key != null && key.kind == "string" && key.string == name)) {
+      items.delete(name)
     }
   }
   return { kind: "map", map: items }
@@ -432,9 +433,10 @@ function object(mut w: Walk, schema: json.Value, v: json.Value, path: string, sh
   const listed = node(schema, "required")
   if (listed != null && listed.kind == "list") {
     for (const name of listed.list) {
-      if (name != null && name.kind == "string") {
-        required.push(name.string)
+      if (name == null || name.kind != "string") {
+        continue
       }
+      required.push(name.string)
     }
   }
   let known: string[] = []

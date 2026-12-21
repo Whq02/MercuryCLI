@@ -111,9 +111,10 @@ function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
   let conflicts: json.Value[] = []
   for (const outcome of outcomes) {
     const notice = outcome.conflict
-    if (outcome.status == "refused" && notice != null) {
-      conflicts.push({ kind: "string", string: notice })
+    if (outcome.status != "refused" || notice == null) {
+      continue
     }
+    conflicts.push({ kind: "string", string: notice })
   }
   shown.set("conflicts", { kind: "list", list: conflicts })
   if (pinnedItemStored(items, outcomes)) {

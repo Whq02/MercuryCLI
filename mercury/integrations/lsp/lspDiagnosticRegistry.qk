@@ -218,9 +218,10 @@ function settleWritesAwaitingReport(mut w: lspServerManager.World, seat: string,
   for (const path of paths) {
     const fileKey = hostPaths.documentPath(path)
     const entry = w.awaiting.get(fileKey) ?? null
-    if (entry != null && entry.owner == lane) {
-      w.awaiting.delete(fileKey)
+    if (entry == null || entry.owner != lane) {
+      continue
     }
+    w.awaiting.delete(fileKey)
   }
 }
 

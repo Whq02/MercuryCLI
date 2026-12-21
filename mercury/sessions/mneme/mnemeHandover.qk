@@ -35,9 +35,10 @@ function receiptOf(raw: string): HandoverReceipt | null {
   const listed = wirecore.at(parsed, "pages")
   if (listed != null && listed.kind == "map") {
     for (const [slug, n] of listed.map) {
-      if (n != null && n.kind == "int") {
-        pages.set(slug, n)
+      if (n == null || n.kind != "int") {
+        continue
       }
+      pages.set(slug, n)
     }
   }
   let skipped: Skipped[] = []

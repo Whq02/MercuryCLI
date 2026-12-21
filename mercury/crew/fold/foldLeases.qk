@@ -31,9 +31,10 @@ function heldElsewhere(ports: foldContracts.FoldPorts, root: string, given: stri
       unowned = false
     }
     const by = refusal.holderSeat
-    if (by != null && !holders.includes(by)) {
-      holders.push(by)
+    if (by == null || holders.includes(by)) {
+      continue
     }
+    holders.push(by)
   }
   return refused.length == 0 ? null : { unowned, paths: refused, words, holders }
 }
@@ -76,7 +77,8 @@ function giveBack(ports: foldContracts.FoldPorts, root: string, covering: string
 
 function settle(ports: foldContracts.FoldPorts, root: string) uses files, shell, clock, random, screen {
   const agentId = ports.agentId
-  if (ports.leases == "lane" && agentId != null) {
-    leaseStore.settleLaneLeases(root, agentId)
+  if (ports.leases != "lane" || agentId == null) {
+    return
   }
+  leaseStore.settleLaneLeases(root, agentId)
 }

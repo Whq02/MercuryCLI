@@ -530,14 +530,16 @@ function breakpointEvent(mut w: dapClient.World, i: int, bp: json.Value) {
   }
   w.sessions[i].breakpoints = changed
   for (let n = 0; n < w.sessions[i].functionBreakpoints.length; n += 1) {
-    if (id != null && id.kind == "int" && w.sessions[i].functionBreakpoints[n].id == id) {
-      if (verified) {
-        w.sessions[i].functionBreakpoints[n].verified = true
-      }
-      if (message != null && message.kind == "string") {
-        w.sessions[i].functionBreakpoints[n].message = message
-      }
+    if (id == null || id.kind != "int" || w.sessions[i].functionBreakpoints[n].id != id) {
+      continue
     }
+    if (verified) {
+      w.sessions[i].functionBreakpoints[n].verified = true
+    }
+    if (message == null || message.kind != "string") {
+      continue
+    }
+    w.sessions[i].functionBreakpoints[n].message = message
   }
 }
 

@@ -92,7 +92,10 @@ function checkClipboardImage(platform: string): bool uses shell {
   }
   for (const command of [["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"], ["wl-paste", "--list-types"]]) {
     const result = clipboard(command)
-    if (result != null && result.code == 0 && hasImageType(result.stdout)) return true
+    if (result == null || result.code != 0 || !hasImageType(result.stdout)) {
+      continue
+    }
+    return true
   }
   return false
 }
@@ -127,7 +130,10 @@ function readClipboardPathText(platform: string): string | null uses shell {
   const commands: string[][] = platform == "darwin" ? [["osascript", "-e", "POSIX path of (the clipboard as \u{ab}class furl\u{bb})"]] : platform == "win32" ? [["powershell", "-NoProfile", "-Command", "Get-Clipboard"]] : [["xclip", "-selection", "clipboard", "-t", "text/plain", "-o"], ["wl-paste"]]
   for (const command of commands) {
     const result = clipboard(command)
-    if (result != null && result.code == 0 && result.stdout.trim() != "") return result.stdout.trim()
+    if (result == null || result.code != 0 || result.stdout.trim() == "") {
+      continue
+    }
+    return result.stdout.trim()
   }
   return null
 }

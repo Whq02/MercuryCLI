@@ -22,7 +22,10 @@ function withLocalModelsInUse(logins: json.Value[], runs: Runs[]): json.Value[] 
     if (ofLocalEngines(on.login) && modelAllowlist.isModelAllowed(on.model) && !inUse.includes(on.model)) inUse.push(on.model)
     const next = on.next
     const model = wirecore.text(next, "model")
-    if (next != null && ofLocalEngines(wirecore.text(next, "login")) && modelAllowlist.isModelAllowed(model) && !inUse.includes(model)) inUse.push(model)
+    if (next == null || !ofLocalEngines(wirecore.text(next, "login")) || !modelAllowlist.isModelAllowed(model) || inUse.includes(model)) {
+      continue
+    }
+    inUse.push(model)
   }
   if (inUse.length == 0) {
     return logins

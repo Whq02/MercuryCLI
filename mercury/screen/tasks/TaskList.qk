@@ -61,9 +61,10 @@ function TaskList(mission: tasks.Task[], seats: helmLanesModelTypes.CrewSeat[], 
     let open: string[] = []
     for (const id of task.blockedBy) {
       const blocker = byId.get(id)
-      if (blocker != null && blocker.status != "completed") {
-        open.push(id)
+      if (blocker == null || blocker.status == "completed") {
+        continue
       }
+      open.push(id)
     }
     return open
   }

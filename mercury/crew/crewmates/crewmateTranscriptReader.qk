@@ -154,9 +154,10 @@ function summarizeToolInput(written: string): string {
     }
   }
   for (const [, value] of input.map) {
-    if (value != null && value.kind == "string" && value.string != "") {
-      return clip(strings.collapseWhitespace(value.string), ACTIVITY_INPUT_SUMMARY_CHARS)
+    if (value == null || value.kind != "string" || value.string == "") {
+      continue
     }
+    return clip(strings.collapseWhitespace(value.string), ACTIVITY_INPUT_SUMMARY_CHARS)
   }
   return clip(json.stringify(input), ACTIVITY_INPUT_SUMMARY_CHARS)
 }

@@ -706,9 +706,10 @@ function pending(w: sessionShapes.World, tab: string): bool {
   for (const hold of w.holds) {
     for (const page of hold.pages) {
       const birth = page.birth
-      if (birth != null && birth.opener == tab && birth.keep) {
-        return true
+      if (birth == null || birth.opener != tab || !birth.keep) {
+        continue
       }
+      return true
     }
   }
   return false

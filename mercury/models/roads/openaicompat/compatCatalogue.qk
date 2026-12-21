@@ -85,9 +85,10 @@ function keyHostReading(host: keyHost.KeyHost, reading: compatProbe.Reading): co
       efforts.set(model.id, levels)
     }
     const images = model.images
-    if (images != null && capabilities.get(model.id)?.images == null) {
-      capabilities.set(model.id, { ...(capabilities.get(model.id) ?? compatProbe.NONE), images })
+    if (images == null || capabilities.get(model.id)?.images != null) {
+      continue
     }
+    capabilities.set(model.id, { ...(capabilities.get(model.id) ?? compatProbe.NONE), images })
   }
   return { ...reading, models: listed.length > 0 ? listed : host.models.map(model => model.id), contextWindows, efforts, capabilities }
 }

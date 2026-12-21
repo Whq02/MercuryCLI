@@ -132,9 +132,10 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
     if (decision.behavior != "allow") {
       needsAsk = true
     }
-    if (decision.behavior == "ask" && reason != null && reason.type == "safetyCheck" && safetyAsk == null) {
-      safetyAsk = decision
+    if (decision.behavior != "ask" || reason == null || reason.type != "safetyCheck" || safetyAsk != null) {
+      continue
     }
+    safetyAsk = decision
   }
   if (!needsAsk) {
     return { behavior: "allow", message: "", updatedInput: given }

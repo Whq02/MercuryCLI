@@ -98,14 +98,15 @@ door function glance(id: string): Glance | null {
 
 door function running(id: string, pid: int, child?: int) {
   const task = tasks.get(id)
-  if (task != null && task.status == "starting") {
-    if (child != null) {
-      children.set(id, child)
-    }
-    tasks.set(id, { ...task, status: "running", pid })
-    wake(listeners, id)
-    runnerRows.factsMoved()
+  if (task == null || task.status != "starting") {
+    return
   }
+  if (child != null) {
+    children.set(id, child)
+  }
+  tasks.set(id, { ...task, status: "running", pid })
+  wake(listeners, id)
+  runnerRows.factsMoved()
 }
 
 door function settle(id: string, code: int, killedBy: string, now: int): Glance | null {
@@ -145,10 +146,11 @@ door function background(id: string, capAt: int): bool {
 
 door function list(id: string) {
   const task = tasks.get(id)
-  if (task != null && !task.listed) {
-    tasks.set(id, { ...task, listed: true })
-    runnerRows.factsMoved()
+  if (task == null || task.listed) {
+    return
   }
+  tasks.set(id, { ...task, listed: true })
+  runnerRows.factsMoved()
 }
 
 door function interruptLead() uses shell {

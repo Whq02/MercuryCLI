@@ -70,9 +70,10 @@ function toolResultText(content: json.Value): string | null {
   let texts: string[] = []
   for (const block of content.list) {
     const value = wirecore.at(block, "text")
-    if (wirecore.text(block, "type") == "text" && value != null && value.kind == "string") {
-      texts.push(value.string)
+    if (wirecore.text(block, "type") != "text" || value == null || value.kind != "string") {
+      continue
     }
+    texts.push(value.string)
   }
   return texts.length > 0 ? texts.join("\n") : null
 }
@@ -460,9 +461,10 @@ function onRow(key: string, row: json.Value) uses files, shell, screen, network,
       errors.push(message.string)
     }
     for (const item of wirecore.list(error, "detail")) {
-      if (item != null && item.kind == "string") {
-        errors.push(item.string)
+      if (item == null || item.kind != "string") {
+        continue
       }
+      errors.push(item.string)
     }
     attach.onTurnEnd(key, status == "completed" ? "success" : status == "interrupted" ? "cancelled" : "error", { status, stopReason: wirecore.text(row, "stop"), errors })
   }
@@ -553,11 +555,12 @@ function writeUserPrompt(key: string, content: json.Value[], cancelled: () => bo
 
 door function unqueue(key: string, id: string) {
   const found = children.get(key)
-  if (found != null && found.queuedPromptId == id) {
-    let c: ChildState = found
-    c.queuedPromptId = ""
-    children.set(key, c)
+  if (found == null || found.queuedPromptId != id) {
+    return
   }
+  let c: ChildState = found
+  c.queuedPromptId = ""
+  children.set(key, c)
 }
 
 function interrupt(key: string) uses files, shell, screen, network, clock, random, secrets {

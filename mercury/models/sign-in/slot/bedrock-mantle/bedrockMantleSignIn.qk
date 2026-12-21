@@ -225,9 +225,10 @@ function list(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.SignInMo
   const data = wirecore.at(wirecore.parse(answer.text), "data")
   for (const row of data != null && data.kind == "list" ? data.list : []) {
     const id = wirecore.at(row, "id")
-    if (id != null && id.kind == "string" && gptModel(id.string)) {
-      models.push({ id: id.string })
+    if (id == null || id.kind != "string" || !gptModel(id.string)) {
+      continue
     }
+    models.push({ id: id.string })
   }
   return models
 }

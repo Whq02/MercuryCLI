@@ -275,10 +275,11 @@ function parseSampleProfile(text: string): profileModel.ProfileReading | null {
   }
   for (const nodeId of reading.order) {
     const node = reading.nodes.get(nodeId)
-    if (node != null && node.self < 0.0) {
-      reading.nodes.set(nodeId, { ...node, self: 0.0 })
-      profileModel.note(reading, "Child samples exceed their parent; negative self estimates were omitted.")
+    if (node == null || !(node.self < 0.0)) {
+      continue
     }
+    reading.nodes.set(nodeId, { ...node, self: 0.0 })
+    profileModel.note(reading, "Child samples exceed their parent; negative self estimates were omitted.")
   }
   return reading.nodes.size > 0 ? reading : null
 }

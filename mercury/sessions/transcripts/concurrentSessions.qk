@@ -150,9 +150,10 @@ function recordedToolShell(leader: int, kept: int[]): ToolShell | null uses file
       const pid = int(words[0])
       const at = int(words.at(1) ?? "")
       const owner = words.length > 2 ? int(words[2]) : named
-      if (pid == leader && at != null && owner != null) {
-        return { at, owner }
+      if (pid != leader || at == null || owner == null) {
+        continue
       }
+      return { at, owner }
     }
   }
   return null
@@ -179,9 +180,10 @@ function recordedWindows(): RecordedWindow[] uses files, shell {
     const record = recordAt(`${dir}/${name}`)
     const startedAt = record?.startedAt
     const folder = record?.cwd
-    if (pid != null && record != null && record.pid == pid && startedAt != null && record.sessionId != null && record.kind == "interactive" && folder != null && folder != "") {
-      windows.push({ pid, folder, recordedAtMs: startedAt })
+    if (pid == null || record == null || record.pid != pid || startedAt == null || record.sessionId == null || record.kind != "interactive" || folder == null || folder == "") {
+      continue
     }
+    windows.push({ pid, folder, recordedAtMs: startedAt })
   }
   windows.sort((a, b) => a.recordedAtMs - b.recordedAtMs)
   keepSeenWindows(stamp, windows)

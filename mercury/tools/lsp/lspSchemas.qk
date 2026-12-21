@@ -62,9 +62,10 @@ function texts(m: Map<string, json.Value>, key: string): string[] | null {
   }
   let out: string[] = []
   for (const item of v) {
-    if (item != null && item.kind == "string") {
-      out.push(item)
+    if (item == null || item.kind != "string") {
+      continue
     }
+    out.push(item)
   }
   return out
 }

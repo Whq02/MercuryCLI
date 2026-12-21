@@ -286,9 +286,10 @@ function releaseLease(lease: Lease | null) uses files {
   }
   const held = catch readJson(lease.path)
   const token = held.ok ? wirecore.at(held.value, "token") : null
-  if (token != null && token.kind == "string" && token.string == lease.token) {
-    files.remove(lease.path) catch {}
+  if (token == null || token.kind != "string" || token.string != lease.token) {
+    return
   }
+  files.remove(lease.path) catch {}
 }
 
 function setEngine(root: string, kind: string, record: json.Value, expectedPid: int | null) uses files, shell, clock, random fails mediaSettings.MediaFailed {

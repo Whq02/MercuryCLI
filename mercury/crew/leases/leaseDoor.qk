@@ -64,9 +64,10 @@ function writtenPathsOf(name: string, given: json.Value): string[] {
     for (const change of wirecore.list(given, "changes")) {
       for (const field of ["file_path", "new_path"]) {
         const path = stringAt(change, field)
-        if (path != null && !written.includes(path)) {
-          written.push(path)
+        if (path == null || written.includes(path)) {
+          continue
         }
+        written.push(path)
       }
     }
     return written

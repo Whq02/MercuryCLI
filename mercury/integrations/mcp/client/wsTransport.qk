@@ -26,21 +26,23 @@ door function current(name: string, serial: int): bool {
 
 door function opened(name: string, serial: int) {
   const held = links.get(name)
-  if (held != null && held.serial == serial) {
-    let link = held
-    link.opened = true
-    links.set(name, link)
+  if (held == null || held.serial != serial) {
+    return
   }
+  let link = held
+  link.opened = true
+  links.set(name, link)
 }
 
 door function ended(name: string, serial: int, why: string) {
   const held = links.get(name)
-  if (held != null && held.serial == serial && !held.ended) {
-    let link = held
-    link.ended = true
-    link.why = why
-    links.set(name, link)
+  if (held == null || held.serial != serial || held.ended) {
+    return
   }
+  let link = held
+  link.ended = true
+  link.why = why
+  links.set(name, link)
 }
 
 door function post(name: string, message: string): bool {

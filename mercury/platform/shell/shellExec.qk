@@ -258,9 +258,10 @@ function afterTheCommand(p: Prepared, code: int, interrupted: bool, backgrounded
       let codes: int[] = []
       for (const word of said) {
         const n = parseInt(word, 10)
-        if (n != null && n >= 0) {
-          codes.push(n)
+        if (n == null || !(n >= 0)) {
+          continue
         }
+        codes.push(n)
       }
       if (codes.length >= 2 && codes.length == said.length) {
         after.pipelineStatus = codes

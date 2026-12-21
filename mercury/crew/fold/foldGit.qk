@@ -730,9 +730,10 @@ function unprovable(cwd: string, base: string, ours: string, theirs: string): Un
         continue
       }
       const into = added.find(path => path.startsWith(`${folder}/`))
-      if (into != null && !holdsUnder(cwd, one.tip, folder)) {
-        return { why: "folder", path: into }
+      if (into == null || holdsUnder(cwd, one.tip, folder)) {
+        continue
       }
+      return { why: "folder", path: into }
     }
   }
   return null

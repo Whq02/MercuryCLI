@@ -481,9 +481,10 @@ function handled(server: automationServer.Server, r: listener.Request): listener
   for (const each of batch) {
     const id = wirecore.at(each, "id")
     const method = wirecore.text(each, "method")
-    if (id != null && method != "") {
-      events.push(`event: message\ndata: ${automationServer.reply(id, automationServer.serve(server, method, wirecore.at(each, "params")))}\n\n`)
+    if (id == null || method == "") {
+      continue
     }
+    events.push(`event: message\ndata: ${automationServer.reply(id, automationServer.serve(server, method, wirecore.at(each, "params")))}\n\n`)
   }
   if (events.length == 0) {
     return { status: 202, headers: [], body: "", close: false }

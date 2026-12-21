@@ -983,9 +983,10 @@ function readChildRecords(port: int): ChildRecord[] uses files, shell {
   let records: ChildRecord[] = []
   for (let at = 0; at < lines.length; at += 2) {
     const pid = int(lines[at].trim())
-    if (pid != null && (pid ?? 0) > 0) {
-      records.push({ pid: pid ?? 0, token: (lines.at(at + 1) ?? "").trim() })
+    if (pid == null || !((pid ?? 0) > 0)) {
+      continue
     }
+    records.push({ pid: pid ?? 0, token: (lines.at(at + 1) ?? "").trim() })
   }
   return records
 }

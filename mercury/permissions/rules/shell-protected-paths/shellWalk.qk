@@ -268,9 +268,10 @@ function commandWalk(command: string, powershell: bool, cwd: string): WalkState[
           }
           for (const placeholder of extracted.heredocs.keys()) {
             const doc = extracted.heredocs.get(placeholder)
-            if (doc != null && view.includes(placeholder)) {
-              pending.push({ text: currentText.slice(doc.contentStartIndex, doc.contentEndIndex), cwd: here, powershell: false })
+            if (doc == null || !view.includes(placeholder)) {
+              continue
             }
+            pending.push({ text: currentText.slice(doc.contentStartIndex, doc.contentEndIndex), cwd: here, powershell: false })
           }
         }
         if (["eval", "iex", "invoke-expression"].includes(name)) {

@@ -120,9 +120,10 @@ function buildVitalsModel(input: VitalsInput): VitalsModel {
       const slot = input.openrouterSlots[at]
       const note = slot.stateNote
       wrapped(`${key}:${at}`, `${slot.kindLabel}${slot.active ? " active" : ""}`, tok.textMuted)
-      if (note != null && note != "") {
-        wrapped(`${key}:${at}:note`, note, tok.textMuted)
+      if (note == null || note == "") {
+        continue
       }
+      wrapped(`${key}:${at}:note`, note, tok.textMuted)
     }
   }
   function meterRowsOf(source: providerUsage.ActiveSourceUsage, keyPrefix: string) {

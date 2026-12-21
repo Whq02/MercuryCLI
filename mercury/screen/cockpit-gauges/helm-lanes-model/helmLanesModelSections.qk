@@ -24,9 +24,10 @@ type SectionFacts = {
 
 function leadWindow(usage: providerUsage.ActiveSourceUsage): providerUsage.UsageWindowView | null {
   for (const w of usage.windows) {
-    if (w.state == "live" && w.usedPct != null) {
-      return w
+    if (w.state != "live" || w.usedPct == null) {
+      continue
     }
+    return w
   }
   return null
 }
@@ -37,9 +38,10 @@ function bindingPoolOf(usage: providerUsage.ActiveSourceUsage): providerUsage.Us
     return null
   }
   for (const pool of usage.pools) {
-    if (pool.state == "live" && pool.usedPct != null && pool.key == binding.window.key) {
-      return pool
+    if (pool.state != "live" || pool.usedPct == null || pool.key != binding.window.key) {
+      continue
     }
+    return pool
   }
   return null
 }

@@ -172,9 +172,10 @@ function tokensOf(argv: json.Value): string[] {
   let tokens: string[] = []
   if (argv != null && argv.kind == "list") {
     for (const token of argv.list) {
-      if (token != null && token.kind == "string") {
-        tokens.push(token.string)
+      if (token == null || token.kind != "string") {
+        continue
       }
+      tokens.push(token.string)
     }
   }
   return tokens

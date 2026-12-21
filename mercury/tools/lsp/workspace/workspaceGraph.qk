@@ -205,9 +205,10 @@ function readGraph(root: string, changed: string[], mut scope: workspaceScope.Re
   let kinds: manifests.Ecosystem[] = []
   for (const file of changed) {
     const kind = family(file)
-    if (kind != null && !kinds.includes(kind)) {
-      kinds.push(kind)
+    if (kind == null || kinds.includes(kind)) {
+      continue
     }
+    kinds.push(kind)
   }
   const wanted = (name: string): bool => {
     const kind = family(name)
@@ -273,11 +274,12 @@ function readGraph(root: string, changed: string[], mut scope: workspaceScope.Re
   let folders: Map<string, int[]> = new Map()
   for (const file of files) {
     const kind = family(file)
-    if (kind != null && kind != "cmake") {
-      const key = folderKey(kind, file)
-      if (!folders.has(key)) {
-        folders.set(key, unitsForFile(units, file))
-      }
+    if (kind == null || kind == "cmake") {
+      continue
+    }
+    const key = folderKey(kind, file)
+    if (!folders.has(key)) {
+      folders.set(key, unitsForFile(units, file))
     }
   }
   let goImporters: Map<string, string[]> = new Map()

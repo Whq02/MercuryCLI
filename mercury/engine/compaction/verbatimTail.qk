@@ -120,9 +120,10 @@ function foldableResults(keep: dialog.Turn[]): FoldableResult[] {
         continue
       }
       const call = calls.get(part.id)
-      if (call != null && call.kind == "call") {
-        out.push({ id: part.id, name: call.name, file: wirecore.text(wirecore.parse(call.text), "file_path"), bytes: part.text.length })
+      if (call == null || call.kind != "call") {
+        continue
       }
+      out.push({ id: part.id, name: call.name, file: wirecore.text(wirecore.parse(call.text), "file_path"), bytes: part.text.length })
     }
   }
   return out.sort((a, b) => b.bytes - a.bytes)

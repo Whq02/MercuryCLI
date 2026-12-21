@@ -48,9 +48,10 @@ function isServedOp(op: string): bool {
 function canonicalOp(op: string): string {
   for (const row of sessionVerbs.SESSION_VERBS) {
     const face = row.daemon
-    if (face != null && face.legacyOp == op) {
-      return face.op
+    if (face == null || face.legacyOp != op) {
+      continue
     }
+    return face.op
   }
   return op
 }

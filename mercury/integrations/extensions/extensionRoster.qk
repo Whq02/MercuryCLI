@@ -344,9 +344,10 @@ function computeRoster(cwd: string, sessionPaths: string[]): RosterResult uses f
       let fromSource = false
       for (const [_, record] of installed) {
         const recordSource = sources.get(extensionRecords.textOr(record, "label"))
-        if (extensionRecords.textOr(record, "name") == name && extensionRecords.textOr(record, "label") != "project" && recordSource != null && extensionRecords.text(recordSource, "where") == where) {
-          fromSource = true
+        if (extensionRecords.textOr(record, "name") != name || extensionRecords.textOr(record, "label") == "project" || recordSource == null || extensionRecords.text(recordSource, "where") != where) {
+          continue
         }
+        fromSource = true
       }
       if (fromSource) {
         continue

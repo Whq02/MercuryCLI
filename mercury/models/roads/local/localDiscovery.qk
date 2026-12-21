@@ -102,9 +102,10 @@ function localProbeTargets(): ProbeTarget[] uses shell {
       const cut = entry.indexOf("=")
       const kind = kindOf((cut < 0 ? entry : entry.slice(0, cut)).trim().toLowerCase())
       const root = cut < 0 ? "" : untrailed(entry.slice(cut + 1).trim())
-      if (kind != null && root != "") {
-        targets.push({ kind, root })
+      if (kind == null || root == "") {
+        continue
       }
+      targets.push({ kind, root })
     }
   }
   const override = (flagRegistry.flagEnv("MERCURY_LOCAL_BASE_URL") ?? "").trim()

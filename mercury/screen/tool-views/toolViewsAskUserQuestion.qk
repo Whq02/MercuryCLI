@@ -34,9 +34,10 @@ function entriesOf(output: json.Value): string[][] {
   }
   if (answers != null && answers.kind == "map") {
     for (const [key, value] of answers.map) {
-      if (!consumed.includes(key) && value != null && value.kind == "string") {
-        entries.push([key, value.string])
+      if (consumed.includes(key) || value == null || value.kind != "string") {
+        continue
       }
+      entries.push([key, value.string])
     }
   }
   return entries

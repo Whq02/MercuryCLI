@@ -54,9 +54,10 @@ function parseTraceLines(text: string): Parsed {
       out.records.push({ ts: wirecore.text(rec, "ts"), tool: tool.string, surface: wirecore.text(rec, "surface"), risk: wirecore.text(rec, "risk"), sessionId: session != null && session.kind == "string" ? session.string : null, killed: flagOf(rec, "killed") == true, durationMs: countOf(rec, "durationMs"), ok: flagOf(rec, "ok") })
     }
     const event = wirecore.at(rec, "event")
-    if (wirecore.text(rec, "kind") == "compaction" && event != null && event.kind == "string") {
-      out.compaction.push({ ts: wirecore.text(rec, "ts"), event: event.string, tokensFreed: countOf(rec, "tokensFreed") })
+    if (wirecore.text(rec, "kind") != "compaction" || event == null || event.kind != "string") {
+      continue
     }
+    out.compaction.push({ ts: wirecore.text(rec, "ts"), event: event.string, tokensFreed: countOf(rec, "tokensFreed") })
   }
   return out
 }

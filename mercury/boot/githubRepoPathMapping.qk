@@ -19,9 +19,10 @@ function updateGithubRepoPathMapping() uses files, shell, clock, random, screen 
   let paths: string[] = []
   if (listed != null && listed.kind == "list") {
     for (const item of listed.list) {
-      if (item != null && item.kind == "string") {
-        paths.push(item.string)
+      if (item == null || item.kind != "string") {
+        continue
       }
+      paths.push(item.string)
     }
   }
   if (paths.at(0) == path) {

@@ -14,9 +14,10 @@ function renderToolUseMessage(input: json.Value): string | null {
   if (op == "start" && command != "") {
     let args: string[] = []
     for (const arg of wirecore.list(input, "args")) {
-      if (arg != null && arg.kind == "string") {
-        args.push(arg.string)
+      if (arg == null || arg.kind != "string") {
+        continue
       }
+      args.push(arg.string)
     }
     parts.push(`\u{2014} ${command}${args.length > 0 ? ` ${args.join(" ")}` : ""}`)
   }

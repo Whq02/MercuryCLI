@@ -69,9 +69,10 @@ door function storedSignIn(): bool uses secrets, files, shell {
 door function credentialSet(): bool uses secrets {
   for (const name of credentialEnvSpellings.allProviderCredentialEnvVars()) {
     const value = secrets.env(name)
-    if (value != null && value.trim() != "") {
-      return true
+    if (value == null || value.trim() == "") {
+      continue
     }
+    return true
   }
   return false
 }

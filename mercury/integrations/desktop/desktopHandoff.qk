@@ -18,9 +18,10 @@ door function keep(value: Monitor | null) {
 
 door function sampleSeen(meter: Monitor, sample: int) {
   const now = active
-  if (now != null && now.system == meter.system && now.device == meter.device && now.property == meter.property) {
-    active = { ...now, sample }
+  if (now == null || now.system != meter.system || now.device != meter.device || now.property != meter.property) {
+    return
   }
+  active = { ...now, sample }
 }
 
 door function busy(): bool {

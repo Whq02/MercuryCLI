@@ -39,9 +39,10 @@ function runSessionStartHooks(reason: "new" | "resumed", sessionId: string, mode
   const parts = toolHooks.hookContexts(result)
   keepStart(reason == "new" ? result.answer.prompt : null, parts)
   const watch = result.answer.watch
-  if (watch != null && watch.length > 0) {
-    fileChangedWatcher.updateWatchPaths(watch)
+  if (watch == null || !(watch.length > 0)) {
+    return
   }
+  fileChangedWatcher.updateWatchPaths(watch)
 }
 
 function runSessionEndHooks(reason: string, sessionId: string) uses files, shell, clock, random, screen, network, secrets {

@@ -20,9 +20,10 @@ function command(args: string[], cwd: string, env: Map<string, json.Value>): str
       }
     }
     for (const [key, value] of env) {
-      if (value != null && value.kind == "string") {
-        words.push(`${key}=${value}`)
+      if (value == null || value.kind != "string") {
+        continue
       }
+      words.push(`${key}=${value}`)
     }
   }
   for (const a of args) {

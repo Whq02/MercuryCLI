@@ -180,9 +180,10 @@ function sessionLoad(params: json.Value): json.Value uses files, shell, screen, 
   if (modeId == null) {
     for (const row of read.rows) {
       const mode = row.get("permissionMode")
-      if (rowGraph.typeOf(row) == "user" && !entryCodec.yes(row.get("isSidechain") ?? null) && !entryCodec.yes(row.get("isMeta") ?? null) && mode != null && mode.kind == "string") {
-        modeId = mode.string
+      if (rowGraph.typeOf(row) != "user" || entryCodec.yes(row.get("isSidechain") ?? null) || entryCodec.yes(row.get("isMeta") ?? null) || mode == null || mode.kind != "string") {
+        continue
       }
+      modeId = mode.string
     }
   }
   let chosen = modeId ?? "default"

@@ -285,9 +285,10 @@ function tell(mut host: Host, message: companionWire.ToBar) uses shell {
 
 function told(mut host: Host, message: companionWire.ToBar) uses shell {
   const live = host.live
-  if (live != null && live.phase == "shown") {
-    tell(host, message)
+  if (live == null || live.phase != "shown") {
+    return
   }
+  tell(host, message)
 }
 
 function gone(mut host: Host, child: int, mut after: After) uses clock, shell {

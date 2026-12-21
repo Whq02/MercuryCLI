@@ -19,9 +19,10 @@ door function noteFailure(key: string, failure: ReadFailure) {
 
 door function clearFailure(key: string, credential: string) {
   const held = failures.get(key)
-  if (held != null && held.credential == credential) {
-    failures.delete(key)
+  if (held == null || held.credential != credential) {
+    return
   }
+  failures.delete(key)
 }
 
 function vendorOf(text: string): hostVendors.HostVendorId {
@@ -1661,28 +1662,29 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
       ceiling = next
       continue
     }
-    if (confirmWatch == "watch" && limit != null) {
-      hostJobs.requireHostJobOwner()
-      const needsSsh = connected.some(id => !(clients.get(id)?.capabilities.managed ?? false))
-      if (needsSsh) {
-        emit({ title: llmhostWords.word("publicKey"), words: "" })
-      }
-      const sshKey = needsSsh ? hostSsh.ensureHostKey().path : null
-      const id = `watch-${uuid.randomUUID().slice(0, 12)}`
-      let given: hostStore.HostRecord = { id, name: watchRecipe.label, recipe: watchRecipe.id, price: limit, maxPrice: limit, watchVendors: connected, weightsSource: watchSource, startedAt: dates.iso(clock.now()), status: "WATCHING", workspace: processState.getOriginalCwd() }
-      const session = processState.getSessionId()
-      if (session != "") {
-        given.sessionId = session
-      }
-      if (sshKey != null) {
-        given.sshKey = sshKey
-      }
-      const record = hostJobs.queueHostWatch(given)
-      if (record.id != id) {
-        emit({ title: llmhostWords.word("paid"), words: `A stock watch for ${chosenModel} is already running${itemGap.GAP}${record.id}` })
-      }
-      return { kind: "result", result: finishWatch(record.id, ask, emit) }
+    if (confirmWatch != "watch" || limit == null) {
+      continue
     }
+    hostJobs.requireHostJobOwner()
+    const needsSsh = connected.some(id => !(clients.get(id)?.capabilities.managed ?? false))
+    if (needsSsh) {
+      emit({ title: llmhostWords.word("publicKey"), words: "" })
+    }
+    const sshKey = needsSsh ? hostSsh.ensureHostKey().path : null
+    const id = `watch-${uuid.randomUUID().slice(0, 12)}`
+    let given: hostStore.HostRecord = { id, name: watchRecipe.label, recipe: watchRecipe.id, price: limit, maxPrice: limit, watchVendors: connected, weightsSource: watchSource, startedAt: dates.iso(clock.now()), status: "WATCHING", workspace: processState.getOriginalCwd() }
+    const session = processState.getSessionId()
+    if (session != "") {
+      given.sessionId = session
+    }
+    if (sshKey != null) {
+      given.sshKey = sshKey
+    }
+    const record = hostJobs.queueHostWatch(given)
+    if (record.id != id) {
+      emit({ title: llmhostWords.word("paid"), words: `A stock watch for ${chosenModel} is already running${itemGap.GAP}${record.id}` })
+    }
+    return { kind: "result", result: finishWatch(record.id, ask, emit) }
   }
 }
 

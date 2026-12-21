@@ -89,10 +89,11 @@ function declarationPositions(rows: json.Value[]): Position[] {
     if (at != null && kindNumber != 1 && kindNumber != 2 && kindNumber != 3) {
       out.push(at)
     }
-    if (row != null && row.kind == "map" && row.map.has("children") && [2, 3, 5, 10, 11, 23].includes(kindNumber)) {
-      for (const child of wirecore.list(row, "children")) {
-        visit(child)
-      }
+    if (row == null || row.kind != "map" || !row.map.has("children") || ![2, 3, 5, 10, 11, 23].includes(kindNumber)) {
+      return
+    }
+    for (const child of wirecore.list(row, "children")) {
+      visit(child)
     }
   }
   for (const row of rows) {

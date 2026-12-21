@@ -204,10 +204,11 @@ function shellOutcomeOf(data: json.Value): effectObserver.ShellOutcome | null {
 
 function followShownMode() uses files, shell, clock, random, screen {
   const shown = chat.shownPermissionMode()
-  if (shown != null && shown != permissionDoor.toolPermissionContext().mode) {
-    permissionSetup.setPermissionModeWithGuards(shown, "carousel")
-    runtimePosture.noteOperatorMode(shown)
+  if (shown == null || shown == permissionDoor.toolPermissionContext().mode) {
+    return
   }
+  permissionSetup.setPermissionModeWithGuards(shown, "carousel")
+  runtimePosture.noteOperatorMode(shown)
 }
 
 function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {

@@ -93,10 +93,11 @@ function remember(owner: string, plan: gitGraphContracts.GitPlan) {
 
 function keepPlan(owner: string, plan: gitGraphContracts.GitPlan) {
   let owned = peek(owner)
-  if (owned != null && owned.plans.has(plan.id)) {
-    owned.plans.set(plan.id, plan)
-    put(owner, owned)
+  if (owned == null || !owned.plans.has(plan.id)) {
+    return
   }
+  owned.plans.set(plan.id, plan)
+  put(owner, owned)
 }
 
 function parseRawPatches(raw: string): RawFilePatch[] {

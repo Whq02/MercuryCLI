@@ -103,9 +103,10 @@ function classifyRoster(rel: string, raw: string, expectedVersion: string | null
   let alien: string[] = []
   for (const worker of workers.map.values()) {
     const version = wirecore.at(worker, "cliVersion")
-    if (version != null && version.kind == "string" && expectedVersion != null && version.string != expectedVersion) {
-      alien.push(version.string)
+    if (version == null || version.kind != "string" || expectedVersion == null || version.string == expectedVersion) {
+      continue
     }
+    alien.push(version.string)
   }
   if (alien.length == 0) {
     return { rel, artifactClass: "daemon-roster", verdict: "ours", tool: null, evidence: `${rel}: worker rows from this build` }

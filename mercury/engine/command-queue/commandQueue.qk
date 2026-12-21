@@ -407,13 +407,14 @@ door function dequeueOperatorLine(now: int): OperatorCommand | null {
   for (let i = 0; i < queue.length; i += 1) {
     const cmd = queue[i]
     const line = asOperator(cmd)
-    if (line != null && !(wordsWaitForTurnEnd && cmd.waitsForTurnEnd == true)) {
-      queue = [...queue.slice(0, i), ...queue.slice(i + 1)]
-      logOperation("dequeue", cmd, now)
-      takenUuids = takenAfter(takenUuids, [cmd])
-      unreadLedger.consumeNotices(noticeKeysOf([cmd]), now)
-      return line
+    if (line == null || (wordsWaitForTurnEnd && cmd.waitsForTurnEnd == true)) {
+      continue
     }
+    queue = [...queue.slice(0, i), ...queue.slice(i + 1)]
+    logOperation("dequeue", cmd, now)
+    takenUuids = takenAfter(takenUuids, [cmd])
+    unreadLedger.consumeNotices(noticeKeysOf([cmd]), now)
+    return line
   }
   return null
 }

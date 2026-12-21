@@ -82,9 +82,10 @@ function schemaAt(schema: json.Value, keys: string[]): json.Value {
 function words(schema: json.Value): string[] {
   let out: string[] = []
   for (const word of wirecore.list(schema, "enum")) {
-    if (word != null && word.kind == "string") {
-      out.push(word.string)
+    if (word == null || word.kind != "string") {
+      continue
     }
+    out.push(word.string)
   }
   return out
 }
@@ -111,9 +112,10 @@ function modelOf(row: json.Value): slotSignIn.SignInModel | null {
   }
   let images = false
   for (const kind of wirecore.list(row, "supportedInputTypes")) {
-    if (kind != null && kind.kind == "string" && kind.string == "IMAGE") {
-      images = true
+    if (kind == null || kind.kind != "string" || kind.string != "IMAGE") {
+      continue
     }
+    images = true
   }
   return { id, contextWindow: window, maxOutputTokens: reply <= window ? reply : null, images, efforts: effortsOf(wirecore.at(row, "additionalModelRequestFieldsSchema")) }
 }
@@ -125,9 +127,10 @@ function kiroModels(run: slotSignIn.Run, login: slotSignIn.Login, region: string
   for (const page of pagesOf(run, region, login.accessToken, "ListAvailableModels", fields, slotClientRelease.releaseOf("kiro", login))) {
     for (const raw of wirecore.list(page, "models")) {
       const model = modelOf(raw)
-      if (model != null && !models.some(each => each.id == model.id)) {
-        models.push(model)
+      if (model == null || models.some(each => each.id == model.id)) {
+        continue
       }
+      models.push(model)
     }
   }
   return models

@@ -262,9 +262,10 @@ function rest(s: network.Stream): string uses network fails network.TimedOut | n
 function matched(body: json.Value, id: string): mcpClient.Answer {
   if (body != null && body.kind == "list") {
     for (const item of body.list) {
-      if (wirecore.at(item, "id") != null && json.stringify(wirecore.at(item, "id")) == id) {
-        return { kind: "frame", frame: item, code: 0, oversized: 0, status: 200 }
+      if (wirecore.at(item, "id") == null || json.stringify(wirecore.at(item, "id")) != id) {
+        continue
       }
+      return { kind: "frame", frame: item, code: 0, oversized: 0, status: 200 }
     }
     return { kind: "ended", frame: null, code: -1, oversized: 0, status: 200 }
   }

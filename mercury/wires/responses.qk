@@ -825,9 +825,10 @@ function usageLimit(body: string, headers: Map<string, string>): dialog.Fault | 
   let reached: string[] = []
   for (const band of ["primary", "secondary"]) {
     const used = float(header(headers, `x-codex-${band}-used-percent`))
-    if (used != null && used >= 100.0) {
-      reached.push(band)
+    if (used == null || !(used >= 100.0)) {
+      continue
     }
+    reached.push(band)
   }
   const planNamed = code == "usage_limit_reached" || kind == "usage_limit_reached" || planType != "" || reached.length > 0
   let waitMs = asked >= 0 ? asked * 1000 : bodySeconds >= 0 ? bodySeconds * 1000 : -1

@@ -227,9 +227,10 @@ function pump(mut w: lspServerManager.World, i: int, limitMs: int): bool uses fi
       return false
     }
     const m = wirecore.parse(frame)
-    if (m != null && m.kind == "map") {
-      dispatch(w, k, m)
+    if (m == null || m.kind != "map") {
+      continue
     }
+    dispatch(w, k, m)
   }
   const k = lspServerManager.find(w, name)
   if (k >= 0 && w.servers[k].channel.ended && !w.servers[k].stopping) {

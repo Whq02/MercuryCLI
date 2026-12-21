@@ -285,9 +285,10 @@ function readPrivateRepo(recipe: recipes.HostRecipe, repo: string): PrivateRead 
     }
     const sha = file.sha256
     const foundSha = found.sha256
-    if (sha != null && foundSha != null && foundSha != sha) {
-      return { source: null, words: `${repo}${itemGap.GAP}${file.path} hash differs from the pinned manifest${itemGap.GAP}not the same copy` }
+    if (sha == null || foundSha == null || foundSha == sha) {
+      continue
     }
+    return { source: null, words: `${repo}${itemGap.GAP}${file.path} hash differs from the pinned manifest${itemGap.GAP}not the same copy` }
   }
   const safetensors = listed.files.filter(file => regex.test(SAFETENSORS_END, file.path))
   const patterns = needed.patterns

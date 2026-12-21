@@ -43,9 +43,10 @@ function shortRoot(line: string, root: string | null): string {
 function strings(values: json.Value[]): string[] {
   let out: string[] = []
   for (const v of values) {
-    if (v != null && v.kind == "string") {
-      out.push(v.string)
+    if (v == null || v.kind != "string") {
+      continue
     }
+    out.push(v.string)
   }
   return out
 }
@@ -298,9 +299,10 @@ function footerWords(entry: extensionRoster.RosterEntry, facts: Facts, kb: exten
   let parts: string[] = []
   const hint = (action: string, label: string, armed: bool) => {
     const char = kb.chars.get(`extensions:${action}`)
-    if (armed && char != null) {
-      parts.push(`${extensionBindings.charWord(char)} ${label}`)
+    if (!armed || char == null) {
+      return
     }
+    parts.push(`${extensionBindings.charWord(char)} ${label}`)
   }
   hint("toggle", entry.switchedOn ? "off" : "on", entry.record != null || bundled)
   hint("update", "update", !bundled && entry.availableVersion != null && entry.home == "installed")

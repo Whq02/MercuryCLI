@@ -148,9 +148,10 @@ function latestRunHere(from: string): pythonTests.TestRunRecord | null uses file
   let newest: pythonTests.TestRunRecord | null = null
   for (const sub of projectRunners.discoverSubPackages(from)) {
     const record = pythonTests.latestRun(paths.join(filesPath.style(), from, sub.dir))
-    if (record != null && (newest == null || record.startedAt > newest.startedAt)) {
-      newest = record
+    if (record == null || !(newest == null || record.startedAt > newest.startedAt)) {
+      continue
     }
+    newest = record
   }
   return newest
 }

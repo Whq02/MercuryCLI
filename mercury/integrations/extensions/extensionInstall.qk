@@ -350,9 +350,10 @@ function pruneEmptySettings(sources: settingSources.EditableSettingSource[]) use
     let prune: Map<string, json.Value> = new Map()
     for (const key of ["enabled", "options", "wanted", "blocked"]) {
       const value = extensions.map.get(key)
-      if (value != null && ((value.kind == "map" && value.map.size == 0) || (value.kind == "list" && value.list.length == 0))) {
-        prune.set(key, null)
+      if (value == null || !((value.kind == "map" && value.map.size == 0) || (value.kind == "list" && value.list.length == 0))) {
+        continue
       }
+      prune.set(key, null)
     }
     if (prune.size > 0) {
       let patch: Map<string, json.Value> = new Map()

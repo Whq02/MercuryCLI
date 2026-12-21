@@ -778,9 +778,10 @@ function reading(mut b: boardStore.Board, agent: string, lease: string, ackIds: 
       continue
     }
     const event = one.state == "acknowledged" ? null : boardStore.eventById(b, one.event)
-    if (event != null && !event.mirror) {
-      unread.push(event)
+    if (event == null || event.mirror) {
+      continue
     }
+    unread.push(event)
   }
   return { result: { ok: true, reason: "", count, events: unread.sorted((x, y) => x.seq - y.seq).map(event => readEventView(event)), acknowledged }, publish: acknowledged > 0 }
 }

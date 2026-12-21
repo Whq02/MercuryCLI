@@ -84,9 +84,10 @@ function compatKeyEnvName(name: string): string fails compatEndpoints.CompatSett
 function storedCompatKeyNames(configured: compatEndpoints.CompatEndpoint[]): string[] uses secrets, files, shell {
   let names: string[] = []
   for (const name of keyHost.keyHosts().map(host => host.id).concat(configured.map(endpoint => endpoint.name))) {
-    if (!names.includes(name) && readStoredCompatApiKey(name) != null) {
-      names.push(name)
+    if (names.includes(name) || readStoredCompatApiKey(name) == null) {
+      continue
     }
+    names.push(name)
   }
   return names
 }

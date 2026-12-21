@@ -525,10 +525,11 @@ function rouse(mut t: schema.Tree, id: int) {
 function gather(t: schema.Tree, s: schema.Scope, mut c: Case) {
   for (const key of s.narrow.keys()) {
     const value = s.narrow.get(key)
-    if (value != null && fact(t, key) && current(t, s, key, value >> 1)) {
-      c.facts.push(key)
-      c.held.push((value & 1) == 1)
+    if (value == null || !fact(t, key) || !current(t, s, key, value >> 1)) {
+      continue
     }
+    c.facts.push(key)
+    c.held.push((value & 1) == 1)
   }
 }
 

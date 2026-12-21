@@ -63,9 +63,10 @@ function tick(now: int) uses files, shell, network, clock, random, screen, secre
     return
   }
   const open = chat.openModal()
-  if (open != null && open.kind == "accounts") {
-    chat.modal({ kind: "accounts", accounts: AccountView.settled(open.accounts, found, AccountView.gathered(open.accounts.facts.model, now)) })
+  if (open == null || open.kind != "accounts") {
+    return
   }
+  chat.modal({ kind: "accounts", accounts: AccountView.settled(open.accounts, found, AccountView.gathered(open.accounts.facts.model, now)) })
 }
 
 function obey(order: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {

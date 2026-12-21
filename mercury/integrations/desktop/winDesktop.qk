@@ -444,9 +444,10 @@ door function displays(): desktopDriver.DesktopDisplay[] uses shell fails system
     const width = system.word(mode + 172, 4)
     const height = system.word(mode + 176, 4)
     const found = monitorOf(x + width / 2, y + height / 2)
-    if (found != null && !out.some(d => d.id == found.id)) {
-      out.push(found)
+    if (found == null || out.some(d => d.id == found.id)) {
+      continue
     }
+    out.push(found)
   }
   system.release(device)
   system.release(mode)

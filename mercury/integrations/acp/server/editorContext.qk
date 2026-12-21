@@ -17,9 +17,10 @@ function strings(value: json.Value): string[] | null {
   }
   let out: string[] = []
   for (const item of value.list) {
-    if (item != null && item.kind == "string") {
-      out.push(item.string)
+    if (item == null || item.kind != "string") {
+      continue
     }
+    out.push(item.string)
   }
   return out
 }
@@ -55,11 +56,12 @@ function editorContextOf(raw: json.Value): EditorContextWire | null {
     for (const d of raws.list) {
       const at = wirecore.at(d, "path")
       const message = wirecore.at(d, "message")
-      if (at != null && at.kind == "string" && message != null && message.kind == "string") {
-        const line = wirecore.at(d, "line")
-        const severity = wirecore.at(d, "severity")
-        found.push({ path: at.string, line: line != null && line.kind == "int" ? line.int : 0, severity: severity != null && severity.kind == "string" ? severity.string : "Info", message: message.string })
+      if (at == null || at.kind != "string" || message == null || message.kind != "string") {
+        continue
       }
+      const line = wirecore.at(d, "line")
+      const severity = wirecore.at(d, "severity")
+      found.push({ path: at.string, line: line != null && line.kind == "int" ? line.int : 0, severity: severity != null && severity.kind == "string" ? severity.string : "Info", message: message.string })
     }
     diagnostics = found
   }

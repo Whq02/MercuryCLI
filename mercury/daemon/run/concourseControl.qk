@@ -13,9 +13,10 @@ function sessionControlActions(): string[] {
   for (const row of sessionVerbs.SESSION_VERBS) {
     const face = row.daemon
     const action = face?.action
-    if (face != null && face.op == "sessionControl" && action != null) {
-      actions.push(action)
+    if (face == null || face.op != "sessionControl" || action == null) {
+      continue
     }
+    actions.push(action)
   }
   return actions
 }

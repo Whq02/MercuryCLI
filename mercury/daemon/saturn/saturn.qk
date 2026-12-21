@@ -744,9 +744,10 @@ function saturnStandingOf(schedule: SaturnScheduleV1, heldFires: HeldFireV1[] | 
   let refused: string | null = null
   for (const h of own) {
     const detail = h.detail
-    if (refused == null && h.reason == "admission-refused" && detail != null && detail != "") {
-      refused = detail
+    if (refused != null || h.reason != "admission-refused" || detail == null || detail == "") {
+      continue
     }
+    refused = detail
   }
   if (schedule.paused == true) {
     return { nextFireMs: null, held, paused: true }
@@ -807,9 +808,10 @@ function saturnWakeGlanceOf(records: concourseRecord.ConcourseWorkerRecordV1[]):
       const standing = saturnStandingOf(s, rec.heldFires)
       held += standing.held
       const due = standing.nextFireMs
-      if (due != null && (soonest == null || due < soonest)) {
-        soonest = due
+      if (due == null || !(soonest == null || due < soonest)) {
+        continue
       }
+      soonest = due
     }
   }
   return { count, held, nextFireMs: soonest }

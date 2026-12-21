@@ -858,9 +858,10 @@ function standOf(view: commandViews.View): commandViews.Stand {
 }
 
 function hide(mut reach: Reach, rule: permissions.PermissionRule | null, why: string) {
-  if (rule != null && reach.hidden == null) {
-    reach.hidden = { rule, why }
+  if (rule == null || reach.hidden != null) {
+    return
   }
+  reach.hidden = { rule, why }
 }
 
 function resolvedIn(folder: string, path: string): string uses files, shell {
@@ -879,9 +880,10 @@ function fileDenial(reach: Reach, path: string, folder: string, wanted: string[]
     }
     const check = pathValidation.validatePath(path, folder, reach.context, kind == "read" ? "read" : "create")
     const reason = check.decisionReason
-    if (!check.allowed && reason != null && reason.type == "rule" && reason.rule.ruleBehavior == "deny") {
-      return reason.rule
+    if (check.allowed || reason == null || reason.type != "rule" || reason.rule.ruleBehavior != "deny") {
+      continue
     }
+    return reason.rule
   }
   return wanted.includes("edit") && estateHolds(reach, resolvedIn(folder, path)) ? ESTATE_RULE : null
 }
@@ -1114,9 +1116,10 @@ function msysCheck(reach: Reach, cwd: string, word: string, stand: commandViews.
       continue
     }
     const found = pathFound(reach, native, { cwds: [cwd], left: [] }, ["edit"])
-    if (found != null && found.kind == "rule") {
-      return refusal(reach, `${subject} ${found.path}`, found.path, found.rule, "edit")
+    if (found == null || found.kind != "rule") {
+      continue
     }
+    return refusal(reach, `${subject} ${found.path}`, found.path, found.rule, "edit")
   }
   return null
 }
@@ -1290,15 +1293,17 @@ function findDenial(mut reach: Reach, view: commandViews.View, words: string[]):
 function curlDenial(reach: Reach, view: commandViews.View, base: string, words: string[]): permissions.PermissionResult | null uses files, shell, random {
   for (const path of curlReads(words)) {
     const found = pathFound(reach, path, standOf(view), ["read"])
-    if (found != null && found.kind == "rule") {
-      return refusal(reach, `The curl upload of ${found.path}`, found.path, found.rule, "read")
+    if (found == null || found.kind != "rule") {
+      continue
     }
+    return refusal(reach, `The curl upload of ${found.path}`, found.path, found.rule, "read")
   }
   for (const path of shellWords.optionNamedWrites([base].concat(words))) {
     const found = pathFound(reach, path, standOf(view), ["edit"])
-    if (found != null && found.kind == "rule") {
-      return refusal(reach, `The curl download to ${found.path}`, found.path, found.rule, "edit")
+    if (found == null || found.kind != "rule") {
+      continue
     }
+    return refusal(reach, `The curl download to ${found.path}`, found.path, found.rule, "edit")
   }
   return null
 }
@@ -1306,9 +1311,10 @@ function curlDenial(reach: Reach, view: commandViews.View, base: string, words: 
 function writeDenial(reach: Reach, view: commandViews.View, base: string, words: string[], args: (string | null)[]): permissions.PermissionResult | null uses files, shell, random {
   for (const path of shellWords.optionNamedWrites([base].concat(words)).concat(bashPathValidation.programWrites(base, args))) {
     const found = pathFound(reach, path, standOf(view), ["edit"])
-    if (found != null && found.kind == "rule") {
-      return refusal(reach, `The ${base} write to ${found.path}`, found.path, found.rule, "edit")
+    if (found == null || found.kind != "rule") {
+      continue
     }
+    return refusal(reach, `The ${base} write to ${found.path}`, found.path, found.rule, "edit")
   }
   return null
 }
@@ -1356,9 +1362,10 @@ function gitNamedPaths(mut reach: Reach, view: commandViews.View, words: string[
       continue
     }
     const found = pathFound(reach, path, standOf(view), wanted)
-    if (found != null && found.kind == "rule") {
-      hide(reach, found.rule, `git ${subcommand} names ${found.path}`)
+    if (found == null || found.kind != "rule") {
+      continue
     }
+    hide(reach, found.rule, `git ${subcommand} names ${found.path}`)
   }
 }
 
@@ -1507,9 +1514,10 @@ function reachOf(command: string, cwd: string, seat: string, context: permission
       if (inner.hidden != null && reach.hidden == null) {
         reach.hidden = inner.hidden
       }
-      if (inner.unread != null && reach.unread == null) {
-        reach.unread = inner.unread
+      if (inner.unread == null || reach.unread != null) {
+        continue
       }
+      reach.unread = inner.unread
     }
     return null
   }
@@ -1810,10 +1818,11 @@ function reachOf(command: string, cwd: string, seat: string, context: permission
       if (base == "find") {
         for (let at = 0; at + 1 < args.length; at += 1) {
           const arg = args[at]
-          if (arg != null && FIND_RUNS.includes(arg) && args[at + 1] == null) {
-            hide(reach, anyRule, "the command it runs is named at run time")
-            break
+          if (arg == null || !FIND_RUNS.includes(arg) || args[at + 1] != null) {
+            continue
           }
+          hide(reach, anyRule, "the command it runs is named at run time")
+          break
         }
       }
       return base == "find" && reach.kinds.length > 0 && literal != null ? findDenial(reach, view, words) : null

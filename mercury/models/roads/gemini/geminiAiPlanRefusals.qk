@@ -42,9 +42,10 @@ function googleErrorBody(text: string): json.Value {
     const parsed = wirecore.parse(trimmed)
     const status = parsed != null && parsed.kind == "list" ? (parsed.list.length > 0 ? parsed.list[0] : null) : parsed
     const problem = wirecore.at(status, "error")
-    if (problem != null && problem.kind == "map") {
-      return status
+    if (problem == null || problem.kind != "map") {
+      continue
     }
+    return status
   }
   return null
 }

@@ -194,9 +194,10 @@ function readRentingSessionRow(record: hostStore.HostRecord): RentingRow uses fi
   }
   for (const key of snapshot.workers.keys()) {
     const entry = snapshot.workers.get(key)
-    if (entry != null && entry.sessionId == sessionId && entry.endedAt == null) {
-      return { state: "found", modelKey: entry.modelKey, detail: "" }
+    if (entry == null || entry.sessionId != sessionId || entry.endedAt != null) {
+      continue
     }
+    return { state: "found", modelKey: entry.modelKey, detail: "" }
   }
   return { state: "absent", modelKey: "", detail: "" }
 }
@@ -936,17 +937,19 @@ function watchJob(ctx: JobCtx, recipe: recipes.HostRecipe) uses files, shell, ne
     }
   }
   const ended = readRecord(ctx.id)
-  if (ended != null && ended.generation == ctx.generation && ended.jobState != "stopped") {
-    const watch = watchRunOf(ctx.id)
-    const span: float = windowMs
-    const tenths = Math.round(span / 360000.0)
-    const length = windowMs >= 3600000 ? `${tenths / 10}${tenths % 10 == 0 ? "" : `.${tenths % 10}`} hours` : `${Math.round(span / 1000.0)} s`
-    const words = `watch ended after ${length}${watch.refused != "" ? "" : ` without stock \u{2264} $${spendSpelling.fixed(maxPrice, 2)}/hr`}${itemGap.GAP}no pod was created${watch.refused != "" ? `${itemGap.GAP}last refusal: ${watch.refused}` : ""}`
-    const stopped = patch(ctx.id, row => ({ ...row, jobState: "stopped", status: "EXPIRED", step: words }))
-    if (stopped != null) {
-      hostNotices.hostNotice(stopped, "expired", `${stopped.name}${itemGap.GAP}${words}`)
-    }
+  if (ended == null || ended.generation != ctx.generation || ended.jobState == "stopped") {
+    return
   }
+  const watch = watchRunOf(ctx.id)
+  const span: float = windowMs
+  const tenths = Math.round(span / 360000.0)
+  const length = windowMs >= 3600000 ? `${tenths / 10}${tenths % 10 == 0 ? "" : `.${tenths % 10}`} hours` : `${Math.round(span / 1000.0)} s`
+  const words = `watch ended after ${length}${watch.refused != "" ? "" : ` without stock \u{2264} $${spendSpelling.fixed(maxPrice, 2)}/hr`}${itemGap.GAP}no pod was created${watch.refused != "" ? `${itemGap.GAP}last refusal: ${watch.refused}` : ""}`
+  const stopped = patch(ctx.id, row => ({ ...row, jobState: "stopped", status: "EXPIRED", step: words }))
+  if (stopped == null) {
+    return
+  }
+  hostNotices.hostNotice(stopped, "expired", `${stopped.name}${itemGap.GAP}${words}`)
 }
 
 function notFound(failed: () => void fails hostVendors.VendorFailure): bool {

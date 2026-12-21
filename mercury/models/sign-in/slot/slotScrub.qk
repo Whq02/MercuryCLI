@@ -3,9 +3,10 @@ const SHORTEST_SECRET = 4
 let held: string[] = []
 
 door function hold(value: string | null) {
-  if (value != null && value.length >= SHORTEST_SECRET && !held.includes(value)) {
-    held.push(value)
+  if (value == null || !(value.length >= SHORTEST_SECRET) || held.includes(value)) {
+    return
   }
+  held.push(value)
 }
 
 function holdLogin(login: slotSignIn.Login) {

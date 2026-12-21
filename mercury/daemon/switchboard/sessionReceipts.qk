@@ -94,9 +94,10 @@ function inheritBuildNotices(home: string, sessionId: string, previousSessionId:
   let inherited: string[] = []
   for (const row of readSessionReceipts(home, sessionId)) {
     const tree = detailText(row, "installedTree")
-    if (row.kind == "build-behind" && tree != null) {
-      inherited.push(tree)
+    if (row.kind != "build-behind" || tree == null) {
+      continue
     }
+    inherited.push(tree)
   }
   for (const row of readSessionReceipts(home, previousSessionId)) {
     const tree = detailText(row, "installedTree")
@@ -320,10 +321,11 @@ function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCl
       if (content != null && content.kind == "list") {
         for (const block of content.list) {
           const resultOf = jsonvalue.textOf(field(block, "tool_use_id"))
-          if (jsonvalue.textOf(field(block, "type")) == "tool_result" && resultOf != null) {
-            carriedResult = true
-            settlements.set(resultOf, !truthy(field(block, "is_error")))
+          if (jsonvalue.textOf(field(block, "type")) != "tool_result" || resultOf == null) {
+            continue
           }
+          carriedResult = true
+          settlements.set(resultOf, !truthy(field(block, "is_error")))
         }
       }
       if (carriedResult) {

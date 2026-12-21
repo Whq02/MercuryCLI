@@ -58,14 +58,15 @@ function reloaded(cwd: string): ReloadResult uses files, shell, clock, random, s
   extensionRoster.setActiveSnapshot(snapshot)
   for (const entry of set.roster.entries) {
     const record = entry.record
-    if (record != null && extensionRecords.flag(record, "pendingFirstLoad") && entry.home == "installed") {
-      let broken = false
-      for (const row of set.healthById) {
-        const health = row.health
-        broken = broken || row.id == entry.id && health != null && health.outcome == "broken"
-      }
-      extensionInstall.settleFirstLoad(entry.id, broken)
+    if (record == null || !extensionRecords.flag(record, "pendingFirstLoad") || entry.home != "installed") {
+      continue
     }
+    let broken = false
+    for (const row of set.healthById) {
+      const health = row.health
+      broken = broken || row.id == entry.id && health != null && health.outcome == "broken"
+    }
+    extensionInstall.settleFirstLoad(entry.id, broken)
   }
   let on = 0
   let partial = 0

@@ -304,9 +304,10 @@ function argvsOf(pids: int[]): Map<int, string[]> uses files, shell {
     for (const line of out.stdout.split("\n")) {
       const words = wordsOf(line)
       const pid = int(words.at(0) ?? "")
-      if (pid != null && missing.includes(pid) && words.length > 1) {
-        argvs.set(pid, words.slice(1))
+      if (pid == null || !missing.includes(pid) || !(words.length > 1)) {
+        continue
       }
+      argvs.set(pid, words.slice(1))
     }
   } catch (e: shell.TimedOut | shell.NotStarted) {
   }
@@ -472,9 +473,10 @@ function holdsASession(words: string[]): bool {
 function makerOnRecord(makers: sessionJobName.SessionJobMaker[]): sessionJobName.SessionJobMaker | null uses files, shell {
   for (const maker of makers) {
     const recorded = concurrentSessions.recordedSessionStart(maker.pid)
-    if (recorded != null && maker.madeAtMs <= recorded.startedAt + START_CLOCK_SLACK_MS) {
-      return maker
+    if (recorded == null || !(maker.madeAtMs <= recorded.startedAt + START_CLOCK_SLACK_MS)) {
+      continue
     }
+    return maker
   }
   return null
 }
@@ -663,9 +665,10 @@ function judgePeer(peer: PeerProcess, runnerSession: (pid: int) => string | null
 function sessionIn(table: Map<int, ProcessRow>, pid: int): string | null uses files, shell {
   for (const forebear of forebears(table, pid)) {
     const recorded = concurrentSessions.recordedSessionStart(forebear)
-    if (recorded != null && startedBy(table.get(forebear), recorded.startedAt)) {
-      return recorded.sessionId
+    if (recorded == null || !startedBy(table.get(forebear), recorded.startedAt)) {
+      continue
     }
+    return recorded.sessionId
   }
   const own = table.get(pid)
   if (own == null) {
@@ -678,9 +681,10 @@ function sessionIn(table: Map<int, ProcessRow>, pid: int): string | null uses fi
       continue
     }
     const holder = concurrentSessions.recordedSessionStart(recorded.owner)
-    if (holder != null && startedBy(table.get(recorded.owner), holder.startedAt)) {
-      return holder.sessionId
+    if (holder == null || !startedBy(table.get(recorded.owner), holder.startedAt)) {
+      continue
     }
+    return holder.sessionId
   }
   return null
 }

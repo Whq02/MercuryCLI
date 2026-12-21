@@ -296,9 +296,10 @@ function textsOf(tree: desktopDriver.DesktopTree): string {
       words.push(title)
     }
     const value = element.value
-    if (value != null && hasText(value)) {
-      words.push(value)
+    if (value == null || !hasText(value)) {
+      continue
     }
+    words.push(value)
   }
   return hash.sha256Hex(json.stringify(words))
 }

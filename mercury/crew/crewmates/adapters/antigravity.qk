@@ -149,9 +149,10 @@ door function graceStarted(gid: int, turnId: int): bool {
 door function reapingFor(gid: int, turnId: int) {
   const found = seats.get(gid)
   const held = found?.turn
-  if (found != null && held != null && held.turn.turnId == turnId) {
-    seats.set(gid, { ...found, turn: { ...held, reaping: true } })
+  if (found == null || held == null || held.turn.turnId != turnId) {
+    return
   }
+  seats.set(gid, { ...found, turn: { ...held, reaping: true } })
 }
 
 door function turnSettling(gid: int, turnId: int): acpProfile.ActiveTurn | null {

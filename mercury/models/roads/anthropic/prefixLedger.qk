@@ -596,9 +596,10 @@ function requestsBehind(recorded: (string | null)[], sent: (string | null)[]): i
   }
   let fresh: Set<string> = new Set()
   for (const id of sent) {
-    if (id != null && !known.has(id)) {
-      fresh.add(id)
+    if (id == null || known.has(id)) {
+      continue
     }
+    fresh.add(id)
   }
   return max(0, fresh.size - 1)
 }

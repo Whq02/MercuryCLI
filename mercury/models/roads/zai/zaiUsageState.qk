@@ -145,9 +145,10 @@ function decodeRow(raw: json.Value): ZaiQuotaWindow | null {
     for (const entry of rows.list) {
       const code = wirecore.text(entry, "modelCode").trim()
       const used = wireNumber(wirecore.at(entry, "usage"))
-      if (code != "" && used != null) {
-        details.push({ code, used })
+      if (code == "" || used == null) {
+        continue
       }
+      details.push({ code, used })
     }
   }
   return {

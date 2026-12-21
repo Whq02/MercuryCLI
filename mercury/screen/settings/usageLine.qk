@@ -23,10 +23,11 @@ function usagePopupLine(usage: providerUsage.ActiveSourceUsage, subscriptions: i
   let meters: string[] = []
   for (const window of usage.windows) {
     const used = window.usedPct
-    if (window.state == "live" && used != null) {
-      const word = window.key == "5h" ? "session" : window.key == "7d" ? "week" : window.label
-      meters.push(`${word} ${Math.floor(used)}%`)
+    if (window.state != "live" || used == null) {
+      continue
     }
+    const word = window.key == "5h" ? "session" : window.key == "7d" ? "week" : window.label
+    meters.push(`${word} ${Math.floor(used)}%`)
   }
   if (usage.provider == "gemini" && usage.sourceKind == "oauth") {
     const planQuota = geminiPlanActiveQuotaWords(usage.figures ?? [], { model: session.model, effort: session.effort, usedModels: geminiPlanQuota.geminiLaneModelsByLastUse() })

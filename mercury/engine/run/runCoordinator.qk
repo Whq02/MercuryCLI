@@ -84,9 +84,10 @@ function noteRunEvents(owner: string, events: runKernel.RunEvent[]) uses files, 
 
 function flushRun(owner: string) uses files, shell, clock, random, screen {
   const snapshot = getRunSnapshot(owner)
-  if (snapshot != null && takeUnsaved(owner)) {
-    save(owner, snapshot)
+  if (snapshot == null || !takeUnsaved(owner)) {
+    return
   }
+  save(owner, snapshot)
 }
 
 function acceptUserRequest(owner: string, objective: string, rootMessageId: string | null) uses files, shell, clock, random, screen {

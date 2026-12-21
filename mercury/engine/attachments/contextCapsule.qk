@@ -68,9 +68,10 @@ function visibleCapsule(history: dialog.Turn[]): Prior | null {
         const sem = wirecore.text(part.fields, "semDigest")
         let refs: string[] = []
         for (const ref of wirecore.list(part.fields, "refs")) {
-          if (ref != null && ref.kind == "string") {
-            refs.push(ref.string)
+          if (ref == null || ref.kind != "string") {
+            continue
           }
+          refs.push(ref.string)
         }
         return { digest: end < 0 ? rest : rest.slice(0, end), refs, baseDigest: base != null && base.kind == "string" ? base.string : null, semDigest: sem == "" ? null : sem, sectioned: wirecore.at(part.fields, "sections") != null }
       }

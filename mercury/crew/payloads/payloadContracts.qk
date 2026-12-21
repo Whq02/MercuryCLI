@@ -464,9 +464,10 @@ function writtenPayloads(input: json.Value, where: string): Written {
       }
       let kinds: string[] = []
       for (const each of wirecore.list(value, "kinds")) {
-        if (each != null && each.kind == "string") {
-          kinds.push(each.string)
+        if (each == null || each.kind != "string") {
+          continue
         }
+        kinds.push(each.string)
       }
       passedOn.push({ from: wirecore.text(value, "from"), kinds })
       continue
@@ -539,9 +540,10 @@ function has(v: json.Value, key: string): bool {
 function strings(v: json.Value, key: string): string[] {
   let out: string[] = []
   for (const each of wirecore.list(v, key)) {
-    if (each != null && each.kind == "string") {
-      out.push(each.string)
+    if (each == null || each.kind != "string") {
+      continue
     }
+    out.push(each.string)
   }
   return out
 }

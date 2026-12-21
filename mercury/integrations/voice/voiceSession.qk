@@ -304,9 +304,10 @@ function preroll() uses files, shell, clock, random, screen {
 }
 
 function dropPreroll() uses files, shell, clock {
-  if (activeTake() != null && current().phase == "idle") {
-    cancelVoiceCapture(false)
+  if (activeTake() == null || current().phase != "idle") {
+    return
   }
+  cancelVoiceCapture(false)
 }
 
 door function liveWords(): transcribe.LiveWords | null {

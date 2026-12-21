@@ -530,9 +530,10 @@ function podLogLines(stream: string): string[] {
     }
     const event = wirecore.parse(data)
     const line = wirecore.at(event, "line")
-    if (line != null && line.kind == "string") {
-      lines.push(`${hostHttp.str(event, "source") == "system" ? "system: " : ""}${line.string}`)
+    if (line == null || line.kind != "string") {
+      continue
     }
+    lines.push(`${hostHttp.str(event, "source") == "system" ? "system: " : ""}${line.string}`)
   }
   return lines
 }

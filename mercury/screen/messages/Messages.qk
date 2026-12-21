@@ -554,9 +554,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       }
     }
     if (turn.role == "assistant") showThrough(w, posts, sent, turn.at ?? 0)
-    if (recoveryLine != null && turn.stop == "stream_cut") {
-      w.rows.push({ kind: "notice", level: "info", text: recoveryLine, detail: turn.recoveryDetail ?? "" })
+    if (recoveryLine == null || turn.stop != "stream_cut") {
+      continue
     }
+    w.rows.push({ kind: "notice", level: "info", text: recoveryLine, detail: turn.recoveryDetail ?? "" })
   }
   const liveAt: int | null = live.began > 0 ? live.began : null
   if (live.prompt >= 0) {
@@ -933,9 +934,10 @@ function groupedCrewCalls(calls: dialog.Part[], results: Map<string, dialog.Part
       continue
     }
     const result = results.get(dialog.idOf(call))
-    if (result != null && result.kind == "result" && !result.failed && wirecore.text(result.toolUseResult ?? null, "agentId") != "") {
-      members.push({ call, result })
+    if (result == null || result.kind != "result" || result.failed || wirecore.text(result.toolUseResult ?? null, "agentId") == "") {
+      continue
     }
+    members.push({ call, result })
   }
   return members.length >= 2 ? members : []
 }

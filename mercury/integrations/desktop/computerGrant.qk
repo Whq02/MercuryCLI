@@ -122,7 +122,8 @@ function challengeGranted(sessionId: string, app: ChallengeWindow, now: int): Ch
 
 function settleChallenge(sessionId: string, app: ChallengeWindow, visible: bool) uses clock {
   const grant = challengeGranted(sessionId, app, clock.now())
-  if (grant != null && grant.seen && !visible) {
-    dropChallenge(challengeKey(sessionId, app))
+  if (grant == null || !grant.seen || visible) {
+    return
   }
+  dropChallenge(challengeKey(sessionId, app))
 }

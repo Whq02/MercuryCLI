@@ -124,9 +124,10 @@ function holdShownRows(use: tool.Use, window: astPatternSearch.AstMatch[]) uses 
     for (let i = 0; i < math.min(m.endLine - m.startLine + 1, 4); i += 1) {
       const row = 1 + i < rows.length ? rows[1 + i].trim() : null
       const line = m.startLine - 1 + i < fileLines.length ? fileLines[m.startLine - 1 + i].trim() : null
-      if (row != null && row == line) {
-        shown.push({ row: 1 + i, line: m.startLine + i })
+      if (row == null || row != line) {
+        continue
       }
+      shown.push({ row: 1 + i, line: m.startLine + i })
     }
     if (shown.length > 0) {
       seenLines.holdShownRows({ toolUseId: use.id, calledByProgram: use.program != null }, use.seat, { path: m.abs, generation, rows, lines: shown })

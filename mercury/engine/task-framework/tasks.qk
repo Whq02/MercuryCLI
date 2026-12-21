@@ -189,9 +189,10 @@ function highestNumericIdOnDisk(taskListId: string): int uses files, shell {
   let highest = 0
   for (const id of listTaskIdsOnDisk(taskListId)) {
     const numeric = leadingNumber(id)
-    if (numeric != null && numeric > highest) {
-      highest = numeric
+    if (numeric == null || !(numeric > highest)) {
+      continue
     }
+    highest = numeric
   }
   return highest
 }
@@ -230,12 +231,13 @@ function sweepDeadEpochTasks(taskListId: string): int uses files, shell fails Ta
       continue
     }
     const task = taskOf(parsed)
-    if (task != null && (task.epoch ?? 0) < epoch) {
-      try {
-        files.remove(path)
-        removed += 1
-      } catch (e: NotFound | Denied) {
-      }
+    if (task == null || !((task.epoch ?? 0) < epoch)) {
+      continue
+    }
+    try {
+      files.remove(path)
+      removed += 1
+    } catch (e: NotFound | Denied) {
     }
   }
   if (removed > 0) {

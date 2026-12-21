@@ -36,9 +36,10 @@ function failing(t: schema.Tree, b: schema.Table, id: int, mut found: int[]) {
   if (fn >= 0 && t.nodes[fn].tag == tag.FN) {
     for (const failed of ast.tail(t, fn, 4)) {
       const decl = b.symbols.get(t.types[t.nodes[failed].ty])
-      if (decl != null && found.indexOf(decl) < 0) {
-        found.push(decl)
+      if (decl == null || !(found.indexOf(decl) < 0)) {
+        continue
       }
+      found.push(decl)
     }
   }
   for (const kid of t.nodes[id].kids) {

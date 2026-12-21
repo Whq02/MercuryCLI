@@ -331,9 +331,10 @@ door function onRow(key: string, row: json.Value) {
     if (ids != null && ids.kind == "list") {
       c.correlated = true
       for (const id of ids.list) {
-        if (id != null && id.kind == "string" && c.prompts.has(id.string)) {
-          c.prompts.set(id.string, wirecore.text(row, "turn_id"))
+        if (id == null || id.kind != "string" || !c.prompts.has(id.string)) {
+          continue
         }
+        c.prompts.set(id.string, wirecore.text(row, "turn_id"))
       }
     }
   }

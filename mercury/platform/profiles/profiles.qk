@@ -373,10 +373,11 @@ type Created = { profile: ProfileRow | null, reason: string }
 
 function inheritSavedMode(first: string, home: string) uses files, shell, clock, random fails ProfileRefused {
   const mode = wirecore.at(wirecore.at(storedJson(join(first, "settings.json")), "guardrails"), "mode")
-  if (mode != null && mode.kind == "string") {
-    const record: json.Value = { kind: "map", map: { guardrails: { kind: "map", map: { mode } } } }
-    publish(join(home, "settings.json"), `${json.stringify(record, null, 2)}\n`, 0o600)
+  if (mode == null || mode.kind != "string") {
+    return
   }
+  const record: json.Value = { kind: "map", map: { guardrails: { kind: "map", map: { mode } } } }
+  publish(join(home, "settings.json"), `${json.stringify(record, null, 2)}\n`, 0o600)
 }
 
 function createProfile(): Created uses files, shell, clock, random {

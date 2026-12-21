@@ -427,9 +427,10 @@ function returnedFolders(back: oldFolder.OldFolderReturn, read: reading.ShellRea
   }
   for (const one of read.commands) {
     const folder = one.cwd
-    if (folder != null && folder != "" && !out.includes(folder)) {
-      out.push(folder)
+    if (folder == null || folder == "" || out.includes(folder)) {
+      continue
     }
+    out.push(folder)
   }
   return out.slice(0, 8)
 }

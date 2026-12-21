@@ -573,9 +573,10 @@ function resultText(content: json.Value): string {
   let texts: string[] = []
   for (const item of content.list) {
     const b = entryCodec.object(item)
-    if (b != null && rowGraph.str(b.get("type")) == "text") {
-      texts.push(rowGraph.str(b.get("text")))
+    if (b == null || rowGraph.str(b.get("type")) != "text") {
+      continue
     }
+    texts.push(rowGraph.str(b.get("text")))
   }
   return texts.join("\n")
 }
@@ -587,10 +588,11 @@ function pictures(content: json.Value): dialog.Picture[] {
   }
   for (const item of content.list) {
     const b = entryCodec.object(item)
-    if (b != null && rowGraph.str(b.get("type")) == "image") {
-      const source = entryCodec.object(b.get("source")) ?? new Map()
-      out.push({ media: rowGraph.str(source.get("media_type")), data: rowGraph.str(source.get("data")) })
+    if (b == null || rowGraph.str(b.get("type")) != "image") {
+      continue
     }
+    const source = entryCodec.object(b.get("source")) ?? new Map()
+    out.push({ media: rowGraph.str(source.get("media_type")), data: rowGraph.str(source.get("data")) })
   }
   return out
 }
@@ -602,9 +604,10 @@ function referencesOf(content: json.Value): string[] {
   }
   for (const item of content.list) {
     const b = entryCodec.object(item)
-    if (b != null && rowGraph.str(b.get("type")) == "tool_reference") {
-      out.push(rowGraph.str(b.get("tool_name")))
+    if (b == null || rowGraph.str(b.get("type")) != "tool_reference") {
+      continue
     }
+    out.push(rowGraph.str(b.get("tool_name")))
   }
   return out
 }

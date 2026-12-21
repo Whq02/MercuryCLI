@@ -438,9 +438,10 @@ function nodeCaseIds(root: string, file: string): CaseIds uses files {
     if (kind != null && kind.kind == "string" && kind.string == "test:pass") {
       passedIds.push(id)
     }
-    if (kind != null && kind.kind == "string" && kind.string == "test:fail") {
-      failedIds.push(id)
+    if (kind == null || kind.kind != "string" || kind.string != "test:fail") {
+      continue
     }
+    failedIds.push(id)
   }
   return { passedIds, failedIds }
 }
@@ -1097,9 +1098,10 @@ function buildNodeTestDebugShim(nodeId: string, from: string): NodeTestDebugShim
     }
     if (latest != null && latest.framework == "node-test") {
       for (const c of latest.cases) {
-        if (file == null && c.id == name && c.file != null) {
-          file = c.file
+        if (file != null || c.id != name || c.file == null) {
+          continue
         }
+        file = c.file
       }
     }
   }

@@ -112,9 +112,10 @@ door function markTreeSuspectAfterTurn() {
   digestCache = new Map()
   for (const cwd of treeScanRecords.keys()) {
     const known = treeScanRecords.get(cwd)
-    if (known != null && known.rec == null) {
-      treeScanRecords.delete(cwd)
+    if (known == null || known.rec != null) {
+      continue
     }
+    treeScanRecords.delete(cwd)
   }
 }
 
@@ -564,9 +565,10 @@ door function forgetMeasured(cwd: string | null) {
   digestCache.delete(cwd)
   verifiableCache.delete(cwd)
   const known = treeScanRecords.get(cwd)
-  if (known != null && known.rec == null) {
-    treeScanRecords.delete(cwd)
+  if (known == null || known.rec != null) {
+    return
   }
+  treeScanRecords.delete(cwd)
 }
 
 function effectiveOwner(owner: string | null): string uses files, shell, random {
@@ -1401,9 +1403,10 @@ function verificationSummary(cwd: string, skipDigest: bool, owner: string | null
     status = "partial"
   }
   for (const note of [treeScanNote(cwd), verifyPatternNote()]) {
-    if (note != null && note != "") {
-      notes.push(note)
+    if (note == null || note == "") {
+      continue
     }
+    notes.push(note)
   }
   return { state: status, detail: notes.filter(note => note != "").join(itemGap.GAP), receipt, latest, outstanding }
 }

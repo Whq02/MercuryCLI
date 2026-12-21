@@ -450,15 +450,16 @@ function contentRulesReadAsBash(context: permissions.ToolPermissionContext, tool
         }
         const sourceReasons = given == null ? null : given.get(source)
         const ownReason = sourceReasons == null ? null : sourceReasons.get(raw)
-        if (ownReason != null && sourceReasons != null && sourceReasons.get(bashSpelling) == null) {
-          let reasons: Map<string, Map<string, string>> = nextReasons ?? (given ?? new Map())
-          let target: Map<string, string> = reasons.get(source) ?? new Map()
-          if (target.get(bashSpelling) == null) {
-            target.set(bashSpelling, ownReason)
-          }
-          reasons.set(source, target)
-          nextReasons = reasons
+        if (ownReason == null || sourceReasons == null || sourceReasons.get(bashSpelling) != null) {
+          continue
         }
+        let reasons: Map<string, Map<string, string>> = nextReasons ?? (given ?? new Map())
+        let target: Map<string, string> = reasons.get(source) ?? new Map()
+        if (target.get(bashSpelling) == null) {
+          target.set(bashSpelling, ownReason)
+        }
+        reasons.set(source, target)
+        nextReasons = reasons
       }
       out.set(source, projected)
     }
@@ -523,9 +524,10 @@ function startedCommandVerdict(started: StartedCommand[], context: permissions.T
       continue
     }
     const reason = verdict.decisionReason
-    if (reason != null && (reason.type == "rule" || reason.type == "safetyCheck")) {
-      held = { behavior: "ask", message: `${own.message}\n${verdict.message}`, decisionReason: reason }
+    if (reason == null || !(reason.type == "rule" || reason.type == "safetyCheck")) {
+      continue
     }
+    held = { behavior: "ask", message: `${own.message}\n${verdict.message}`, decisionReason: reason }
   }
   return held ?? own
 }

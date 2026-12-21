@@ -431,22 +431,27 @@ door function replied(parent: string, named: string, model: string, parts: dialo
 
 door function apiElapsed(ms: int) {
   const f = flight
-  if (armed && f != null && ms > 0) {
-    flight = { ...f, apiMs: f.apiMs + ms }
+  if (!armed || f == null || !(ms > 0)) {
+    return
   }
+  flight = { ...f, apiMs: f.apiMs + ms }
 }
 
 door function waiting(cold: bool, promptTokens: int, model: string, budgetMs: int, attempt: int, now: int) {
   const f = flight
-  if (armed && f != null) {
-    waitOpen = true
-    emitRow(rows, project.stamp(project.waitFirstByteRow(scopeOf(session, f.turn), cold, promptTokens, model, budgetMs, now, attempt), now))
+  if (!armed || f == null) {
+    return
   }
+  waitOpen = true
+  emitRow(rows, project.stamp(project.waitFirstByteRow(scopeOf(session, f.turn), cold, promptTokens, model, budgetMs, now, attempt), now))
 }
 
 door function heartbeat(now: int) {
   const f = flight
-  if (armed && f != null) emitRow(rows, project.stamp(project.heartbeatRow(scopeOf(session, f.turn)), now))
+  if (!armed || f == null) {
+    return
+  }
+  emitRow(rows, project.stamp(project.heartbeatRow(scopeOf(session, f.turn)), now))
 }
 
 door function waitingFields(fields: Map<string, json.Value>, now: int) {
@@ -494,10 +499,11 @@ door function waited(now: int) {
     if (row != null) emitRow(rows, project.stamp(row, now))
     lastLimits = moved.said
   }
-  if (armed && f != null && waitOpen) {
-    waitOpen = false
-    emitRow(rows, project.stamp(project.waitDoneRow(scopeOf(session, f.turn)), now))
+  if (!armed || f == null || !waitOpen) {
+    return
   }
+  waitOpen = false
+  emitRow(rows, project.stamp(project.waitDoneRow(scopeOf(session, f.turn)), now))
 }
 
 door function evalUpdate(id: string, status: bridgeProgress.Live, now: int) {
@@ -585,20 +591,22 @@ door function noticed(level: "warning" | "error", text: string, code: string, no
 
 door function recovered(kind: vocabulary.RecoveryKind) {
   const f = flight
-  if (armed && f != null) {
-    let g: Flight = f
-    g.recoveries.push({ kind: "map", map: { kind: { kind: "string", string: kind } } })
-    flight = g
+  if (!armed || f == null) {
+    return
   }
+  let g: Flight = f
+  g.recoveries.push({ kind: "map", map: { kind: { kind: "string", string: kind } } })
+  flight = g
 }
 
 door function denied(callId: string, toolName: string, input: json.Value) {
   const f = flight
-  if (armed && f != null) {
-    let g: Flight = f
-    g.denials.push({ kind: "map", map: { tool: { kind: "string", string: toolName }, call_id: { kind: "string", string: callId }, input } })
-    flight = g
+  if (!armed || f == null) {
+    return
   }
+  let g: Flight = f
+  g.denials.push({ kind: "map", map: { tool: { kind: "string", string: toolName }, call_id: { kind: "string", string: callId }, input } })
+  flight = g
 }
 
 door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: int, agents: int) {
@@ -636,12 +644,13 @@ door function completed(): bool {
 
 door function commanded(command: string, text: string, now: int) {
   const f = flight
-  if (armed && f != null) {
-    emitRow(rows, project.stamp(project.commandOutputRow(scopeOf(session, f.turn), text, command), now))
-    let g: Flight = f
-    g.answer = text
-    flight = g
+  if (!armed || f == null) {
+    return
   }
+  emitRow(rows, project.stamp(project.commandOutputRow(scopeOf(session, f.turn), text, command), now))
+  let g: Flight = f
+  g.answer = text
+  flight = g
 }
 
 door function noOutcome(now: int): json.Value uses random {

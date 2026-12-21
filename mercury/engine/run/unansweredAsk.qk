@@ -38,9 +38,10 @@ function questionsOf(ask: UnansweredAsk): string[] {
   let found: string[] = []
   for (const entry of wirecore.list(ask.input ?? null, "questions")) {
     const question = wirecore.at(entry, "question")
-    if (question != null && question.kind == "string" && question.string.trim() != "") {
-      found.push(clampQuestion(question.string))
+    if (question == null || question.kind != "string" || question.string.trim() == "") {
+      continue
     }
+    found.push(clampQuestion(question.string))
   }
   return found
 }

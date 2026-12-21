@@ -119,10 +119,11 @@ door function requestOpened(conn: int): int {
 
 door function answered(conn: int, id: int, value: json.Value) {
   const found = conns.get(conn)
-  if (found != null && found.waiting.includes(id)) {
-    found.answers.set(id, value)
-    conns.set(conn, { ...found, waiting: found.waiting.filter(each => each != id) })
+  if (found == null || !found.waiting.includes(id)) {
+    return
   }
+  found.answers.set(id, value)
+  conns.set(conn, { ...found, waiting: found.waiting.filter(each => each != id) })
 }
 
 door function takeAnswer(conn: int, id: int): json.Value | null {
@@ -157,12 +158,13 @@ door function requestDropped(conn: int, id: int) {
 
 door function closeConn(conn: int, reason: string) {
   const found = conns.get(conn)
-  if (found != null && found.closed == null) {
-    if (found.waiting.length == 0 && found.answers.size == 0) {
-      conns.delete(conn)
-    } else {
-      conns.set(conn, { ...found, closed: reason })
-    }
+  if (found == null || found.closed != null) {
+    return
+  }
+  if (found.waiting.length == 0 && found.answers.size == 0) {
+    conns.delete(conn)
+  } else {
+    conns.set(conn, { ...found, closed: reason })
   }
 }
 
@@ -208,9 +210,10 @@ function connLine(conn: int, line: string) uses files, shell, screen, network, c
     }
     return
   }
-  if (id != null && id.kind == "int") {
-    answered(conn, id.int, value)
+  if (id == null || id.kind != "int") {
+    return
   }
+  answered(conn, id.int, value)
 }
 
 door function incoming(conn: int, id: json.Value, method: string, params: json.Value) uses files, shell, screen, network, clock, random, secrets {
@@ -544,9 +547,10 @@ door function childGone(tid: int, gen: int): bool {
 
 door function childStopped(tid: int, gen: int) {
   const found = transports.get(tid)
-  if (found != null && gen == found.childGen) {
-    transports.set(tid, { ...found, childGen: found.childGen + 1, child: 0, conn: 0, sessionId: null })
+  if (found == null || gen != found.childGen) {
+    return
   }
+  transports.set(tid, { ...found, childGen: found.childGen + 1, child: 0, conn: 0, sessionId: null })
 }
 
 door function sessionSet(tid: int, sessionId: string) {
@@ -617,17 +621,19 @@ door function turnBegun(tid: int, gen: int, sessionId: string | null, clientMess
 door function turnDropped(tid: int, turnId: int) {
   const found = transports.get(tid)
   const turn = found?.activeTurn
-  if (found != null && turn != null && turn.turnId == turnId) {
-    transports.set(tid, { ...found, activeTurn: null })
+  if (found == null || turn == null || turn.turnId != turnId) {
+    return
   }
+  transports.set(tid, { ...found, activeTurn: null })
 }
 
 door function turnSession(tid: int, turnId: int, sessionId: string) {
   const found = transports.get(tid)
   const turn = found?.activeTurn
-  if (found != null && turn != null && turn.turnId == turnId) {
-    transports.set(tid, { ...found, activeTurn: { ...turn, sessionId } })
+  if (found == null || turn == null || turn.turnId != turnId) {
+    return
   }
+  transports.set(tid, { ...found, activeTurn: { ...turn, sessionId } })
 }
 
 door function replyHeard(tid: int, turnId: int, clean: string) {

@@ -206,9 +206,10 @@ door function addBilled(budget: int, amount: int) {
 
 function notStarted(reservation: int) {
   const held = heldRow(reservation)
-  if (held != null && !held.row.ended) {
-    dropRow(held)
+  if (held == null || held.row.ended) {
+    return
   }
+  dropRow(held)
 }
 
 function outstanding(reservation: int, stop: Stop, released: Released) uses files, shell, network, clock, random, secrets {

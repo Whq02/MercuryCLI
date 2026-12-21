@@ -43,9 +43,10 @@ function resolvePreLaunchTask(label: string, root: string): PreLaunchTask uses f
   let task: json.Value = null
   for (const t of read.tasks) {
     const named = t?.label
-    if (task == null && named != null && named.kind == "string" && named.string == label) {
-      task = t
+    if (task != null || named == null || named.kind != "string" || named.string != label) {
+      continue
     }
+    task = t
   }
   if (task == null || task.kind != "map") {
     return refused(label, `no task labelled '${label}' in .vscode/tasks.json`)

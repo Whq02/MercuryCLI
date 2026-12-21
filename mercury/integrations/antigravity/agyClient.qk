@@ -88,9 +88,10 @@ door function markedExited(aid: int) {
 
 door function sessionAdded(aid: int, sessionId: string) {
   const found = clients.get(aid)
-  if (found != null && !found.sessions.includes(sessionId)) {
-    clients.set(aid, { ...found, sessions: found.sessions.concat([sessionId]) })
+  if (found == null || found.sessions.includes(sessionId)) {
+    return
   }
+  clients.set(aid, { ...found, sessions: found.sessions.concat([sessionId]) })
 }
 
 door function sessionDropped(aid: int, sessionId: string) {

@@ -113,9 +113,10 @@ function revokeOAuthToken(token: string, clientId: string | null) uses files, sh
 function accountInfoFromTokens(tokens: oauthShapesTypes.OAuthTokens, profile: oauthShapesTypes.OAuthProfileResponse | null): Map<string, json.Value> | null {
   let info: Map<string, json.Value> = new Map()
   const put = (key: string, value: string | null) => {
-    if (value != null && value != "") {
-      info.set(key, { kind: "string", string: value })
+    if (value == null || value == "") {
+      return
     }
+    info.set(key, { kind: "string", string: value })
   }
   if (profile != null && profile.account.uuid != "" && profile.account.email != "") {
     put("accountUuid", profile.account.uuid)

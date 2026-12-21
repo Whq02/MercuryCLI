@@ -118,11 +118,12 @@ function press(mut r: Resume, key: keys.Key, nowMs: int) uses files, shell, scre
     r.preview = SessionPreview.load(opened)
   }
   const live = r.browser
-  if (live != null && !r.done) {
-    const want = SessionBrowser.wantsMore(live, SessionBrowser.grouped(live))
-    if (want > 0) {
-      loadMore(r, want, nowMs)
-    }
+  if (live == null || r.done) {
+    return
+  }
+  const want = SessionBrowser.wantsMore(live, SessionBrowser.grouped(live))
+  if (want > 0) {
+    loadMore(r, want, nowMs)
   }
 }
 

@@ -19,9 +19,10 @@ function levelIndices(answer: jevClient.Answer): int[] {
   let out: int[] = []
   for (const key of answer.legend.keys()) {
     const index = parseInt(key)
-    if (index != null && index >= 0 && `${index}` == key) {
-      out.push(index)
+    if (index == null || !(index >= 0) || `${index}` != key) {
+      continue
     }
+    out.push(index)
   }
   return out.sort((a, b) => a - b)
 }

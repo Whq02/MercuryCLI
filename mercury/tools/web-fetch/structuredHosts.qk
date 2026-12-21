@@ -80,9 +80,10 @@ function strings(v: json.Value): string[] {
   let out: string[] = []
   if (v != null && v.kind == "list") {
     for (const item of v.list) {
-      if (item != null && item.kind == "string") {
-        out.push(item.string)
+      if (item == null || item.kind != "string") {
+        continue
       }
+      out.push(item.string)
     }
   }
   return out
@@ -705,9 +706,10 @@ function pypi(target: Target): fetchContent.FetchedContent | null uses files, sh
       break
     }
     shown += 1
-    if (url != null && url.kind == "string" && jsSpace.trim(url.string) != "") {
-      meta.push(`${label}: ${jsSpace.trim(url.string)}`)
+    if (url == null || url.kind != "string" || jsSpace.trim(url.string) == "") {
+      continue
     }
+    meta.push(`${label}: ${jsSpace.trim(url.string)}`)
   }
   if (requiresDist.length > 0) {
     meta.push(`Dependencies: ${requiresDist.join("; ")}`)

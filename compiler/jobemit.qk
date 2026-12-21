@@ -218,10 +218,11 @@ function failing(t: schema.Tree, b: schema.Table): int[] {
     if (t.nodes[id].tag == tag.UNARY && t.nodes[id].text == "spawn") {
       for (const key of jobtypes.failures(t.types[t.nodes[id].ty])) {
         const decl = b.symbols.get(key)
-        if (decl != null && bindings.moduleOf(t, decl) != "rt_job" && !known.has(decl)) {
-          known.set(decl, true)
-          decls.push(decl)
+        if (decl == null || bindings.moduleOf(t, decl) == "rt_job" || known.has(decl)) {
+          continue
         }
+        known.set(decl, true)
+        decls.push(decl)
       }
     }
   }

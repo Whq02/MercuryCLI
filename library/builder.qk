@@ -605,9 +605,10 @@ function bridge(runtime: string, host: schema.Target, fresh: string[]): schema.I
   let given: Map<string, string> = new Map()
   for (const name of inputs.catalogue()) {
     const text = old.get(name)
-    if (name != "layout" && text != null) {
-      given.set(`compiler/${name}.qk`, text)
+    if (name == "layout" || text == null) {
+      continue
     }
+    given.set(`compiler/${name}.qk`, text)
   }
   for (const path of mercurySources.compiler()) {
     const name = path.slice(9, path.length - 3)

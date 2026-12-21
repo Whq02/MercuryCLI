@@ -94,9 +94,10 @@ function filterOutZombies(pids: int[]): int[] uses shell {
       continue
     }
     const pid = parseInt(parts[0])
-    if (pid != null && !parts[1].startsWith("Z")) {
-      alive.push(pid)
+    if (pid == null || parts[1].startsWith("Z")) {
+      continue
     }
+    alive.push(pid)
   }
   return pids.filter(pid => alive.includes(pid))
 }

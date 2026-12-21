@@ -151,15 +151,17 @@ function readSettled(text: string, mut settled: string[]) {
       continue
     }
     const quoted = wirecore.parse(regex.group(m, text, 1) ?? "")
-    if (quoted != null && quoted.kind == "string" && quoted.string != "") {
-      settled.push(quoted.string)
+    if (quoted == null || quoted.kind != "string" || quoted.string == "") {
+      continue
     }
+    settled.push(quoted.string)
   }
   for (const m of regex.all(DEAD_SHELL, text)) {
     const taskId = regex.group(m, text, 1)
-    if (taskId != null && taskId != "") {
-      settled.push(taskId)
+    if (taskId == null || taskId == "") {
+      continue
     }
+    settled.push(taskId)
   }
   for (const m of regex.all(DEAD_SHELLS, text)) {
     for (const taskId of (regex.group(m, text, 1) ?? "").split(", ")) {

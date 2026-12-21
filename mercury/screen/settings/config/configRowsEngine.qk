@@ -56,9 +56,10 @@ function routingValue(mode: string): json.Value {
 function defaultModeOf(config: Map<string, json.Value>): permissionMode.PermissionMode {
   const mode = settings.valueAt(config, ["guardrails", "mode"])
   for (const one of SAVED_MODES) {
-    if (mode != null && mode.kind == "string" && mode.string == one) {
-      return one
+    if (mode == null || mode.kind != "string" || mode.string != one) {
+      continue
     }
+    return one
   }
   return "flow"
 }

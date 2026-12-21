@@ -56,9 +56,10 @@ function strings(value: json.Value): string[] | null {
   }
   let out: string[] = []
   for (const item of value.list) {
-    if (item != null && item.kind == "string") {
-      out.push(item.string)
+    if (item == null || item.kind != "string") {
+      continue
     }
+    out.push(item.string)
   }
   return out
 }

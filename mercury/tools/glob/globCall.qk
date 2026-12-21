@@ -75,9 +75,10 @@ function remoteCall(start: int, pattern: string, root: string, use: tool.Use): d
     const listed = shown != null && shown.kind == "map" ? shown.map.get("filenames") : null
     if (listed != null && listed.kind == "list") {
       for (const item of listed.list) {
-        if (item != null && item.kind == "string") {
-          filenames.push(item.string)
+        if (item == null || item.kind != "string") {
+          continue
         }
+        filenames.push(item.string)
       }
     }
     bridge.mirrorClose(mirror)

@@ -85,9 +85,10 @@ door function finished(serial: int): Running | null {
 
 door function released(from: int) {
   const r = running
-  if (r != null && r.from == from) {
-    running = null
+  if (r == null || r.from != from) {
+    return
   }
+  running = null
 }
 
 door function noteCancelled(key: string) {

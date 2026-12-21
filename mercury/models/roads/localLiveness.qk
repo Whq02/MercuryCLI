@@ -262,9 +262,10 @@ function localSizeGbFromTags(body: json.Value, wireModel: string): float | null 
       continue
     }
     const bytes = numberOf(wirecore.at(row, "size"))
-    if (bytes != null && bytes > 0) {
-      return tenths(bytes / 1000000000)
+    if (bytes == null || !(bytes > 0)) {
+      continue
     }
+    return tenths(bytes / 1000000000)
   }
   return null
 }

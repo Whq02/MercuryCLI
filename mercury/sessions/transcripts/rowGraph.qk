@@ -329,9 +329,10 @@ function hasToolResult(row: Map<string, json.Value>): bool {
   }
   for (const block of content.list) {
     const b = entryCodec.object(block)
-    if (b != null && str(b.get("type")) == "tool_result") {
-      return true
+    if (b == null || str(b.get("type")) != "tool_result") {
+      continue
     }
+    return true
   }
   return false
 }

@@ -177,9 +177,10 @@ function claudeSubscription(theirs: string): oauthShapesTypes.OAuthTokens | null
   const whole: json.Value = { kind: "map", map: kept }
   let scopes: string[] = []
   for (const scope of wirecore.list(whole, "scopes")) {
-    if (scope != null && scope.kind == "string") {
-      scopes.push(scope.string)
+    if (scope == null || scope.kind != "string") {
+      continue
     }
+    scopes.push(scope.string)
   }
   const tokens: oauthShapesTypes.OAuthTokens = { accessToken: held.accessToken, refreshToken: held.refreshToken, expiresAt: held.expiresAt, scopes, subscriptionType: wirecore.text(whole, "subscriptionType"), rateLimitTier: wirecore.text(whole, "rateLimitTier"), email: "", accountUuid: theirStore.account(theirs) }
   const taken = oauthLifecycle.takenOver(tokens) catch {

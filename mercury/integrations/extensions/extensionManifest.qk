@@ -492,9 +492,10 @@ function strings(value: json.Value): string[] {
   let out: string[] = []
   if (value != null && value.kind == "list") {
     for (const entry of value.list) {
-      if (entry != null && entry.kind == "string") {
-        out.push(entry.string)
+      if (entry == null || entry.kind != "string") {
+        continue
       }
+      out.push(entry.string)
     }
   }
   return out
@@ -594,9 +595,10 @@ function contributionCounts(manifest: json.Value): Map<string, int> {
   }
   let hooks = 0
   for (const [_, list] of jsonvalue.mapOf(given.get("hooks"))) {
-    if (list != null && list.kind == "list") {
-      hooks += list.list.length
+    if (list == null || list.kind != "list") {
+      continue
     }
+    hooks += list.list.length
   }
   if (hooks > 0) {
     counts.set("hooks", hooks)

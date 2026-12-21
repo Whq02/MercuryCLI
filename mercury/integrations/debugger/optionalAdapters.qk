@@ -223,9 +223,10 @@ door function layOutCarriedBehind() uses files, shell, network, clock {
 
 function carriedLaidOut(): int uses files, shell, network, clock {
   for (const key of ["node", ...CARRIED.filter(each => each != "node")]) {
-    if (optionalAdapterPlan(key) != null && installedOptionalAdapter(key) == null) {
-      ensureCarried(key) catch (e: AdapterInstall) {}
+    if (optionalAdapterPlan(key) == null || installedOptionalAdapter(key) != null) {
+      continue
     }
+    ensureCarried(key) catch (e: AdapterInstall) {}
   }
   return 0
 }

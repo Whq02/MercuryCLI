@@ -359,10 +359,11 @@ function followRemoteLog(spec: FollowSpec, hooks: FollowHooks, stopped: () => bo
           }
           const ended = attempt.ended
           const why = ended != null ? ended() : null
-          if (r.code == -1 && why != null) {
-            computeTransport.stop(r)
-            cut = why
+          if (r.code != -1 || why == null) {
+            continue
           }
+          computeTransport.stop(r)
+          cut = why
         }
       } finally {
         const close = attempt.close

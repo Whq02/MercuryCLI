@@ -76,9 +76,10 @@ function checked(tool: string, given: json.Value) fails ServerError {
     const properties = wirecore.at(schema, "properties")
     let required: string[] = []
     for (const name of wirecore.list(schema, "required")) {
-      if ((name != null && name.kind == "string")) {
-        required.push(name.string)
+      if ((name == null || name.kind != "string")) {
+        continue
       }
+      required.push(name.string)
     }
     let issues: string[] = []
     if (properties != null && properties.kind == "map") {
@@ -101,9 +102,10 @@ function stringsAt(given: json.Value, name: string): string[] | null {
   }
   let out: string[] = []
   for (const each of value.list) {
-    if ((each != null && each.kind == "string")) {
-      out.push(each.string)
+    if ((each == null || each.kind != "string")) {
+      continue
     }
+    out.push(each.string)
   }
   return out
 }

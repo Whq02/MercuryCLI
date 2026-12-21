@@ -295,9 +295,10 @@ function search(client: ModalClient, listed: recipes.HostRecipe[], keep: bool): 
   let found: runpod.HostOffer[] = []
   for (const recipe of listed) {
     const gpu = GPUS.get(recipe.gpu)
-    if (gpu != null && (recipe.nodes ?? 1) == 1 && recipe.count <= 8 && recipes.recipeFits(recipe, `NVIDIA ${recipe.gpu}`, gpu.memoryGb, recipe.count, 1)) {
-      found.push({ recipe, gpuId: `NVIDIA ${recipe.gpu}`, price: gpu.perSecond * 3600.0 * recipe.count })
+    if (gpu == null || (recipe.nodes ?? 1) != 1 || !(recipe.count <= 8) || !recipes.recipeFits(recipe, `NVIDIA ${recipe.gpu}`, gpu.memoryGb, recipe.count, 1)) {
+      continue
     }
+    found.push({ recipe, gpuId: `NVIDIA ${recipe.gpu}`, price: gpu.perSecond * 3600.0 * recipe.count })
   }
   found.sort((a, b) => a.price != b.price ? (a.price < b.price ? -1 : 1) : a.recipe.id.localeCompare(b.recipe.id))
   placed(client.id, found, keep)

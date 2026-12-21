@@ -540,10 +540,11 @@ function placed(t: schema.Tree, pieces: schema.Piece[]): schema.Piece[] {
         const code = word & 127
         if (code != opcode.CALL && code != opcode.FUNC) { continue }
         const id = slots.get(ilist.text(p, word))
-        if (id != null && !assigned[id]) {
-          assigned[id] = true
-          batch.push(id)
+        if (id == null || assigned[id]) {
+          continue
         }
+        assigned[id] = true
+        batch.push(id)
       }
     }
   }

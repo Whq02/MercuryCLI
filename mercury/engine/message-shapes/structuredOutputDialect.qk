@@ -53,9 +53,10 @@ function walk(node: json.Value): json.Value {
     let original: string[] = []
     if (listed != null && listed.kind == "list") {
       for (const each of listed.list) {
-        if (each != null && each.kind == "string") {
-          original.push(each.string)
+        if (each == null || each.kind != "string") {
+          continue
         }
+        original.push(each.string)
       }
     }
     let props: Map<string, json.Value> = new Map()
@@ -75,19 +76,21 @@ function walk(node: json.Value): json.Value {
   }
   for (const comb of ["anyOf", "oneOf", "allOf"]) {
     const arms = out.get(comb)
-    if (arms != null && arms.kind == "list") {
-      out.set(comb, { kind: "list", list: arms.list.map(walk) })
+    if (arms == null || arms.kind != "list") {
+      continue
     }
+    out.set(comb, { kind: "list", list: arms.list.map(walk) })
   }
   for (const defs of ["$defs", "definitions"]) {
     const held = out.get(defs)
-    if (held != null && held.kind == "map") {
-      let mapped: Map<string, json.Value> = new Map()
-      for (const [key, value] of held.map) {
-        mapped.set(key, walk(value))
-      }
-      out.set(defs, { kind: "map", map: mapped })
+    if (held == null || held.kind != "map") {
+      continue
     }
+    let mapped: Map<string, json.Value> = new Map()
+    for (const [key, value] of held.map) {
+      mapped.set(key, walk(value))
+    }
+    out.set(defs, { kind: "map", map: mapped })
   }
   return { kind: "map", map: out }
 }

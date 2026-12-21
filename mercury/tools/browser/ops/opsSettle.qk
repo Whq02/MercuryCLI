@@ -99,14 +99,16 @@ function settleAfterAct(mut w: sessionShapes.World, t: int, deadline: int, marks
     }
   }
   const last = wiringOf(w, t)
-  if (last != null && last.downloads.count > marks.downloads) {
-    const notice = last.downloads.last
-    if (notice != null) {
-      const until = clock.now() + 1000
-      while (clock.now() < until && !noticeDone(w, t)) {
-        pumpTab(w, t, clock.now() + 50 < until ? clock.now() + 50 : until)
-      }
-    }
+  if (last == null || !(last.downloads.count > marks.downloads)) {
+    return
+  }
+  const notice = last.downloads.last
+  if (notice == null) {
+    return
+  }
+  const until = clock.now() + 1000
+  while (clock.now() < until && !noticeDone(w, t)) {
+    pumpTab(w, t, clock.now() + 50 < until ? clock.now() + 50 : until)
   }
 }
 

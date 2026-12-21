@@ -47,9 +47,10 @@ function w(key: string): string {
 function editable() uses files, shell fails HostRefused {
   for (const source of ["flagSettings", "policySettings"]) {
     const held = source == "flagSettings" ? settings.getSettingsForSource("flagSettings") : settings.getSettingsForSource("policySettings")
-    if (held != null && held.kind == "map" && held.map.has("compatProvider")) {
-      fail HostRefused { message: "compatProvider is controlled by launch or policy settings; user settings cannot replace it." }
+    if (held == null || held.kind != "map" || !held.map.has("compatProvider")) {
+      continue
     }
+    fail HostRefused { message: "compatProvider is controlled by launch or policy settings; user settings cannot replace it." }
   }
 }
 

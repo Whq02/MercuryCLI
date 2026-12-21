@@ -130,9 +130,10 @@ function readRecordsFile(path: string, what: string, keyed: string, check: (valu
     if (problem != null) {
       return { ok: false, data: empty, exists: true, error: `${what}: "${key}": ${problem}`, path, problem: "" }
     }
-    if (value != null && value.kind == "map") {
-      data.set(key, value.map)
+    if (value == null || value.kind != "map") {
+      continue
     }
+    data.set(key, value.map)
   }
   return { ok: true, data, exists: true, error: "", path, problem: "" }
 }
@@ -222,9 +223,10 @@ function readRosterInstalled(reconcile: (installed: Map<string, Map<string, json
     let unchanged: Map<string, Map<string, json.Value>> = new Map()
     for (const [id, record] of current.data) {
       const next = data.get(id)
-      if (next != null && next == record) {
-        unchanged.set(id, record)
+      if (next == null || next != record) {
+        continue
       }
+      unchanged.set(id, record)
     }
     return { ...current, data: unchanged, problem: `installed.json could not be updated: EACCES: permission denied, open '${e.path}'` }
   }

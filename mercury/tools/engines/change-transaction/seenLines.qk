@@ -68,10 +68,11 @@ door function putSessionWrites(session: string, files: Map<string, FileLedger>) 
 
 door function addHeldRow(key: string, shown: ShownRows) {
   let rows = heldRows.get(key)
-  if (rows != null && rows.length < SEEN_LINES_HELD_ROWS) {
-    rows.push(shown)
-    heldRows.set(key, rows)
+  if (rows == null || !(rows.length < SEEN_LINES_HELD_ROWS)) {
+    return
   }
+  rows.push(shown)
+  heldRows.set(key, rows)
 }
 
 door function openHeldRows(key: string) {
@@ -423,10 +424,11 @@ function holdShownRows(use: ShownUse, owner: string, shown: ShownRows) {
 function openShownRows(owner: string, toolUseId: string) {
   openHeldRows(heldKey(owner, toolUseId))
   let state = peekState(owner)
-  if (state != null && state.handed.has(toolUseId)) {
-    state.handed.delete(toolUseId)
-    putState(owner, state)
+  if (state == null || !state.handed.has(toolUseId)) {
+    return
   }
+  state.handed.delete(toolUseId)
+  putState(owner, state)
 }
 
 function shownRowsDelivered(owner: string, toolUseId: string, words: string) uses files {
@@ -782,10 +784,11 @@ function dropSeenLines(owner: string, path: string) uses files, shell, random {
   }
   const session = sessionOf(owner)
   let written = sessionWritesOf(session)
-  if (written != null && written.has(path)) {
-    written.delete(path)
-    putSessionWrites(session, written)
+  if (written == null || !written.has(path)) {
+    return
   }
+  written.delete(path)
+  putSessionWrites(session, written)
 }
 
 function shownLinesOf(text: string): Map<int, string> {

@@ -69,9 +69,10 @@ function sessionOfJournalEntry(entries: ledger.Entry[], at: string): ledger.Entr
   for (const entry of entries) {
     const started = msOf(entry.startedAt)
     const ended = entry.endedAt == null ? null : msOf(entry.endedAt ?? "")
-    if (started != null && ended != null && when >= started && when <= ended + JOURNAL_CLOSE_SLACK_MS) {
-      found = entry
+    if (started == null || ended == null || !(when >= started) || !(when <= ended + JOURNAL_CLOSE_SLACK_MS)) {
+      continue
     }
+    found = entry
   }
   return found
 }

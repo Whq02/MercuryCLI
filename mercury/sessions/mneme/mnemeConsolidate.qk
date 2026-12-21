@@ -858,17 +858,19 @@ function consolidateLocked(dir: string, now: int, rewriter: MnemeRewriter | null
 
   for (const id of touchedArchives) {
     const doc = archives.get(id)
-    if (doc != null && !mnemeLibrary.writeDoc(doc, dir)) {
-      restoreConsumed(dir, consumed.files)
-      return skipped(`error: the archive page ${id} could not be written`)
+    if (doc == null || mnemeLibrary.writeDoc(doc, dir)) {
+      continue
     }
+    restoreConsumed(dir, consumed.files)
+    return skipped(`error: the archive page ${id} could not be written`)
   }
   for (const slug of touched) {
     const doc = byId.get(slug)
-    if (doc != null && !mnemeLibrary.writeDoc(doc, dir)) {
-      restoreConsumed(dir, consumed.files)
-      return skipped(`error: the topic page ${slug} could not be written`)
+    if (doc == null || mnemeLibrary.writeDoc(doc, dir)) {
+      continue
     }
+    restoreConsumed(dir, consumed.files)
+    return skipped(`error: the topic page ${slug} could not be written`)
   }
   for (const move of pinMoves) {
     mnemeUsage.movePin(move[0], move[1], dir, false)

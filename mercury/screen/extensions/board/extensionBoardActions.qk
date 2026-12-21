@@ -256,9 +256,10 @@ function startOptionsWalk(s: ExtensionsBoard.State, id: string, root: string): E
   }
   let keys: string[] = []
   for (const [key, option] of schema) {
-    if (option != null && option.kind == "map" && extensionRecords.flag(option.map, "required") && !extensionOptions.isOptionSet(id, schema, key)) {
-      keys.push(key)
+    if (option == null || option.kind != "map" || !extensionRecords.flag(option.map, "required") || extensionOptions.isOptionSet(id, schema, key)) {
+      continue
     }
+    keys.push(key)
   }
   if (keys.length == 0) {
     return null
@@ -721,9 +722,10 @@ function routed(s: ExtensionsBoard.State, route: ExtensionsBoard.Route): Extensi
       let offering: string[] = []
       for (const row of s.facts.sources) {
         const catalogue = row.catalogue
-        if ((label == null || row.label == label) && catalogue != null && catalogue.extensions.some(e => e.name == name)) {
-          offering.push(row.label)
+        if (!(label == null || row.label == label) || catalogue == null || !catalogue.extensions.some(e => e.name == name)) {
+          continue
         }
+        offering.push(row.label)
       }
       if (offering.length == 0) {
         return ExtensionsBoard.noted(s, `no source offers ${name} \u{2014} the sources section lists what you have`)

@@ -187,9 +187,10 @@ function folderOf(convention: instructionContracts.InstructionConvention, filePa
 function excludePatterns(value: json.Value): string[] {
   let out: string[] = []
   for (const entry of wirecore.list(wirecore.at(value, "briefs"), "exclude")) {
-    if (entry != null && entry.kind == "string") {
-      out.push(entry.string)
+    if (entry == null || entry.kind != "string") {
+      continue
     }
+    out.push(entry.string)
   }
   return out
 }

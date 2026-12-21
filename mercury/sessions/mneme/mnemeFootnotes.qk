@@ -227,9 +227,10 @@ function confirmCitedFacts(text: string, dir: string, now: int): int[] uses file
   let cited: int[] = []
   for (const m of regex.all(CITED_SEQ, text)) {
     const seq = int(regex.group(m, text, 1) ?? "")
-    if (seq != null && !cited.includes(seq)) {
-      cited.push(seq)
+    if (seq == null || cited.includes(seq)) {
+      continue
     }
+    cited.push(seq)
   }
   if (cited.length == 0) {
     return []

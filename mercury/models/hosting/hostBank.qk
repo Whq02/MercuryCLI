@@ -107,9 +107,10 @@ function bankedHostRecipes(folder: string | null): recipes.HostRecipe[] uses fil
   let rows: recipes.HostRecipe[] = []
   for (const [model, entry] of readBankRegistry().models) {
     const recipe = entry.recipeRow == null ? null : recipeOf(entry.recipeRow)
-    if (recipe != null && model == hostVolumes.volumeModel(recipe) && parentOf(entry.path) == resolved(folder) && isDirectory(entry.path)) {
-      rows.push(recipe)
+    if (recipe == null || model != hostVolumes.volumeModel(recipe) || parentOf(entry.path) != resolved(folder) || !isDirectory(entry.path)) {
+      continue
     }
+    rows.push(recipe)
   }
   return rows
 }
@@ -120,9 +121,10 @@ function unservedBankEntries(folder: string | null): UnservedBankEntry[] uses fi
   }
   let rows: UnservedBankEntry[] = []
   for (const [key, entry] of readBankRegistry().models) {
-    if (entry.recipeRow != null && recipeOf(entry.recipeRow) == null && parentOf(entry.path) == resolved(folder) && isDirectory(entry.path)) {
-      rows.push({ key, name: paths.basename(filesPath.style(), entry.path), path: entry.path, bytes: entry.bytes })
+    if (entry.recipeRow == null || recipeOf(entry.recipeRow) != null || parentOf(entry.path) != resolved(folder) || !isDirectory(entry.path)) {
+      continue
     }
+    rows.push({ key, name: paths.basename(filesPath.style(), entry.path), path: entry.path, bytes: entry.bytes })
   }
   return rows
 }
@@ -267,9 +269,10 @@ function keptVolumeManifest(recipe: recipes.HostRecipe): recipes.HostWeightManif
   }
   for (const volume of kept) {
     const row = volume.recipeRow?.weightManifest
-    if (volume.state != "gone" && hostVolumes.matchesVolume(volume, recipe) && row != null && manifestFits(row, recipe)) {
-      return row
+    if (volume.state == "gone" || !hostVolumes.matchesVolume(volume, recipe) || row == null || !manifestFits(row, recipe)) {
+      continue
     }
+    return row
   }
   return null
 }
@@ -330,9 +333,10 @@ function bankFiles(recipe: recipes.HostRecipe, path: string): BankFiles uses fil
   const map = wirecore.at(wirecore.parse(indexText), "weight_map")
   if (map != null && map.kind == "map") {
     for (const value of map.map.values()) {
-      if (value != null && value.kind == "string" && !shards.includes(value.string) && plainName(value.string)) {
-        shards.push(value.string)
+      if (value == null || value.kind != "string" || shards.includes(value.string) || !plainName(value.string)) {
+        continue
       }
+      shards.push(value.string)
     }
   }
   return { files: [...named, ...shards.sort()].map(file => ({ path: file })), pinned: false, sealedByBank: false }

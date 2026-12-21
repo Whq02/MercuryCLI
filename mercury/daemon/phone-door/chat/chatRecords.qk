@@ -50,9 +50,10 @@ function recordedCrewmateCall(file: string, agentId: string, messageUuid: string
     const content = wirecore.at(row.get("message") ?? null, "content")
     for (const block of wireSession.blocksOf(content)) {
       const input = wirecore.at(block, "input")
-      if (wirecore.text(block, "type") == "tool_use" && wirecore.text(block, "id") == callId && input != null && input.kind == "map") {
-        return { agentId, tool: wirecore.text(block, "name"), input }
+      if (wirecore.text(block, "type") != "tool_use" || wirecore.text(block, "id") != callId || input == null || input.kind != "map") {
+        continue
       }
+      return { agentId, tool: wirecore.text(block, "name"), input }
     }
   }
   return null

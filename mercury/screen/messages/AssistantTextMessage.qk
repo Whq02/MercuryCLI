@@ -154,9 +154,10 @@ function decodedMessage(blob: string): string {
     return ""
   }
   for (const value of [parsed["message"], parsed["error"]["message"], parsed["error"]]) {
-    if (value != null && value.kind == "string" && value.string != "") {
-      return value.string
+    if (value == null || value.kind != "string" || value.string == "") {
+      continue
     }
+    return value.string
   }
   return ""
 }

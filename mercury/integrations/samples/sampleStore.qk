@@ -341,9 +341,10 @@ function decodeRecord(raw: json.Value, sessionId: string, id: string): sampleCon
   for (const v of wirecore.list(raw, "versions")) {
     const n = wirecore.at(v, "n")
     const at = wirecore.at(v, "createdAt")
-    if (n != null && n.kind == "int" && at != null && at.kind == "string") {
-      versions.push({ n: n.int, createdAt: at.string })
+    if (n == null || n.kind != "int" || at == null || at.kind != "string") {
+      continue
     }
+    versions.push({ n: n.int, createdAt: at.string })
   }
   const glyph = wirecore.text(raw, "glyph")
   return { id, slug: slug.string, title: title.string, sessionId, createdAt: createdAt.string, updatedAt: updatedAt.string, latestVersion: latest.int, state, glyph: glyph.length > 0 ? glyph : sampleContracts.SAMPLE_GLYPH_DEFAULT, versions }

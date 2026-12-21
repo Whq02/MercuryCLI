@@ -404,9 +404,10 @@ function automaticSemanticScores(query: string, pool: LookupCandidate[], dir: st
   for (let pos = 0; pos < pool.length; pos += 1) {
     const candidate = pool[pos]
     const score = scores.get(candidate.id)
-    if (rows.get(candidate.id) == corpus.digests[pos] && score != null) {
-      valid.set(candidate.id, score)
+    if (rows.get(candidate.id) != corpus.digests[pos] || score == null) {
+      continue
     }
+    valid.set(candidate.id, score)
   }
   return valid
 }

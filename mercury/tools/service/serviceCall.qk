@@ -201,9 +201,10 @@ function argsOf(given: json.Value, key: string): string[] {
   let out: string[] = []
   if (v != null && v.kind == "list") {
     for (const item of v.list) {
-      if (item != null && item.kind == "string") {
-        out.push(item.string)
+      if (item == null || item.kind != "string") {
+        continue
       }
+      out.push(item.string)
     }
   }
   return out

@@ -370,9 +370,10 @@ function resolveActTargets(driver: desktopDriver.DesktopDriver, input: computerS
     if (deeper.state == "ok" && !deeper.value.truncated) {
       let agrees = true
       for (const selector of [input.target, input.toTarget]) {
-        if (selector != null && !fastRoad.sameFirstMatches(part, deeper.value, selector)) {
-          agrees = false
+        if (selector == null || fastRoad.sameFirstMatches(part, deeper.value, selector)) {
+          continue
         }
+        agrees = false
       }
       if (agrees) {
         whole = deeper.value

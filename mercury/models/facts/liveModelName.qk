@@ -548,10 +548,11 @@ function orderVariantSiblings(rows: modelPickerChoice.ModelChoice[], namedByTheU
     }
     const bare = stripModelCarrierPrefix(row.id).toLowerCase()
     let list = groupsByBase.get(bare)
-    if (list != null && variantSortRank(row.id) == null) {
-      list.push(i)
-      groupsByBase.set(bare, list)
+    if (list == null || variantSortRank(row.id) != null) {
+      continue
     }
+    list.push(i)
+    groupsByBase.set(bare, list)
   }
   let multiBases: Map<string, modelPickerChoice.ModelChoice[]> = new Map()
   let claimed: Map<int, bool> = new Map()

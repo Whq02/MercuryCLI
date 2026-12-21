@@ -142,9 +142,10 @@ function beginCreation(filePath: string): string | null uses files {
 }
 
 function settleCreation(created: string | null) uses files, shell, random {
-  if (created != null && folders.exists(created)) {
-    recordCreatedPaths([created], filesCwd.getOriginalCwd())
+  if (created == null || !folders.exists(created)) {
+    return
   }
+  recordCreatedPaths([created], filesCwd.getOriginalCwd())
 }
 
 const OWN_GROUND_VERBS = ["mkdir", "rmdir", "touch", "rm", "mv", "cp"]

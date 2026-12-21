@@ -67,9 +67,10 @@ function numbers(fields: Map<string, json.Value>, key: string): int[] {
   const found = fields.get(key)
   if (found != null && found.kind == "list") {
     for (const each of found.list) {
-      if ((each != null && each.kind == "int")) {
-        all.push(each.int)
+      if ((each == null || each.kind != "int")) {
+        continue
       }
+      all.push(each.int)
     }
   }
   return all
@@ -80,9 +81,10 @@ function rows(fields: Map<string, json.Value>, key: string): Map<string, json.Va
   const found = fields.get(key)
   if (found != null && found.kind == "list") {
     for (const each of found.list) {
-      if ((each != null && each.kind == "map")) {
-        all.push(each.map)
+      if ((each == null || each.kind != "map")) {
+        continue
       }
+      all.push(each.map)
     }
   }
   return all

@@ -81,9 +81,10 @@ function sanitizeDraft(raw: json.Value): PromptDraft | null {
   const listed = wirecore.at(raw, "missingPastes")
   if (listed != null && listed.kind == "list") {
     for (const item of listed.list) {
-      if (item != null && item.kind == "string") {
-        missing.push(item.string)
+      if (item == null || item.kind != "string") {
+        continue
       }
+      missing.push(item.string)
     }
   }
   return { text: body, cursorOffset: number(raw, "cursorOffset") ?? body.length, mode: text(raw, "mode") ?? "prompt", pastedContents: pastes, missingPastes: missing, savedAt }
@@ -260,9 +261,10 @@ function migrateOrphanedDraft(sessionId: string) uses files, shell {
   }
   let orphans: string[] = []
   for (const [key, value] of current) {
-    if (!key.startsWith("_") && key != sessionId && sanitizeDraft(value) != null && orphaned(key)) {
-      orphans.push(key)
+    if (key.startsWith("_") || key == sessionId || sanitizeDraft(value) == null || !orphaned(key)) {
+      continue
     }
+    orphans.push(key)
   }
   if (orphans.length != 1) {
     return

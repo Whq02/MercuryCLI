@@ -900,9 +900,10 @@ door function messagers(): string[] {
 door function seatOfCall(callId: string): string {
   for (const name of agents.keys()) {
     const agent = agents.get(name)
-    if (agent != null && agent.toolUseId == callId) {
-      return name
+    if (agent == null || agent.toolUseId != callId) {
+      continue
     }
+    return name
   }
   return ""
 }

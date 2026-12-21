@@ -18,9 +18,10 @@ function replyAddressLine(marks: json.Value, zone: localtime.Zone): string | nul
   let clocks: string[] = []
   for (const mark of marks.list) {
     const clock = clockOf(mark, zone)
-    if (clock != null && !clocks.includes(clock)) {
-      clocks.push(clock)
+    if (clock == null || clocks.includes(clock)) {
+      continue
     }
+    clocks.push(clock)
   }
   if (clocks.length == 0) {
     return `${REPLY_ADDRESS_LEAD} message`

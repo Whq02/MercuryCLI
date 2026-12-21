@@ -130,9 +130,10 @@ function missingLibraryWords(failure: string, executablePath: string): string | 
   let wanted: string[] = []
   for (const soname of missing) {
     const pkg = packageOf(soname)
-    if (pkg != null && !wanted.includes(pkg)) {
-      wanted.push(pkg)
+    if (pkg == null || wanted.includes(pkg)) {
+      continue
     }
+    wanted.push(pkg)
   }
   const apt = aptPackagesFor(wanted)
   let lacking: string[] = []

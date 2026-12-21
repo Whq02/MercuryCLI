@@ -165,9 +165,10 @@ function pairs(raw: json.Value): Map<string, json.Value> {
   for (const item of raw.list) {
     const name = wirecore.at(item, "name")
     const value = wirecore.at(item, "value")
-    if (name != null && name.kind == "string" && value != null && value.kind == "string") {
-      out.set(name.string, value)
+    if (name == null || name.kind != "string" || value == null || value.kind != "string") {
+      continue
     }
+    out.set(name.string, value)
   }
   return out
 }
@@ -202,9 +203,10 @@ function acpMcpServersToConfig(servers: json.Value): McpCarry | null {
     } else if (transport == "stdio" && command != null && command.kind == "string") {
       let args: json.Value[] = []
       for (const arg of wirecore.list(raw, "args")) {
-        if (arg != null && arg.kind == "string") {
-          args.push(arg)
+        if (arg == null || arg.kind != "string") {
+          continue
         }
+        args.push(arg)
       }
       let entry: Map<string, json.Value> = new Map()
       entry.set("command", command)

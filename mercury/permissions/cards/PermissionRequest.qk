@@ -538,9 +538,10 @@ function sentOrStarted(toolName: string, given: json.Value, command: string | nu
   if (toolName == "Journey") {
     for (const step of wirecore.list(given, "steps")) {
       const cwd = wirecore.at(step, "cwd")
-      if (wirecore.text(step, "kind") == "command.run" && cwd != null && cwd.kind == "string") {
-        lines.push(`in ${cwd.string}`)
+      if (wirecore.text(step, "kind") != "command.run" || cwd == null || cwd.kind != "string") {
+        continue
       }
+      lines.push(`in ${cwd.string}`)
     }
   }
   let out: string[] = []

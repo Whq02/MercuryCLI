@@ -160,9 +160,10 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
       if (listed != null && listed.kind == "list") {
         unresolved = []
         for (const item of listed.list) {
-          if (item != null && item.kind == "string") {
-            unresolved.push(item.string)
+          if (item == null || item.kind != "string") {
+            continue
           }
+          unresolved.push(item.string)
         }
       }
       output = runFinish(verdict, unresolved, from, owner, use.seat)

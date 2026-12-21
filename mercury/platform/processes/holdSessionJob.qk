@@ -25,9 +25,10 @@ function endWithWaiters(waitedBy: string): bool uses files, shell, clock, random
   let waiters: int[] = []
   for (const entry of waitedBy.split(";")) {
     const pid = entry == "parent" ? windowsJobs.parentPid() : int(entry)
-    if (pid != null && pid > 0 && !waiters.includes(pid)) {
-      waiters.push(pid)
+    if (pid == null || !(pid > 0) || waiters.includes(pid)) {
+      continue
     }
+    waiters.push(pid)
   }
   let unbound: string[] = []
   let givesBack = false

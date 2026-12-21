@@ -71,9 +71,10 @@ door function opened(name: string, again: bool) {
 
 door function produced(name: string) {
   const run = runs.get(name)
-  if (run != null && !run.produced) {
-    runs.set(name, { ...run, produced: true })
+  if (run == null || run.produced) {
+    return
   }
+  runs.set(name, { ...run, produced: true })
 }
 
 door function closed(name: string) {

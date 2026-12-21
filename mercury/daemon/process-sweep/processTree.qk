@@ -121,9 +121,10 @@ function processTreeMembers(rows: ProcessTreeRow[], rootPid: int, notedSecond: i
     const row = rows.find(each => each.pid == pid)
     const birth = row?.birth ?? null
     const born = row?.bornSecond ?? null
-    if (birth != null && born != null && born < notedSecond) {
-      members.push({ pid, birth })
+    if (birth == null || born == null || !(born < notedSecond)) {
+      continue
     }
+    members.push({ pid, birth })
   }
   return members
 }

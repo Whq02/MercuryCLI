@@ -69,7 +69,10 @@ function statedIn(turns: dialog.Turn[]): int | null {
   for (const turn of turns) {
     if (turn.role != "assistant" || turn.apiError != true) continue
     const stated = turn.imageSidePx
-    if (stated != null && (smallest == null || stated < smallest)) smallest = stated
+    if (stated == null || !(smallest == null || stated < smallest)) {
+      continue
+    }
+    smallest = stated
   }
   return smallest
 }

@@ -204,9 +204,10 @@ function forgetOpenrouterKeyRefusal() uses files, shell {
 
 function clearOpenrouterKeyRefusal(key: ResolvedKey | null) uses files, shell {
   const current = readAuthFile().refused
-  if (key != null && current != null && current.fingerprint == credentialIdentity.credentialFingerprint(key.key)) {
-    forgetOpenrouterKeyRefusal()
+  if (key == null || current == null || current.fingerprint != credentialIdentity.credentialFingerprint(key.key)) {
+    return
   }
+  forgetOpenrouterKeyRefusal()
 }
 
 door function envKey(): string | null uses secrets {

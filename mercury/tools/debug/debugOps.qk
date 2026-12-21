@@ -317,9 +317,10 @@ function dataBreakpointsOp(mut w: dapClient.World, r: Picked, wanted: debugSchem
       const access = want.accessType ?? "write"
       let allowed: string[] = []
       for (const t of wirecore.list(info, "accessTypes")) {
-        if (t != null && t.kind == "string" && (t == "read" || t == "write" || t == "readWrite")) {
-          allowed.push(t)
+        if (t == null || t.kind != "string" || !(t == "read" || t == "write" || t == "readWrite")) {
+          continue
         }
+        allowed.push(t)
       }
       const listed = wirecore.at(info, "accessTypes")
       if (listed != null && listed.kind == "list" && allowed.length > 0 && !allowed.includes(access)) {

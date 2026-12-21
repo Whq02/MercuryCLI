@@ -80,7 +80,10 @@ function texts(value: json.Value): string[] {
   let out: string[] = []
   if (value != null && value.kind == "list") {
     for (const one of value.list) {
-      if (one != null && one.kind == "string") out.push(one.string)
+      if (one == null || one.kind != "string") {
+        continue
+      }
+      out.push(one.string)
     }
   }
   return out

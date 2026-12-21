@@ -68,9 +68,10 @@ door function notePage(application: string, window: string | null) {
   if (!pageApplications.includes(application)) {
     pageApplications.push(application)
   }
-  if (window != null && !pageWindows.includes(window)) {
-    pageWindows.push(window)
+  if (window == null || pageWindows.includes(window)) {
+    return
   }
+  pageWindows.push(window)
 }
 
 door function pageShown(application: string, window: string | null, appScope: bool): bool {
@@ -357,9 +358,10 @@ function sessionsOnThisBinary(): SessionsFound uses files, shell {
   let peers: int[] = []
   for (const line of listing.split("\n")) {
     const pid = parseInt(line.trim())
-    if (pid != null && pid > 0 && pid != self && !peers.includes(pid)) {
-      peers.push(pid)
+    if (pid == null || !(pid > 0) || pid == self || peers.includes(pid)) {
+      continue
     }
+    peers.push(pid)
   }
   if (peers.length == 0) {
     return { read, named: "" }

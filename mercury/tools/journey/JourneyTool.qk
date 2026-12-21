@@ -26,9 +26,10 @@ function startedCommandsOf(given: json.Value): string | null {
     let words: string[] = []
     if (args != null && args.kind == "list") {
       for (const arg of args.list) {
-        if (arg != null && arg.kind == "string") {
-          words.push(arg.string)
+        if (arg == null || arg.kind != "string") {
+          continue
         }
+        words.push(arg.string)
       }
     }
     const text = bashAst.startedCommandText(command != null && command.kind == "string" ? command.string : null, words)

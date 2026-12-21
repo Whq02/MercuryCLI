@@ -242,10 +242,11 @@ function onSeatPartialRow(mut seat: seatState.SeatState, row: json.Value, now: i
     return
   }
   const input = text(row, "json")
-  if (kind == "tool_input_delta" && input != null) {
-    seat.turnChars += input.length
-    scheduleTailPublish(seat, now)
+  if (kind != "tool_input_delta" || input == null) {
+    return
   }
+  seat.turnChars += input.length
+  scheduleTailPublish(seat, now)
 }
 
 function onSeatStepRow(mut seat: seatState.SeatState, row: json.Value, now: int) uses files, shell, clock, random, screen {
@@ -392,9 +393,10 @@ function onSeatToolUpdate(mut seat: seatState.SeatState, row: json.Value, now: i
   if (hook != null && hook.kind == "map") entry.set("hookWait", hook)
   for (const [from, to] of [["line", "latestLine"], ["elapsed_s", "elapsedTimeSeconds"], ["lines", "totalLines"], ["bytes", "totalBytes"], ["progress", "mcpProgress"], ["total", "mcpTotal"], ["budget_ms", "budgetMs"]]) {
     const value = row.map.get(from)
-    if (value != null && (value.kind == "int" || value.kind == "decimal" || (from == "line" && value.kind == "string"))) {
-      entry.set(to, value)
+    if (value == null || !(value.kind == "int" || value.kind == "decimal" || (from == "line" && value.kind == "string"))) {
+      continue
     }
+    entry.set(to, value)
   }
   seat.progress.set(key, { kind: "map", map: entry })
   if (source == "hook") {

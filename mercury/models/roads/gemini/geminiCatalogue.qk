@@ -124,9 +124,10 @@ function decodeModel(raw: json.Value): GeminiLiveModel | null {
   if (stated != null && stated.kind == "list") {
     let kept: string[] = []
     for (const item of stated.list) {
-      if (item != null && item.kind == "string") {
-        kept.push(item.string)
+      if (item == null || item.kind != "string") {
+        continue
       }
+      kept.push(item.string)
     }
     methods = kept
   }

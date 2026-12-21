@@ -105,11 +105,12 @@ function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, hist
     let bestArea = -1.0
     for (const display of list) {
       const shown = fastRoad.windowOnDisplay(frontBounds, display)
-      if (shown != null && windowArea(shown) > bestArea) {
-        bestArea = windowArea(shown)
-        window = shown
-        index = display.index
+      if (shown == null || !(windowArea(shown) > bestArea)) {
+        continue
       }
+      bestArea = windowArea(shown)
+      window = shown
+      index = display.index
     }
     if (window == null) {
       return failedShot(computerResultWords.FRAME_OUTSIDE)

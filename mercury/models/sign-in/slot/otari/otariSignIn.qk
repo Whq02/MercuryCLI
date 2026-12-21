@@ -141,9 +141,10 @@ function count(value: json.Value): int {
 function words(values: json.Value[]): string[] {
   let out: string[] = []
   for (const value of values) {
-    if (value != null && value.kind == "string") {
-      out.push(value.string)
+    if (value == null || value.kind != "string") {
+      continue
     }
+    out.push(value.string)
   }
   return out
 }

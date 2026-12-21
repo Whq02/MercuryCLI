@@ -545,9 +545,10 @@ function readOllama(root: string): ServerFacts | null uses network {
     }
     const arch = str(info, "general.architecture")
     const trained = arch != null ? num(info, `${arch}.context_length`) : null
-    if (trained != null && listed[i].trainedContext == null) {
-      listed[i].trainedContext = trained
+    if (trained == null || listed[i].trainedContext != null) {
+      continue
     }
+    listed[i].trainedContext = trained
   }
   return { server: { kind: "ollama", root, version: v, label: v != null ? `Ollama ${v}` : "Ollama" }, loaded, listed }
 }

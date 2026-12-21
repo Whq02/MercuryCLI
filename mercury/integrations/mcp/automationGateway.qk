@@ -468,9 +468,10 @@ function authorize(g: Gateway, mut waiting: Map<string, Pending>, query: Pairs):
   const now = clock.now()
   for (const id of waiting.keys()) {
     const row = waiting.get(id)
-    if (row != null && (row.client.name == client.name || row.expiresAt <= now)) {
-      waiting.delete(id)
+    if (row == null || !(row.client.name == client.name || row.expiresAt <= now)) {
+      continue
     }
+    waiting.delete(id)
   }
   const row: Pending = { id: fresh(), client, redirectUri, state, challenge, approval: approvalCode(), attempts: 0, expiresAt: now + APPROVAL_SECONDS * 1000 }
   waiting.set(row.id, row)

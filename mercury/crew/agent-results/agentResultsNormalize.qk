@@ -82,9 +82,10 @@ function writtenAfter(owner: string, takenAt: int): string[] uses files {
     for (const changed of receipt.effect.changedPaths) {
       const absolute = paths.normalize(style, paths.join(style, workspace, changed))
       const path = observedPayloads.repositoryPath(gitRoot.findGitRoot(paths.dirname(style, absolute)) ?? workspace, absolute)
-      if (path != null && !written.includes(path)) {
-        written.push(path)
+      if (path == null || written.includes(path)) {
+        continue
       }
+      written.push(path)
     }
   }
   return written

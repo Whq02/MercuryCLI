@@ -113,9 +113,10 @@ function groupPickerRows(rows: modelPickerChoice.ModelChoice[]): PickerGroup[] {
     }
     out[at].rows.push(row)
     const door = row.door
-    if (door != null && !out[at].doors.includes(door)) {
-      out[at].doors.push(door)
+    if (door == null || out[at].doors.includes(door)) {
+      continue
     }
+    out[at].doors.push(door)
   }
   return out
 }

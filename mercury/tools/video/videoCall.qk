@@ -117,9 +117,10 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   }
   let changed: string[] = []
   for (const each of [data.path, data.framePath, data.inlinePath]) {
-    if (each != null && each != "") {
-      changed.push(each)
+    if (each == null || each == "") {
+      continue
     }
+    changed.push(each)
   }
   let details: Map<string, json.Value> = new Map()
   const jobId = data.jobId

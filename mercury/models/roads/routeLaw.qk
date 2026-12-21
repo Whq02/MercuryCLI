@@ -41,9 +41,10 @@ function qualifiedWireId(model: string): string {
   const lowered = trimmed.toLowerCase()
   for (const space of idSpaces.providerIdSpaces()) {
     const prefix = space.qualifiedPrefix
-    if (prefix != null && lowered.startsWith(prefix)) {
-      return trimmed.slice(prefix.length)
+    if (prefix == null || !lowered.startsWith(prefix)) {
+      continue
     }
+    return trimmed.slice(prefix.length)
   }
   return trimmed
 }

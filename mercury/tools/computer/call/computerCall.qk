@@ -1061,9 +1061,10 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
     if (answer.data.outcome != "succeeded") {
       return refused(call, computerResult.join([`sequence ${completed}/${steps.length} completed`, computerResult.join(lines, "\n")], "\n"))
     }
-    if (reads && judged != null && judged.action == step.action) {
-      readable.push(judged.app.identity)
+    if (!reads || judged == null || judged.action != step.action) {
+      continue
     }
+    readable.push(judged.app.identity)
   }
   call.run.outcome = "succeeded"
   const captures = input.capture != false && lastAction != "screenshot"

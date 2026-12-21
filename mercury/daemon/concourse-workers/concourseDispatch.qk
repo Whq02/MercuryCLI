@@ -712,9 +712,10 @@ function requestOfHeld(rec: ConcourseDispatchRecordV1): ConcourseDispatchRequest
   let runnerArgv: string[] = []
   if (argv != null && argv.kind == "list") {
     for (const token of argv.list) {
-      if (token != null && token.kind == "string") {
-        runnerArgv.push(token.string)
+      if (token == null || token.kind != "string") {
+        continue
       }
+      runnerArgv.push(token.string)
     }
   }
   const carried = fields.get("kit")

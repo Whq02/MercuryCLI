@@ -271,9 +271,10 @@ function readBuildManifest(dir: string, mut facts: InstalledBuildFacts) uses fil
     fail Unlisted { path: join(dir, "manifest.json") }
   }
   const version = wirecore.at(manifest, "version")
-  if (version != null && version.kind == "string" && !facts.versions.includes(version.string)) {
-    facts.versions.push(version.string)
+  if (version == null || version.kind != "string" || facts.versions.includes(version.string)) {
+    return
   }
+  facts.versions.push(version.string)
 }
 
 function installedBuildFacts(): InstalledBuildFacts uses files, shell fails Unlisted {

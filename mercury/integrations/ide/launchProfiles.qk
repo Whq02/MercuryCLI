@@ -295,9 +295,10 @@ function vscodeProfiles(root: string): VsCodeRead uses files, shell fails Config
     if (argsField != null && argsField.kind == "list") {
       let strings: string[] = []
       for (const a of argsField.list) {
-        if (a != null && a.kind == "string") {
-          strings.push(a.string)
+        if (a == null || a.kind != "string") {
+          continue
         }
+        strings.push(a.string)
       }
       args = strings.length == argsField.list.length ? strings : null
     }
@@ -346,10 +347,11 @@ function pythonTestProfiles(from: string, mut profiles: LaunchProfile[]) uses fi
   const runAll: LaunchTest = { framework, selection: [], selectionLabel: "all" }
   profiles.push({ id: profileId("python-tests", "test", json.stringify(runAll)), source: "python-tests", kind: "test", label: prompts.launchRunAllTests(framework), language: "python", test: runAll, provenance: prompts.launchDetectedTests(framework, pytest.evidence, interpreter.command) })
   const latest = pythonTests.latestRun(from)
-  if (latest != null && latest.failures.length > 0 && (latest.framework == "pytest" || latest.framework == "unittest")) {
-    const rerun: LaunchTest = { framework: latest.framework == "pytest" ? "pytest" : "unittest", selection: latest.failures, selectionLabel: "rerun-failed" }
-    profiles.push({ id: profileId("python-tests", "test", json.stringify(rerun)), source: "python-tests", kind: "test", label: prompts.launchRerunFailures(latest.failures.length, latest.id), language: "python", test: rerun, provenance: `mercury://test/run/${latest.id}` })
+  if (latest == null || !(latest.failures.length > 0) || !(latest.framework == "pytest" || latest.framework == "unittest")) {
+    return
   }
+  const rerun: LaunchTest = { framework: latest.framework == "pytest" ? "pytest" : "unittest", selection: latest.failures, selectionLabel: "rerun-failed" }
+  profiles.push({ id: profileId("python-tests", "test", json.stringify(rerun)), source: "python-tests", kind: "test", label: prompts.launchRerunFailures(latest.failures.length, latest.id), language: "python", test: rerun, provenance: `mercury://test/run/${latest.id}` })
 }
 
 function cmakeProfiles(from: string, mut profiles: LaunchProfile[], mut sourceErrors: SourceError[]) uses files, shell, clock {
@@ -368,9 +370,10 @@ function cmakeProfiles(from: string, mut profiles: LaunchProfile[], mut sourceEr
     profiles.push({ id: profileId("cmake", "build", json.stringify(payload)), source: "cmake", kind: "build", label: prompts.LAUNCH_CMAKE_CONVENTIONAL, language: "cpp", build: payload, provenance: prompts.launchConventionalProvenance(lists) })
   }
   const presetsError = cpp.cmake.presetsError
-  if (presetsError != null && presetsError != "") {
-    sourceErrors.push({ source: "cmake", error: presetsError })
+  if (presetsError == null || presetsError == "") {
+    return
   }
+  sourceErrors.push({ source: "cmake", error: presetsError })
 }
 
 function blenderProfile(ctx: blenderProject.ContextProfile, bin: string | null, kind: LaunchProfileKind, label: string, args: string[], note: string): LaunchProfile {

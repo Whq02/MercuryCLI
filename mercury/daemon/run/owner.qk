@@ -1,9 +1,10 @@
 function passOwnership(next: int) uses files, shell {
   daemonRunState.passOwnership(next)
   const rec = controlSocket.readDaemonState()
-  if (rec != null && rec.pid == shell.self()) {
-    controlSocket.writeDaemonState({ ...rec, ownerPid: next })
+  if (rec == null || rec.pid != shell.self()) {
+    return
   }
+  controlSocket.writeDaemonState({ ...rec, ownerPid: next })
 }
 
 const TURN_CUT_SETTLE_MS = 8000

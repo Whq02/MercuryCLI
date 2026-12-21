@@ -214,9 +214,10 @@ door function holdRegistry(key: string, registry: WorkerModelRegistryV1) {
   const before = heldRegistry
   heldRegistry = { key, at: clock.ticks(), registry }
   registryReadAt = 0
-  if (before != null && json.stringify(before.registry) != json.stringify(registry)) {
-    registryChanges += 1
+  if (before == null || json.stringify(before.registry) == json.stringify(registry)) {
+    return
   }
+  registryChanges += 1
 }
 
 door function claimRegistryRead(): bool {

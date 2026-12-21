@@ -168,10 +168,11 @@ function aliasBases(workspace: string, spec: string, from: string, mut bases: st
         const captured = star < 0 ? "" : spec.slice(star, spec.length - (pattern.length - star - 1))
         let fronted: string[] = []
         for (const target of targets.list) {
-          if (target != null && target.kind == "string") {
-            const at = target.string.indexOf("*")
-            fronted.push(relativeTo(workspace, paths.join(style, base, at < 0 ? target.string : `${target.string.slice(0, at)}${captured}${target.string.slice(at + 1)}`)))
+          if (target == null || target.kind != "string") {
+            continue
           }
+          const at = target.string.indexOf("*")
+          fronted.push(relativeTo(workspace, paths.join(style, base, at < 0 ? target.string : `${target.string.slice(0, at)}${captured}${target.string.slice(at + 1)}`)))
         }
         bases = [...fronted, ...bases]
         break
@@ -230,14 +231,15 @@ function definedIn(workspace: string, scan: CodeScan, symbols: string[]): string
     for (const line of text.split("\n")) {
       const m = regex.find(DECLARED, line, 0)
       const name = m == null ? null : regex.group(m, line, 1)
-      if (name != null && symbols.includes(name)) {
-        const at = names.indexOf(name)
-        if (at < 0) {
-          names.push(name)
-          holders.push([file])
-        } else if (!holders[at].includes(file)) {
-          holders[at].push(file)
-        }
+      if (name == null || !symbols.includes(name)) {
+        continue
+      }
+      const at = names.indexOf(name)
+      if (at < 0) {
+        names.push(name)
+        holders.push([file])
+      } else if (!holders[at].includes(file)) {
+        holders[at].push(file)
       }
     }
   }
@@ -337,9 +339,10 @@ function importNeighbours(workspace: string, rel: string): string[] uses files {
   }
   for (const m of regex.all(IMPORTED, head)) {
     const resolved = resolveSpecifier(workspace, regex.group(m, head, 1) ?? regex.group(m, head, 2) ?? "", rel)
-    if (resolved != null && !out.includes(resolved)) {
-      out.push(resolved)
+    if (resolved == null || out.includes(resolved)) {
+      continue
     }
+    out.push(resolved)
   }
   for (const m of regex.all(PY_IMPORTED, head)) {
     const dots = (regex.group(m, head, 1) ?? "").length

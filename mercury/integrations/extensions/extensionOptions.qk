@@ -73,9 +73,10 @@ door function storedExtensionSecrets(id: string): Map<string, json.Value> uses s
 function loadOptionValues(id: string, schema: Map<string, json.Value>) : Map<string, json.Value> uses files, shell, secrets {
   let values: Map<string, json.Value> = new Map()
   for (const [key, option] of schema) {
-    if (option != null && option.kind == "map" && option.map.has("default")) {
-      values.set(key, option.map.get("default"))
+    if (option == null || option.kind != "map" || !option.map.has("default")) {
+      continue
     }
+    values.set(key, option.map.get("default"))
   }
   const stored = extensionBlocklist.at(settings.getInitialSettings(), ["extensions", "options", id])
   if (stored != null && stored.kind == "map") {

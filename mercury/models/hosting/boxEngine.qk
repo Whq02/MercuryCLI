@@ -266,9 +266,10 @@ function boxEngineStatus(box: hostBoxes.HostBox): BoxStatus uses files, shell, c
     let rates: float[] = []
     for (const slot of slots ?? []) {
       const rate = slot.timings?.predicted_per_second
-      if (rate != null && rate > 0.0) {
-        rates.push(rate)
+      if (rate == null || !(rate > 0.0)) {
+        continue
       }
+      rates.push(rate)
     }
     if (rates.length > 0 && record.rateKind != "whole-turn") {
       record = { ...record, tokensPerSecond: rates[rates.length - 1], rateKind: "generation" }

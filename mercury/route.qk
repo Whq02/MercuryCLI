@@ -118,9 +118,10 @@ function laneTarget(line: lane.Lane, model: string): Target | null {
 function families(): string[] {
   let names = routetable.FAMILIES.map(each => each.name)
   for (const each of laneList.LANES) {
-    if (each.envKeys != null && !names.includes(each.lane)) {
-      names.push(each.lane)
+    if (each.envKeys == null || names.includes(each.lane)) {
+      continue
     }
+    names.push(each.lane)
   }
   return names
 }
@@ -222,10 +223,11 @@ function endpoint(host: string, path: string, set: Map<string, string>): Endpoin
   let named: Origin | null = null
   for (const row of baseRows()) {
     const home = origin(row[1])
-    if (home != null && home.host == host && (path == home.path || path.startsWith(`${home.path}/`) || path.startsWith(`${home.path}?`) || path.startsWith(`${home.path}:`)) && (best == null || home.path.length > best.path.length)) {
-      best = home
-      named = origin(set.get(row[0]) ?? "")
+    if (home == null || home.host != host || !(path == home.path || path.startsWith(`${home.path}/`) || path.startsWith(`${home.path}?`) || path.startsWith(`${home.path}:`)) || !(best == null || home.path.length > best.path.length)) {
+      continue
     }
+    best = home
+    named = origin(set.get(row[0]) ?? "")
   }
   if (best == null || named == null) {
     return { plain: false, host: host, port: 443, path: path }

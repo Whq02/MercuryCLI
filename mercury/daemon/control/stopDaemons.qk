@@ -33,9 +33,10 @@ function stopEveryDaemon(timeoutMs: int): DaemonsStopped uses files, shell, netw
     }
     reaped += protocol.number(reply.fields, "reaped") ?? 0
     const theirs = reply.fields.get("workers")
-    if (theirs != null && theirs.kind == "list") {
-      workers = workers.concat(theirs.list)
+    if (theirs == null || theirs.kind != "list") {
+      continue
     }
+    workers = workers.concat(theirs.list)
   }
   if (!plane.ok || protocol.text(plane.fields, "op") != "shutdown") {
     return { reply: plane, stayed }

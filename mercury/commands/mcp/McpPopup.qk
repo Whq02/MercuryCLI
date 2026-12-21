@@ -97,9 +97,10 @@ function collectSchemaProperties(node: json.Value, prefix: string, depth: int): 
   const named = wirecore.at(node, "required")
   if (named != null && named.kind == "list") {
     for (const name of named.list) {
-      if (name != null && name.kind == "string") {
-        required.push(name.string)
+      if (name == null || name.kind != "string") {
+        continue
       }
+      required.push(name.string)
     }
   }
   for (const [name, entry] of fields.map) {

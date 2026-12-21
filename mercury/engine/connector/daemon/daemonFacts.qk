@@ -101,9 +101,10 @@ function showMode(mut s: State, mode: permissionMode.PermissionMode): seatProjec
 
 function restoreMode(mut s: State, before: seatProjections.SessionFactsV1 | null, mode: permissionMode.PermissionMode) {
   const facts = s.facts
-  if (facts != null && facts.permissionMode == mode && before != null) {
-    s.facts = before
+  if (facts == null || facts.permissionMode != mode || before == null) {
+    return
   }
+  s.facts = before
 }
 
 function usage(s: State): connectorTypes.UsageFactsV1 {

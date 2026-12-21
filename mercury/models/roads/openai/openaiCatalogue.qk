@@ -88,9 +88,10 @@ function decodeLiveModel(raw: json.Value): OpenaiLiveModel | null {
   if (stating != null && stating.kind == "list") {
     let found: string[] = []
     for (const item of stating.list) {
-      if (item != null && item.kind == "string") {
-        found.push(item.string)
+      if (item == null || item.kind != "string") {
+        continue
       }
+      found.push(item.string)
     }
     modalities = found
   }

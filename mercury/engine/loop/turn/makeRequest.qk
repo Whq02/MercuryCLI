@@ -368,7 +368,8 @@ function overflowed(target: route.Target, request: dialog.Request, mut session: 
 
 function afterTools(mut session: chat.Session) {
   const tracking = session.fold.tracking
-  if (tracking != null && tracking.folded) {
-    session.fold.tracking = { ...tracking, turnCounter: tracking.turnCounter + 1 }
+  if (tracking == null || !tracking.folded) {
+    return
   }
+  session.fold.tracking = { ...tracking, turnCounter: tracking.turnCounter + 1 }
 }

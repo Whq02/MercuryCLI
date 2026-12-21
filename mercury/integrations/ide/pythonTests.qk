@@ -202,9 +202,10 @@ function uncollectedUnittestFiles(root: string, testFiles: string[], ids: string
   let seen: string[] = []
   for (const file of collectedFiles) {
     const rel = insideRel(root, file) ?? insideRel(realpathOrSelf(root), file)
-    if (rel != null && !seen.includes(rel)) {
-      seen.push(rel)
+    if (rel == null || seen.includes(rel)) {
+      continue
     }
+    seen.push(rel)
   }
   for (const id of ids) {
     const parts = id.split(".")

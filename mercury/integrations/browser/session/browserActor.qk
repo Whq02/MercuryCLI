@@ -53,9 +53,10 @@ door function holdProfile(owner: string, dir: string) {
 
 door function releaseProfile(owner: string, dir: string) {
   const held = profiles.get(dir)
-  if (held != null && held == owner) {
-    profiles.delete(dir)
+  if (held == null || held != owner) {
+    return
   }
+  profiles.delete(dir)
 }
 
 door function profileHeldElsewhere(owner: string, dir: string): bool {

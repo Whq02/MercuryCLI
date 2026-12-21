@@ -27,9 +27,10 @@ function unpairingsIn(folder: string): Unpairing[] uses files {
     for (const row of read.list) {
       const node = wirecore.text(row, "node")
       const at = wirecore.text(row, "at")
-      if (regex.test(reach.DIGEST, node) && instantMs(at) != null) {
-        rows.push({ node, at })
+      if (!regex.test(reach.DIGEST, node) || instantMs(at) == null) {
+        continue
       }
+      rows.push({ node, at })
     }
   }
   return rows

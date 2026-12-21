@@ -19,9 +19,10 @@ function renderToolResultMessage(theme: themeTheme.Theme, output: json.Value, re
 function filenames(output: json.Value): string {
   let names: string[] = []
   for (const name of wirecore.list(output, "filenames")) {
-    if (name != null && name.kind == "string") {
-      names.push(name.string)
+    if (name == null || name.kind != "string") {
+      continue
     }
+    names.push(name.string)
   }
   return names.join("\n")
 }

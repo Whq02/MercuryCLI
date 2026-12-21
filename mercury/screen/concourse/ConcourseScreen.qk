@@ -555,9 +555,10 @@ function mirrorOf(b: Board, sel: contracts.ConcourseRowV1, workspace: string, fo
   const effortLabel = sel.effortLabel ?? (peekFacts == null ? null : b.snapshot.effortLabel)
   let facts = [sel.projectLabel]
   for (const f of [modelLabel, effortLabel]) {
-    if (f != null && f.length > 0) {
-      facts.push(f)
+    if (f == null || !(f.length > 0)) {
+      continue
     }
+    facts.push(f)
   }
   const mirror: SessionMirror.Mirror = {
     sessionId: sel.sessionId,
@@ -1212,9 +1213,10 @@ function historyLanded(mut b: Board, now: int) {
   const held = open.at < open.entries.length ? entries.findIndex(e => e.sessionId == open.entries[open.at].sessionId) : -1
   b.olderList = { ...open, entries, at: held >= 0 ? held : min(open.at, max(0, entries.length - 1)), pending: read.pending }
   const notice = read.notice
-  if (notice != null && read.pending == 0) {
-    b.note = { tone: "warning", text: notice }
+  if (notice == null || read.pending != 0) {
+    return
   }
+  b.note = { tone: "warning", text: notice }
 }
 
 function openPrune(mut b: Board, open: OlderList, now: int) uses files, shell, clock, random {

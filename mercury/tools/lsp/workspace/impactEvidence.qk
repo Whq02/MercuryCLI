@@ -100,9 +100,10 @@ function measuring(graph: workspaceGraph.Graph, investigated: string[], mut scop
   let kinds: string[] = []
   for (const file of investigated) {
     const kind = workspaceGraph.family(file)
-    if (kind != null && !kinds.includes(kind)) {
-      kinds.push(kind)
+    if (kind == null || kinds.includes(kind)) {
+      continue
     }
+    kinds.push(kind)
   }
   let found: string[] = []
   let sealedDirs: string[] = []

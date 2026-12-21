@@ -111,9 +111,10 @@ door function watching(id: string): bool {
 
 door function exceeded(id: string, error: vastNetworkWatch.NetworkLimitError) {
   const held = lives.get(id)
-  if (held != null && !held.stopped) {
-    lives.set(id, { ...held, stopped: true, why: error.message, limit: error })
+  if (held == null || held.stopped) {
+    return
   }
+  lives.set(id, { ...held, stopped: true, why: error.message, limit: error })
 }
 
 door function created(id: string, instance: string, rate: float) {
@@ -126,9 +127,10 @@ door function created(id: string, instance: string, rate: float) {
 
 door function unhook(id: string) {
   const held = lives.get(id)
-  if (held != null && held.attached) {
-    lives.set(id, { ...held, attached: false, watching: false, idleAt: null, deadlineAt: null })
+  if (held == null || !held.attached) {
+    return
   }
+  lives.set(id, { ...held, attached: false, watching: false, idleAt: null, deadlineAt: null })
 }
 
 door function due(id: string, now: int): "gone" | "idle" | "deadline" | "" {
@@ -167,9 +169,10 @@ door function left(id: string, now: int) {
 
 door function armed(id: string, now: int) {
   const held = lives.get(id)
-  if (held != null && held.attached && held.scopes == 0) {
-    lives.set(id, { ...held, idleAt: now + held.idleMs })
+  if (held == null || !held.attached || held.scopes != 0) {
+    return
   }
+  lives.set(id, { ...held, idleAt: now + held.idleMs })
 }
 
 door function claimed(id: string, reason: Reason): "ours" | "theirs" | "nothing" {

@@ -95,9 +95,10 @@ function rowIds(row: Map<string, json.Value>): string[] {
   const batch = row.get("batchUuids") ?? null
   if (batch != null && batch.kind == "list") {
     for (const id of batch) {
-      if (id != null && id.kind == "string") {
-        ids.push(id)
+      if (id == null || id.kind != "string") {
+        continue
       }
+      ids.push(id)
     }
   }
   return ids
@@ -429,9 +430,10 @@ function paint(mut s: State, held: dialog.Turn[], afterTail: dialog.Turn[], answ
       }
       i += 1
     }
-    if (last != null && used >= 0) {
-      rows.push({ ...last, parts: last.parts.slice(used) })
+    if (last == null || !(used >= 0)) {
+      continue
     }
+    rows.push({ ...last, parts: last.parts.slice(used) })
   }
   for (let pos = from; pos < s.history.length; pos += 1) {
     rows.push(s.history[pos])

@@ -320,9 +320,10 @@ function leasesMayBind(directory: string, acting: leaseHolders.Acting): bool use
     const store = storeOf(route) catch {
       return true
     }
-    if (store != null && leaseDb.hasForeignLease(store, acting.holder)) {
-      return true
+    if (store == null || !leaseDb.hasForeignLease(store, acting.holder)) {
+      continue
     }
+    return true
   }
   return leaseHolders.requireOwnedBySetting() || leaseStore.leaseHolderStrictHere(acting.holder)
 }

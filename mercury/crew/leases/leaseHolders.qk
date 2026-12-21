@@ -89,9 +89,10 @@ function projectLeaseHolder(agentId: string | null): LeaseHolder uses files, she
 function requireOwnedBySetting(): bool uses files, shell {
   for (const source of settingSources.getEnabledSettingSources()) {
     const asked = wirecore.at(wirecore.at(wirecore.at(settings.getSettingsForSource(source), "crew"), "leases"), "requireOwned")
-    if (asked != null && asked.kind == "bool" && asked.bool) {
-      return true
+    if (asked == null || asked.kind != "bool" || !asked.bool) {
+      continue
     }
+    return true
   }
   return false
 }

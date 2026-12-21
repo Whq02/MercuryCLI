@@ -59,7 +59,10 @@ door function holdImport(parent: string, target: string, inConfigFolder: bool) {
 door function clearApprovedInstructionLinks() {
   for (const key of heldLinks.keys()) {
     const row = heldLinks.get(key)
-    if (row != null && !row.inConfigFolder) heldLinks.delete(key)
+    if (row == null || row.inConfigFolder) {
+      continue
+    }
+    heldLinks.delete(key)
   }
 }
 
@@ -100,9 +103,10 @@ function untoldHeldInstructionLinkLines(): string[] uses files, shell {
 function configHomes(): string[] uses files, shell {
   let homes = nativeSource.userHomes()
   for (const home of [settings.home(), envUtils.getMercuryHome()]) {
-    if (home != null && home != "" && !homes.includes(home)) {
-      homes.push(home)
+    if (home == null || home == "" || homes.includes(home)) {
+      continue
     }
+    homes.push(home)
   }
   return homes
 }

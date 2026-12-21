@@ -22,7 +22,10 @@ function frame(wait: HookWait, now: int): hookProgress.HookProgress {
 function activeLine(waits: (HookWait | null)[], now: int): string | null {
   let frames: (hookProgress.HookProgress | null)[] = []
   for (const wait of waits) {
-    if (wait != null && wait.event == "tool.after") frames.push(frame(wait, now))
+    if (wait == null || wait.event != "tool.after") {
+      continue
+    }
+    frames.push(frame(wait, now))
   }
   return hookWaitLineOf(frames)
 }
@@ -39,12 +42,14 @@ function answerLine(waits: Map<string, HookWait>): string | null {
 function hookWaitLineOf(frames: (hookProgress.HookProgress | null)[]): string | null {
   for (let index = frames.length - 1; index >= 0; index -= 1) {
     const data = frames[index]
-    if (data != null && data.state == "waiting") {
-      const line = data.line
-      if (line != null && line != "") {
-        return line
-      }
+    if (data == null || data.state != "waiting") {
+      continue
     }
+    const line = data.line
+    if (line == null || line == "") {
+      continue
+    }
+    return line
   }
   return null
 }

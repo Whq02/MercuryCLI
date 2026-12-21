@@ -365,9 +365,10 @@ function vendorWord(error: json.Value): string {
   }
   for (const key of ["code", "status", "type"]) {
     const found = wirecore.at(error, key)
-    if (found != null && found.kind == "string" && found.string != "") {
-      return found.string
+    if (found == null || found.kind != "string" || found.string == "") {
+      continue
     }
+    return found.string
   }
   return ""
 }

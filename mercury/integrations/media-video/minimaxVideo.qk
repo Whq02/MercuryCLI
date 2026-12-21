@@ -96,9 +96,10 @@ function status(base: string, id: string, limitMs: int): videoShapes.VideoStatus
     let kept: Map<string, json.Value> = new Map()
     for (const name of given.map.keys()) {
       const each = given.map.get(name)
-      if (each != null && (each.kind == "int" || each.kind == "decimal")) {
-        kept.set(name, each)
+      if (each == null || !(each.kind == "int" || each.kind == "decimal")) {
+        continue
       }
+      kept.set(name, each)
     }
     usage = kept
   }

@@ -23,13 +23,15 @@ type Feedback = { hidden: bool, exposure: pilotX11.Exposure | null, point: pilot
 
 function avoid(mut state: Feedback, mut scene: pilotUi.Scene, now: float) uses shell, clock {
   const view = state.point
-  if (view != null && scene.active) {
-    const point = pilotSignal.read(view, state.serial)
-    if (point != null) {
-      state.serial = point.serial
-      pilotUi.request(scene, { type: "avoid", x: point.x, y: point.y }, now)
-    }
+  if (view == null || !scene.active) {
+    return
   }
+  const point = pilotSignal.read(view, state.serial)
+  if (point == null) {
+    return
+  }
+  state.serial = point.serial
+  pilotUi.request(scene, { type: "avoid", x: point.x, y: point.y }, now)
 }
 
 function capture(pane: window.Pane, mut state: Feedback, mut scene: pilotUi.Scene): bool uses shell fails system.Missing {

@@ -11,9 +11,10 @@ function getMcpInstructionsDelta(told: string[], clientSideInstructions: ClientS
     }
     connected.push(client.name)
     const instructions = client.instructions
-    if (instructions != null && instructions != "") {
-      blocks.set(client.name, `## ${client.name}\n${instructions}`)
+    if (instructions == null || instructions == "") {
+      continue
     }
+    blocks.set(client.name, `## ${client.name}\n${instructions}`)
   }
   for (const side of clientSideInstructions) {
     if (!connected.includes(side.serverName)) {

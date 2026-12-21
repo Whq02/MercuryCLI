@@ -75,7 +75,10 @@ function phoneOf(value: json.Value): Phone | null {
   const mutedValue = wirecore.at(value, "muted")
   if (mutedValue != null && mutedValue.kind == "list") {
     for (const one of mutedValue.list) {
-      if (one != null && one.kind == "string") muted.push(one.string)
+      if (one == null || one.kind != "string") {
+        continue
+      }
+      muted.push(one.string)
     }
   }
   return { device, pairedAt: pairedAt.string, origin: origin.string, login: login != null && login.kind == "string" ? login.string : null, node: named, digest, push: wirecore.at(value, "push"), muted, muteRequests: wirecore.at(value, "muteRequests"), held: value }
@@ -166,9 +169,10 @@ door function invite(next: Opening | null) {
 
 door function invitationPaired(setup: string, device: string) {
   const held = opening
-  if (held != null && held.setup == setup) {
-    opening = { ...held, paired: true, device }
+  if (held == null || held.setup != setup) {
+    return
   }
+  opening = { ...held, paired: true, device }
 }
 
 door function wrongCode(): bool {
@@ -532,9 +536,10 @@ function unpairNode(node: string, at: string) uses files, shell, clock, random, 
 
 function heardUnpaired(node: string, vouch: siblingPairing.Vouch | null) uses files, shell, clock, random, network {
   const at = vouch?.unpaired ?? null
-  if (vouch != null && vouch.device == null && at != null) {
-    unpairNode(node, at)
+  if (vouch == null || vouch.device != null || at == null) {
+    return
   }
+  unpairNode(node, at)
 }
 
 function standingOf(node: string, vouch: siblingPairing.Vouch | null): Standing | null uses files {

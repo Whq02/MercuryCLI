@@ -44,9 +44,10 @@ function queueOrderedSends(sends: daemonShared.SeatSend[], queue: seatProjection
   for (let i = 0; i < queue.length; i += 1) {
     const entry = queue[i]
     const uuid = entry.uuid
-    if (uuid != null && !position.has(uuid)) {
-      position.set(uuid, i)
+    if (uuid == null || position.has(uuid)) {
+      continue
     }
+    position.set(uuid, i)
   }
   let slots: int[] = []
   for (let i = 0; i < sends.length; i += 1) {
@@ -251,9 +252,10 @@ function reconcileSends(mut s: State, rows: daemonTranscript.RowFacts, factsBusy
       if (s.queueReady && s.runnerGeneration != null) {
         for (const id of ids) {
           const send = s.sends.find(each => each.clientMessageId == id)
-          if (send != null && send.crossedRunner != true && send.runnerAtEnlist == s.runnerGeneration && settledDeliverySince(send.sentAtMs)) {
-            finished.push(id)
+          if (send == null || send.crossedRunner == true || send.runnerAtEnlist != s.runnerGeneration || !settledDeliverySince(send.sentAtMs)) {
+            continue
           }
+          finished.push(id)
         }
       }
     }

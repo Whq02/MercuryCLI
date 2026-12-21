@@ -73,9 +73,10 @@ function living(pids: int[]): int[] uses shell {
     for (const line of listed.stdout.split("\n")) {
       const parts = line.trim().split(" ").filter(p => p != "")
       const pid = parts.length < 2 ? null : parseInt(parts[0])
-      if (pid != null && !parts[1].startsWith("Z")) {
-        alive.push(pid)
+      if (pid == null || parts[1].startsWith("Z")) {
+        continue
       }
+      alive.push(pid)
     }
   } catch (e: shell.TimedOut) {
     return pids

@@ -127,7 +127,10 @@ function selfOf(port: int): Self uses files, shell fails Lacking {
   }
   let addresses: string[] = []
   for (const ip of ips.list) {
-    if (ip != null && ip.kind == "string") addresses.push(ip.string)
+    if (ip == null || ip.kind != "string") {
+      continue
+    }
+    addresses.push(ip.string)
   }
   return { address: `https://${dns}${port == 443 ? "" : `:${port}`}`, login, addresses, id: wirecore.text(me, "ID") }
 }
@@ -243,9 +246,10 @@ function funnels(part: json.Value, port: string): bool {
   const allow = wirecore.at(part, "AllowFunnel")
   for (const name of keysOf(allow)) {
     const on = wirecore.at(allow, name)
-    if (on != null && on.kind == "bool" && on.bool && name.endsWith(`:${port}`)) {
-      return true
+    if (on == null || on.kind != "bool" || !on.bool || !name.endsWith(`:${port}`)) {
+      continue
     }
+    return true
   }
   return false
 }

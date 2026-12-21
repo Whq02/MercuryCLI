@@ -124,10 +124,11 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
     const pieces = texts[q].split(".")
     for (const name of faced) {
       const unit = units.get(name)
-      if (unit != null && !wanted.has(name) && names(pieces, name)) {
-        wanted.set(name, true)
-        texts.push(data.slice(unit.at, unit.end))
+      if (unit == null || wanted.has(name) || !names(pieces, name)) {
+        continue
       }
+      wanted.set(name, true)
+      texts.push(data.slice(unit.at, unit.end))
     }
   }
   translate(t, given)

@@ -202,9 +202,10 @@ function customTipsFromSettings(): { tips: Tip[], excludeDefault: bool } uses fi
   const listed = wirecore.at(words, "tips")
   if (listed != null && listed.kind == "list") {
     for (const entry of listed.list) {
-      if (entry != null && entry.kind == "string") {
-        tips.push({ id: `custom-${tips.length}`, cooldownSessions: 0, text: hiddenCodePoints.escapeControlCharacters(entry, false) })
+      if (entry == null || entry.kind != "string") {
+        continue
       }
+      tips.push({ id: `custom-${tips.length}`, cooldownSessions: 0, text: hiddenCodePoints.escapeControlCharacters(entry, false) })
     }
   }
   return { tips, excludeDefault: isTrue(wirecore.at(words, "excludeDefault")) }

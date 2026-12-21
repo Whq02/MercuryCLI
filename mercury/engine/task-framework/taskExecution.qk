@@ -39,7 +39,8 @@ function projectTaskExecution(task: ProjectedTask) uses files, shell, clock, ran
 
 function projectShellTask(id: string, type: TaskType) uses files, shell, clock, random {
   const task = shellTaskState.look(id)
-  if (task != null && task.backgrounded) {
-    projectTaskExecution({ id, type, description: task.description, status: task.status })
+  if (task == null || !task.backgrounded) {
+    return
   }
+  projectTaskExecution({ id, type, description: task.description, status: task.status })
 }

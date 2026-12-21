@@ -286,10 +286,11 @@ door function pricedModel(model: string): OpenrouterLiveModel | null {
   let newest = -1
   for (const snapshot of cache.values()) {
     const hit = snapshot.models.find(row => row.id.toLowerCase() == slug)
-    if (hit != null && snapshot.fetchedAtMs > newest) {
-      found = hit
-      newest = snapshot.fetchedAtMs
+    if (hit == null || !(snapshot.fetchedAtMs > newest)) {
+      continue
     }
+    found = hit
+    newest = snapshot.fetchedAtMs
   }
   return found
 }

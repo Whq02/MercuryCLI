@@ -470,10 +470,11 @@ function complete(mut state: Stream, mut out: dialog.Event[], interaction: json.
 }
 
 function tally(mut state: Stream, mut out: dialog.Event[], usage: json.Value) {
-  if (usage != null && usage.kind == "map") {
-    state.usage = geminiInteractionsUsage.geminiInteractionsUsage(usage, state.steps.map(step => step.kind), state.asked, state.promptTokens)
-    out.push({ kind: "usage", index: -1, id: "", name: "", text: "", usage: state.usage, fault: null })
+  if (usage == null || usage.kind != "map") {
+    return
   }
+  state.usage = geminiInteractionsUsage.geminiInteractionsUsage(usage, state.steps.map(step => step.kind), state.asked, state.promptTokens)
+  out.push({ kind: "usage", index: -1, id: "", name: "", text: "", usage: state.usage, fault: null })
 }
 
 function failed(mut state: Stream, mut out: dialog.Event[], kind: string, message: string) {

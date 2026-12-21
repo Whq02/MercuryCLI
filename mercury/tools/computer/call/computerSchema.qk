@@ -236,9 +236,10 @@ function tableRefusal(given: json.Value, framed: bool): resultText.Pair | null u
     for (const key of ["role", "name", "text"]) {
       const beside = key == "role" ? input.role : key == "name" ? input.name : input.text
       const inside = target == null ? null : key == "role" ? target.role : key == "name" ? target.name : target.text
-      if (beside != null && inside != null && inside != beside) {
-        return resultText.format(computerResultWords.DUPLICATE, [["key", key]])
+      if (beside == null || inside == null || inside == beside) {
+        continue
       }
+      return resultText.format(computerResultWords.DUPLICATE, [["key", key]])
     }
   }
   const stray = fieldRefusal(input, read.settled)
@@ -261,9 +262,10 @@ function tableRefusal(given: json.Value, framed: bool): resultText.Pair | null u
     }
   }
   for (const ref of [input.ref, rootRef(input)]) {
-    if (ref != null && ref < 1) {
-      return computerResultWords.REF
+    if (ref == null || !(ref < 1)) {
+      continue
     }
+    return computerResultWords.REF
   }
   if (input.ref != null && (input.target != null || input.x != null || input.y != null)) {
     return computerResultWords.ONE_POINT

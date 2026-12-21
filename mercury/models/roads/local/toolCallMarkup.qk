@@ -449,9 +449,10 @@ function readMistral(text: string, tools: Tools): Span[] | null {
 
 function firstString(values: json.Value[]): string | null {
   for (const value of values) {
-    if (value != null && value.kind == "string") {
-      return value.string
+    if (value == null || value.kind != "string") {
+      continue
     }
+    return value.string
   }
   return null
 }

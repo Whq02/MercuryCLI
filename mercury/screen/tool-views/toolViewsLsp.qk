@@ -42,9 +42,10 @@ function unseenPositions(calls: dialog.Part[]): Position[] {
       continue
     }
     const position = positionOf(toolViewsRegistry.parsed(call.text))
-    if (position != null && symbolAt(position.key) == null && !out.some(seen => seen.key == position.key)) {
-      out.push(position)
+    if (position == null || symbolAt(position.key) != null || out.some(seen => seen.key == position.key)) {
+      continue
     }
+    out.push(position)
   }
   return out
 }

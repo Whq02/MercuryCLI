@@ -52,17 +52,20 @@ function getHarnessMapDelta(history: dialog.Turn[]): string[][] | null uses shel
   let announced = first.slice()
   for (const turn of history) {
     for (const part of turn.parts) {
-      if (part.kind == "text" && part.attachment == "harness_map_delta" && part.fields != null) {
-        for (const line of wirecore.list(part.fields, "added")) {
-          if (line != null && line.kind == "string" && !announced.includes(line.string)) {
-            announced.push(line.string)
-          }
+      if (part.kind != "text" || part.attachment != "harness_map_delta" || part.fields == null) {
+        continue
+      }
+      for (const line of wirecore.list(part.fields, "added")) {
+        if (line == null || line.kind != "string" || announced.includes(line.string)) {
+          continue
         }
-        for (const line of wirecore.list(part.fields, "removed")) {
-          if (line != null && line.kind == "string") {
-            announced = announced.filter(each => each != line.string)
-          }
+        announced.push(line.string)
+      }
+      for (const line of wirecore.list(part.fields, "removed")) {
+        if (line == null || line.kind != "string") {
+          continue
         }
+        announced = announced.filter(each => each != line.string)
       }
     }
   }

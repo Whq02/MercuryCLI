@@ -60,9 +60,10 @@ function classifyAgyText(text: string, stopReason: string | null): AgyFailure | 
       continue
     }
     const found = classifyWords(notice, false)
-    if (found != null && found.kind == "suspended") {
-      return found
+    if (found == null || found.kind != "suspended") {
+      continue
     }
+    return found
   }
   const trailing = notices.length == 0 ? null : notices[notices.length - 1]
   if (stopReason == "refusal") {

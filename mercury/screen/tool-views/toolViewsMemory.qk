@@ -21,9 +21,10 @@ function retainResult(tok: mercuryTokens.Tokens, output: json.Value, width: int)
   const head = refused > 0 ? color.paint(`${stored} stored${itemGap.GAP}${refused} REFUSED`, tok.warning) : color.paint(`${stored} stored`, tok.success)
   let rows = [head + ThemedText.dimColor(` (${status})`)]
   for (const notice of wirecore.list(output, "conflicts")) {
-    if ((notice != null && notice.kind == "string")) {
-      rows.push(color.paint(glyphs.truncateToWidth(wrap.plain(notice.string), max(1, width - 4)), tok.warning))
+    if ((notice == null || notice.kind != "string")) {
+      continue
     }
+    rows.push(color.paint(glyphs.truncateToWidth(wrap.plain(notice.string), max(1, width - 4)), tok.warning))
   }
   return MessageResponse.MessageResponse(rows.join("\n"), width, 0)
 }

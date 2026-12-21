@@ -331,9 +331,10 @@ function messageWords(input: json.Value): string {
   }
   for (const k of ["content", "summary", "reason", "feedback", "status"]) {
     const v = wirecore.at(msg, k)
-    if (v != null && v.kind == "string" && v.string.trim() != "") {
-      parts.push(v.string)
+    if (v == null || v.kind != "string" || v.string.trim() == "") {
+      continue
     }
+    parts.push(v.string)
   }
   return parts.join(" ")
 }
@@ -377,9 +378,10 @@ function postReceipts(records: dialog.Turn[]): Map<string, PostReceipt> {
       }
       let unknown: string[] = []
       for (const name of wirecore.list(receipt, "unknownMentions")) {
-        if (name != null && name.kind == "string") {
-          unknown.push(name.string.toLowerCase())
+        if (name == null || name.kind != "string") {
+          continue
         }
+        unknown.push(name.string.toLowerCase())
       }
       receipts.set(part.id, { ok: ok.bool, unknown })
     }
@@ -394,9 +396,10 @@ function seatsNamedBy(input: json.Value, text: string, receipt: PostReceipt | nu
   let names: string[] = []
   for (const key of ["mentions", "to"]) {
     for (const name of wirecore.list(input, key)) {
-      if (name != null && name.kind == "string") {
-        names.push(name.string)
+      if (name == null || name.kind != "string") {
+        continue
       }
+      names.push(name.string)
     }
   }
   if (receipt != null) {

@@ -384,9 +384,10 @@ function resolveContributions(manifest: json.Value, root: string, id: string, op
     }
   }
   for (const [key, raw] of options) {
-    if (raw != null && raw.kind == "map" && extensionRecords.flag(raw.map, "required") && !raw.map.has("default") && !extensionOptions.isOptionSet(id, options, key)) {
-      result.defects.push(`option ${key} not set \u{2014} o edits`)
+    if (raw == null || raw.kind != "map" || !extensionRecords.flag(raw.map, "required") || raw.map.has("default") || extensionOptions.isOptionSet(id, options, key)) {
+      continue
     }
+    result.defects.push(`option ${key} not set \u{2014} o edits`)
   }
 
   let ownTargets: string[] = []

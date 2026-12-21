@@ -306,9 +306,10 @@ function pendingExternalInstructionIncludes(): discovery.HeldShare[] uses files,
   const config = configProjectConfig.getCurrentProjectConfig()
   for (const key of ["hasExternalIncludesApproved", "hasExternalIncludesWarningShown"]) {
     const value = config.get(key)
-    if (value != null && value.kind == "bool" && value.bool) {
-      return []
+    if (value == null || value.kind != "bool" || !value.bool) {
+      continue
     }
+    return []
   }
   const walked = walkConventions(activeConventions(), true)
   return walked.heldShares

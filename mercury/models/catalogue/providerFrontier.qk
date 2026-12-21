@@ -50,9 +50,10 @@ function openaiSessionDefault(served: string[]): ProviderFrontierFact | null {
   let general: GptRanked[] = []
   for (const pin of gptPins.GPT_DISPLAY_PINS) {
     const identity = gptPins.parseGptModelId(pin.id)
-    if (identity != null && pin.variantKind == null && pin.status != "deprecated" && served.includes(pin.id)) {
-      general.push({ major: identity.major, minor: identity.minor, variant: identity.variant, pin })
+    if (identity == null || pin.variantKind != null || pin.status == "deprecated" || !served.includes(pin.id)) {
+      continue
     }
+    general.push({ major: identity.major, minor: identity.minor, variant: identity.variant, pin })
   }
   let newest: GptRanked | null = null
   for (const row of general) {

@@ -223,7 +223,10 @@ function toolsMark(system: dialog.TextBlockParam[]): dialog.CacheControl | null 
 function toolList(r: dialog.Request, mark: dialog.CacheControl | null, mut out: string[]): bool {
   let last = -1
   for (let i = 0; i < r.tools.length; i += 1) {
-    if (mark != null && !(r.deferral == "block" && r.tools[i].deferred == true)) last = i
+    if (mark == null || (r.deferral == "block" && r.tools[i].deferred == true)) {
+      continue
+    }
+    last = i
   }
   const held = mark == null ? "" : control(mark)
   for (let i = 0; i < r.tools.length; i += 1) {
@@ -733,9 +736,10 @@ function transformationsOf(list: json.Value | null): dialog.InputTransformation[
   }
   for (const entry of list.list) {
     const kind = member(entry, "type")
-    if (kind != null && kind.kind == "string") {
-      out.push({ type: kind.string, path: text(member(entry, "path")), reason: text(member(entry, "reason")) })
+    if (kind == null || kind.kind != "string") {
+      continue
     }
+    out.push({ type: kind.string, path: text(member(entry, "path")), reason: text(member(entry, "reason")) })
   }
   return out
 }

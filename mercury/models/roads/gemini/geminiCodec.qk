@@ -127,9 +127,10 @@ function mergeAllOf(variants: json.Value[]): Map<string, json.Value> | null {
       properties.set(name, schema)
     }
     for (const name of listOf(object.get("required") ?? null) ?? []) {
-      if (name != null && name.kind == "string" && !required.includes(name)) {
-        required.push(name)
+      if (name == null || name.kind != "string" || required.includes(name)) {
+        continue
       }
+      required.push(name)
     }
   }
   let merged: Map<string, json.Value> = new Map()
@@ -236,9 +237,10 @@ function codeAssistSchema(value: json.Value, grammar: string[]): json.Value {
     if (key == "type" && types != null) {
       let names: string[] = []
       for (const name of types) {
-        if (name != null && name.kind == "string") {
-          names.push(name)
+        if (name == null || name.kind != "string") {
+          continue
         }
+        names.push(name)
       }
       const first = names.find(name => name != "null")
       if (first != null) {
@@ -280,9 +282,10 @@ function codeAssistSchema(value: json.Value, grammar: string[]): json.Value {
     out.set("properties", properties)
     let required: string[] = []
     for (const name of [...(listOf(merged.get("required") ?? null) ?? []), ...(listOf(out.get("required") ?? null) ?? [])]) {
-      if (name != null && name.kind == "string" && !required.includes(name)) {
-        required.push(name)
+      if (name == null || name.kind != "string" || required.includes(name)) {
+        continue
       }
+      required.push(name)
     }
     if (required.length > 0) {
       let names: json.Value[] = []
@@ -314,9 +317,10 @@ function planContent(content: json.Value): json.Value {
       last = i
     }
     const said = wirecore.at(parts[i], "text")
-    if (said != null && said.kind == "string") {
-      texts.push(said)
+    if (said == null || said.kind != "string") {
+      continue
     }
+    texts.push(said)
   }
   if (last < 0 || texts.length == 0) {
     return content

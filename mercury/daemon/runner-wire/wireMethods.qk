@@ -129,9 +129,10 @@ type QueueAck = { accepted: bool, reason?: string }
 function methodOf(name: string): sessionVerbs.RunnerFaceSpec | null {
   for (const row of sessionVerbs.SESSION_VERBS) {
     const face = row.runner
-    if (face != null && face.name == name) {
-      return face
+    if (face == null || face.name != name) {
+      continue
     }
+    return face
   }
   return null
 }
@@ -144,9 +145,10 @@ function methodsFrom(sender: "host" | "runner", kind: sessionVerbs.MethodKind | 
   let out: sessionVerbs.RunnerFaceSpec[] = []
   for (const row of sessionVerbs.SESSION_VERBS) {
     const face = row.runner
-    if (face != null && (face.from == sender || face.from == "both") && (kind == null || face.kind == kind)) {
-      out.push(face)
+    if (face == null || !(face.from == sender || face.from == "both") || !(kind == null || face.kind == kind)) {
+      continue
     }
+    out.push(face)
   }
   return out
 }

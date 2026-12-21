@@ -220,9 +220,10 @@ function parsedData(raw: string): Map<string, string> | null {
   }
   let out: Map<string, string> = new Map()
   for (const [key, entry] of value.map) {
-    if ((entry != null && entry.kind == "string")) {
-      out.set(key, entry.string)
+    if ((entry == null || entry.kind != "string")) {
+      continue
     }
+    out.set(key, entry.string)
   }
   return out
 }

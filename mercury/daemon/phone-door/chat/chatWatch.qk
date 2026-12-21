@@ -68,9 +68,10 @@ function remembered(mut chat: OpenChat) uses files, shell, clock, random {
   const moved = chatKnown.movedOf(chat.id)
   const mark = markOf(chat) ?? (moved == null ? chat.log.before : moved.every ? chat.log.count : chatLog.rebased(chat.log, moved.seen))
   const kept = chatLog.kept(chat.log, mark)
-  if (kept != null && kept.head >= (chatKnown.of(chat.id)?.head ?? 0)) {
-    chatKnown.keep(chat.id, kept)
+  if (kept == null || !(kept.head >= (chatKnown.of(chat.id)?.head ?? 0))) {
+    return
   }
+  chatKnown.keep(chat.id, kept)
 }
 
 function coveredTo(mut chat: OpenChat, n: int) uses files, shell, clock, random {

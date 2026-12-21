@@ -278,9 +278,10 @@ function decodeKimiManagedUsage(body: json.Value, nowMs: int): KimiManagedUsage 
       }
       let twin = -1
       for (let i = 0; i < windows.length; i += 1) {
-        if (twin < 0 && windowMinutes != null && windows[i].windowMinutes == windowMinutes) {
-          twin = i
+        if (!(twin < 0) || windowMinutes == null || windows[i].windowMinutes != windowMinutes) {
+          continue
         }
+        twin = i
       }
       if (twin < 0) {
         windows.push(detail)

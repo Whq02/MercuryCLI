@@ -469,9 +469,10 @@ door function flushProjectConsent() uses files, shell, clock, random, screen {
     }
     for (const at of record.paths.keys()) {
       const consent = record.paths.get(at)
-      if (consent != null && consent.at < 0) {
-        record.paths.set(at, { ...consent, at: clock.now() })
+      if (consent == null || !(consent.at < 0)) {
+        continue
       }
+      record.paths.set(at, { ...consent, at: clock.now() })
     }
     records.set(path, record)
     try {
@@ -704,9 +705,10 @@ function lastProjectApproval(cwd: string): int | null uses files, shell {
     }
     const found = readRecord(place.repository).record
     const consent = found == null ? null : found.paths.get(place.at)
-    if (consent != null && (latest == null || consent.at > latest)) {
-      latest = consent.at
+    if (consent == null || !(latest == null || consent.at > latest)) {
+      continue
     }
+    latest = consent.at
   }
   return latest
 }

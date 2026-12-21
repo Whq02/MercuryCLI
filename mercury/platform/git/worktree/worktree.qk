@@ -109,9 +109,10 @@ function worktreeSettings(): json.Value uses files, shell {
 function worktreeStrings(key: string): string[] uses files, shell {
   let out: string[] = []
   for (const item of wirecore.list(worktreeSettings(), key)) {
-    if (item != null && item.kind == "string") {
-      out.push(item.string)
+    if (item == null || item.kind != "string") {
+      continue
     }
+    out.push(item.string)
   }
   return out
 }
@@ -473,9 +474,10 @@ function ownSettingsDenyReads(sourceRoot: string): bool uses files, shell, clock
     }
     let rules: permissions.PermissionRule[] = []
     for (const entry of deny.list) {
-      if (entry != null && entry.kind == "string") {
-        rules.push({ source: "session", ruleBehavior: "deny", ruleValue: permissionRuleParser.permissionRuleValueFromString(entry.string) })
+      if (entry == null || entry.kind != "string") {
+        continue
       }
+      rules.push({ source: "session", ruleBehavior: "deny", ruleValue: permissionRuleParser.permissionRuleValueFromString(entry.string) })
     }
     const context = permissionDoor.applyPermissionRulesToPermissionContext(permissions.getEmptyToolPermissionContext(), rules)
     if (filesystem.ruleMatcherFor(context, "read", "deny", null) == null) {

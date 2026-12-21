@@ -431,9 +431,10 @@ function extractTargets(pending: PendingToolCall): WardTarget[] {
   if (name == "ChangeSet") {
     let out: WardTarget[] = []
     for (const member of wirecore.list(input, "changes")) {
-      if (member != null && member.kind == "map") {
-        out.push(editTarget(stringAt(member, "file_path") ?? "", editedText(member)))
+      if (member == null || member.kind != "map") {
+        continue
       }
+      out.push(editTarget(stringAt(member, "file_path") ?? "", editedText(member)))
     }
     const patch = stringAt(input, "patch")
     return patch == null ? out : out.concat(patchTargets(patch))

@@ -377,9 +377,10 @@ function gpuLines(output: string, prefix: string): SshGpu[] {
     }
     const memory = float(line.slice(comma + 1).trim())
     const name = line.slice(0, comma).trim()
-    if (memory != null && name != "" && line.slice(comma + 1).trim().split("").every(c => (c >= "0" && c <= "9") || c == ".")) {
-      gpus.push({ name, memory: Math.ceil(memory / 1024.0) })
+    if (memory == null || name == "" || !line.slice(comma + 1).trim().split("").every(c => (c >= "0" && c <= "9") || c == ".")) {
+      continue
     }
+    gpus.push({ name, memory: Math.ceil(memory / 1024.0) })
   }
   return gpus
 }

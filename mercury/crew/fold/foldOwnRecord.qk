@@ -66,9 +66,10 @@ function ownRecord(commonDir: string, record: foldStore.FoldRecord): foldStore.F
     return null
   }
   for (const name of [record.target, record.home?.branch]) {
-    if (name != null && !regex.test(BRANCH, name)) {
-      return null
+    if (name == null || regex.test(BRANCH, name)) {
+      continue
     }
+    return null
   }
   if (!sameFolder(record.commonDir, commonDir) || !sameFolder(record.repository, commonDir)) {
     return null

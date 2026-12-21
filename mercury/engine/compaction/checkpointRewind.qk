@@ -104,10 +104,11 @@ function agentRewindExclusions(history: dialog.Turn[], mut excluded: int[]) {
       for (const part of history[i].parts) {
         if (part.kind == "call" && part.name == checkpoint.CHECKPOINT_TOOL_NAME && part.id != "" && records.has(part.id)) {
           for (let j = i + 1; j < history.length; j += 1) {
-            if (history[j].role == "user" && resultFor(history[j], part.id) != null) {
-              boundaries.set(part.id, j)
-              break
+            if (history[j].role != "user" || resultFor(history[j], part.id) == null) {
+              continue
             }
+            boundaries.set(part.id, j)
+            break
           }
         }
       }

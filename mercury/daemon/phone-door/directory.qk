@@ -81,9 +81,10 @@ door function noticePath(chat: string): string {
 door function workspaceOf(folder: string): { profile: int, workspace: string } | null {
   for (const listed of sent.values()) {
     const name = chatWatch.chatNameOf(listed.chat)
-    if (name != null && folderIdOf(name.profile, listed.place.workspace) == folder) {
-      return { profile: name.profile, workspace: listed.place.workspace }
+    if (name == null || folderIdOf(name.profile, listed.place.workspace) != folder) {
+      continue
     }
+    return { profile: name.profile, workspace: listed.place.workspace }
   }
   return null
 }

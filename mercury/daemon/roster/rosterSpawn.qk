@@ -195,9 +195,10 @@ function refuseRunner(short: string, generation: int, error: wireErrors.RpcError
   }
   const h = roster.handleOf(short)
   const pid = h == null ? null : h.entry.pid
-  if (h != null && pid != null && h.child >= 0) {
-    rosterEnd.killGroup(h.child, pid, "TERM")
+  if (h == null || pid == null || !(h.child >= 0)) {
+    return
   }
+  rosterEnd.killGroup(h.child, pid, "TERM")
 }
 
 function forwardRow(short: string, row: json.Value) uses files, shell, screen, network, clock, random, secrets {

@@ -834,9 +834,10 @@ function linkReachedBy(word: string, kind: string, followLast: bool, base: strin
     const wild = wildcardIn(step, kind)
     for (const name of wild ? wildcardNames(here, step, kind) : [step]) {
       const next = realOf(paths.join(style, here, name), world)
-      if (next != null && withinFolder(here, worktree, world) && !withinFolder(next, worktree, world)) {
-        return { link: paths.join(style, here, name), source: next }
+      if (next == null || !withinFolder(here, worktree, world) || withinFolder(next, worktree, world)) {
+        continue
       }
+      return { link: paths.join(style, here, name), source: next }
     }
     if (wild) {
       return null
@@ -1590,10 +1591,11 @@ function forkBomb(read: reading.ShellRead): int {
   let order: string[] = []
   for (const command of read.commands) {
     const body = command.body
-    if (body != null && !calls.has(body)) {
-      calls.set(body, [])
-      order.push(body)
+    if (body == null || calls.has(body)) {
+      continue
     }
+    calls.set(body, [])
+    order.push(body)
   }
   for (let at = 0; at < read.commands.length; at += 1) {
     const command = read.commands[at]
@@ -1741,9 +1743,10 @@ function judgeShellRead(read: reading.ShellRead, world: RefusalWorld, pending: w
       let swept: string | null = null
       if (words.some(word => recursiveLong(word) || recurseParameter(word) || rmRecursive(word))) {
         for (const word of words) {
-          if (swept == null && !word.startsWith("-") && rootNamed(word, command, at, world, false) != null) {
-            swept = word
+          if (swept != null || word.startsWith("-") || rootNamed(word, command, at, world, false) == null) {
+            continue
           }
+          swept = word
         }
       }
       let theirs: string | null = null
@@ -1837,9 +1840,10 @@ function judgeShellRead(read: reading.ShellRead, world: RefusalWorld, pending: w
       if (program == "dd") {
         for (const target of argv.filter(word => word.startsWith("of="))) {
           const path = posixPath(target.slice(3), command.cwd, world)
-          if (path != null && path.startsWith("/dev/") && !regex.test(SAFE_NODE, path)) {
-            hitAt(hits, read, "no-device-write", at, null)
+          if (path == null || !path.startsWith("/dev/") || regex.test(SAFE_NODE, path)) {
+            continue
           }
+          hitAt(hits, read, "no-device-write", at, null)
         }
       }
       for (const target of writtenBy(layer)) {
@@ -2017,9 +2021,10 @@ function worldOf(pending: wards.PendingToolCall, cwd: string): RefusalWorld uses
 }
 
 function addPlace(mut places: string[], folder: string | null) {
-  if (folder != null && !places.includes(folder) && places.length < 8) {
-    places.push(folder)
+  if (folder == null || places.includes(folder) || !(places.length < 8)) {
+    return
   }
+  places.push(folder)
 }
 
 function deletesAnywhere(read: reading.ShellRead): bool {

@@ -465,10 +465,11 @@ function matrixAxis(matrix: Map<string, json.Value>, maxParallel: int | null): S
     for (const otherKey of candidateKeys) {
       if (otherKey == key || !regex.test(TOTAL_KEY_RE, otherKey)) continue
       const otherNums = parseIntList(includes.map(item => wirecore.at(item, otherKey)))
-      if (otherNums != null && otherNums.every(n => n == range.total)) {
-        totalKey = otherKey
-        break
+      if (otherNums == null || !otherNums.every(n => n == range.total)) {
+        continue
       }
+      totalKey = otherKey
+      break
     }
     return shardAxis(key, totalKey, range, "index", maxParallel)
   }
@@ -486,7 +487,10 @@ function detectShardMatrix(strategy: json.Value): ShardAxis | null {
     if (key == found.shardKey || key == "include" || key == "exclude") continue
     if (!regex.test(TOTAL_KEY_RE, key) || value == null || value.kind != "list" || value.list.length != 1) continue
     const nums = parseIntList(value.list)
-    if (nums != null && nums[0] == found.total) return { ...found, totalKey: key }
+    if (nums == null || nums[0] != found.total) {
+      continue
+    }
+    return { ...found, totalKey: key }
   }
   return found
 }
@@ -862,10 +866,11 @@ function parseDockerfileStages(content: string): DockerStages {
     if (line == "" || line.startsWith("#")) continue
     const match = regex.find(FROM_LINE, line, 0)
     const image = match != null ? regex.group(match, line, 1) : null
-    if (image != null && image != "") {
-      last = image
-      stages += 1
+    if (image == null || image == "") {
+      continue
     }
+    last = image
+    stages += 1
   }
   return { baseImage: last, stages }
 }
@@ -1258,10 +1263,11 @@ function extractFailingTestName(line: string): string | null {
   for (const pattern of FAILING_TEST_PATTERNS) {
     const match = regex.find(pattern, line, 0)
     const found = match != null ? regex.group(match, line, 1) : null
-    if (found != null && found != "") {
-      const name = found.trim()
-      if (name != "") return utf8.count(name) > 100 ? `${utf8.slice(name, 0, 99)}\u{2026}` : name
+    if (found == null || found == "") {
+      continue
     }
+    const name = found.trim()
+    if (name != "") return utf8.count(name) > 100 ? `${utf8.slice(name, 0, 99)}\u{2026}` : name
   }
   return null
 }
@@ -1299,7 +1305,10 @@ function failingTests(found: string[], text: string): string[] {
   let out = found
   for (const line of cleanLines(text)) {
     const name = extractFailingTestName(line.trim())
-    if (name != null && !out.includes(name) && out.length < 8) out.push(name)
+    if (name == null || out.includes(name) || !(out.length < 8)) {
+      continue
+    }
+    out.push(name)
   }
   return out
 }

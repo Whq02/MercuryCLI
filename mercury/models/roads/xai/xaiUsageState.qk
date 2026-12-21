@@ -309,9 +309,10 @@ function usageRead(url: string, key: string, body: string, endpoint: "inference"
     const refused = answer.status == 401 || answer.status == 403 || (answer.status == 400 && catalogueBody.wordsNameTheKey(words))
     let said = words.message ?? words.code
     for (const secret of [apiKey, managementKey]) {
-      if (secret != "" && said != null) {
-        said = (said ?? "").split(secret).join("[redacted]")
+      if (secret == "" || said == null) {
+        continue
       }
+      said = (said ?? "").split(secret).join("[redacted]")
     }
     return { body: null, failure: { atMs: now, kind: refused ? "refused" : "unreachable", endpoint, status: answer.status, said } }
   }

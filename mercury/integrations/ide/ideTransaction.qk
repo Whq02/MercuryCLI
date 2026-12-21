@@ -182,9 +182,10 @@ function decodeStep(whole: json.Value): TxStep | null fails TxFault {
     step.at = at.int
   }
   for (const ref of wirecore.list(raw, "refs")) {
-    if (ref != null && ref.kind == "string") {
-      step.refs.push(ref.string)
+    if (ref == null || ref.kind != "string") {
+      continue
     }
+    step.refs.push(ref.string)
   }
   try {
     const outcome: TxStepOutcome = whole.outcome
@@ -271,9 +272,10 @@ function decodeRecord(whole: json.Value): TxRecord | null fails TxFault {
   const owner = wirecore.at(raw, "owner")
   record.owner = owner == null ? "" : owner.kind == "string" ? owner.string : json.stringify(owner)
   for (const u of wirecore.list(raw, "unresolved")) {
-    if (u != null && u.kind == "string") {
-      record.unresolved.push(u.string)
+    if (u == null || u.kind != "string") {
+      continue
     }
+    record.unresolved.push(u.string)
   }
   const openedAt = wirecore.at(raw, "openedAt")
   if (openedAt != null && openedAt.kind == "int") {

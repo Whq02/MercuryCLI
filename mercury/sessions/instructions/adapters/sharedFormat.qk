@@ -2,9 +2,10 @@ function listedPatterns(raw: json.Value): string[] {
   let listed: string[] = []
   if (raw != null && raw.kind == "list") {
     for (const entry of raw.list) {
-      if (entry != null && entry.kind == "string") {
-        listed.push(entry.string)
+      if (entry == null || entry.kind != "string") {
+        continue
       }
+      listed.push(entry.string)
     }
   } else if (raw != null && raw.kind == "string") {
     listed.push(raw.string)

@@ -56,9 +56,10 @@ function answerOf(input: jevEvalSchema.Input, seat: string, cwd: string): JevEva
   const now = clock.now()
   for (let i = 0; i < rows.length; i += 1) {
     const response = rows[i].outcome.response
-    if (rows[i].outcome.kind == "answered" && response != null) {
-      rows[i].outcome.chargeUsd = jevLedger.settleJevCall(response.usage, response.model, now, road, rows[i].outcome.requestId)
+    if (rows[i].outcome.kind != "answered" || response == null) {
+      continue
     }
+    rows[i].outcome.chargeUsd = jevLedger.settleJevCall(response.usage, response.model, now, road, rows[i].outcome.requestId)
   }
   let noted: string[] = []
   for (const row of rows) {

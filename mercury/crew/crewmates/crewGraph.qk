@@ -36,11 +36,12 @@ function assembleSessionGraph(): SessionGraph uses files, shell, clock, random, 
     }
     addNode(nodes, node)
     const worktree = member.worktreeRef
-    if (worktree != null && worktree != "") {
-      addNode(nodes, { id: `worktree:${worktree}`, kind: "worktree", label: worktree })
-      addEdge(edges, { kind: "worktree", from: `agent:${member.agentId}`, to: `worktree:${worktree}`, owner: member.presence.source })
-      byWorktree.set(worktree, (byWorktree.get(worktree) ?? []).concat([member.agentId]))
+    if (worktree == null || worktree == "") {
+      continue
     }
+    addNode(nodes, { id: `worktree:${worktree}`, kind: "worktree", label: worktree })
+    addEdge(edges, { kind: "worktree", from: `agent:${member.agentId}`, to: `worktree:${worktree}`, owner: member.presence.source })
+    byWorktree.set(worktree, (byWorktree.get(worktree) ?? []).concat([member.agentId]))
   }
   for (const [worktree, agents] of byWorktree) {
     for (let i = 1; i < agents.length; i += 1) {

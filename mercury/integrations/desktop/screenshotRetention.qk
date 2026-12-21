@@ -62,9 +62,10 @@ function screenshotPathOf(part: dialog.Part): string {
       continue
     }
     const path = regex.group(found, text, 1)
-    if (path != null && path != "") {
-      return path
+    if (path == null || path == "") {
+      continue
     }
+    return path
   }
   return ""
 }

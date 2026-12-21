@@ -100,9 +100,10 @@ function hasObjectShape(node: Map<string, json.Value>): bool {
 function countStrings(values: json.Value[], mut budget: Budget): int {
   let chars = 0
   for (const value of values) {
-    if (value != null && value.kind == "string") {
-      chars += value.string.length
+    if (value == null || value.kind != "string") {
+      continue
     }
+    chars += value.string.length
   }
   budget.chars += chars
   return chars

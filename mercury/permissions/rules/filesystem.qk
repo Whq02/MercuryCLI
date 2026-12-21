@@ -366,9 +366,10 @@ function isSettingsFilePath(filePath: string): bool uses files, shell {
   }
   for (const source of settingSources.getEnabledSettingSources()) {
     const path = settings.getSettingsFilePathForSource(source)
-    if (path != null && normalizeCaseForComparison(expand(path)) == folded) {
-      return true
+    if (path == null || normalizeCaseForComparison(expand(path)) != folded) {
+      continue
     }
+    return true
   }
   return false
 }
@@ -984,9 +985,10 @@ function remoteFloorRefusal(path: string, toolType: string, context: permissions
       return `Writing ${path} is refused: ${runtime} is part of Mercury\u{2019}s running runtime.`
     }
     const credential = protectedPaths.credentialStorePath(local, cwd())
-    if (credential != null && exactCredentialStoreGrant(local, credential, context) == null) {
-      return `Writing ${path} is refused: ${credential} is a protected system or credential path.`
+    if (credential == null || exactCredentialStoreGrant(local, credential, context) != null) {
+      continue
     }
+    return `Writing ${path} is refused: ${credential} is a protected system or credential path.`
   }
   return null
 }
@@ -1083,9 +1085,10 @@ function checkReadPermissionForTool(tool: ToolLike, input: json.Value, context: 
   const resolutionSet = getResolvedWorkingDirPaths(path)
   for (const resolved of resolutionSet) {
     const reached = checkUncPathPermission(resolved, context, "read")
-    if (reached != null && reached.behavior != "allow") {
-      return reached
+    if (reached == null || reached.behavior == "allow") {
+      continue
     }
+    return reached
   }
   for (const resolved of [path].concat(resolutionSet)) {
     if (windowsPath.suspiciousWindowsPattern(resolved) == null) {
@@ -1234,9 +1237,10 @@ function writeRuleDecision(tool: ToolLike, input: json.Value, context: permissio
   }
   for (const resolved of resolutionSet) {
     const reached = checkUncPathPermission(resolved, context, "edit")
-    if (reached != null && reached.behavior != "allow") {
-      return reached
+    if (reached == null || reached.behavior == "allow") {
+      continue
     }
+    return reached
   }
   for (const resolved of resolutionSet) {
     const rule = matchingRuleForInput(resolved, context, "edit", "deny")

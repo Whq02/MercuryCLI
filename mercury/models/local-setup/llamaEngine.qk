@@ -66,9 +66,10 @@ function llamaFlagsOf(help: string): string[] {
   let flags: string[] = []
   for (const m of regex.all(FLAG_SAID, help)) {
     const flag = regex.group(m, help, 1)
-    if (flag != null && !flags.includes(flag)) {
-      flags.push(flag)
+    if (flag == null || flags.includes(flag)) {
+      continue
     }
+    flags.push(flag)
   }
   return flags
 }
@@ -145,9 +146,10 @@ function nameLlamaServer(path: string): LlamaEngine uses files, shell, clock, ra
 function llamaServerPaths(): LlamaPath[] uses files, shell, clock, random, screen {
   let found: LlamaPath[] = []
   const add = (path: string | null, where: LlamaWhere) => {
-    if (path != null && !found.some(row => row.path == path)) {
-      found.push({ path, where })
+    if (path == null || found.some(row => row.path == path)) {
+      return
     }
+    found.push({ path, where })
   }
   const remembered = namedLlamaServer()
   if (remembered != null && folders.exists(remembered)) {
