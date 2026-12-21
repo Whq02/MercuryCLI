@@ -2432,6 +2432,18 @@ const RESOURCE_AGENT_EMPTY_OUTPUT = "(empty output)"
 
 const RESOURCE_AGENT_OUTPUT_UNREADABLE = "(output not readable \u{2014} the task may not have produced any)"
 
+function resourceAgentBrief(text: string): string { return `brief: ${text}` }
+
+function resourceAgentSteps(total: int, shown: int): string { return total == 0 ? "steps: none" : shown < total ? `steps: ${total}, the last ${shown} below` : `steps: ${total}` }
+
+const RESOURCE_AGENT_FINAL_TEXT = "final text:"
+
+const RESOURCE_AGENT_LATEST_TEXT = "latest text (the crewmate is still running, so this is not its final report):"
+
+const RESOURCE_AGENT_NO_TEXT_YET = "no text yet (the crewmate is still running)"
+
+const RESOURCE_AGENT_ENDED_WITHOUT_TEXT = "no final text (the crewmate ended without one)"
+
 function resourceAgentTailWindow(shownKb: int, totalKb: int): string { return `\n[tail window: the last ${shownKb} KB of ${totalKb} KB \u{2014} the cursor pages within it]` }
 
 const RESOURCE_AGENT_REPORT_CHILD_TITLE = "final report"
