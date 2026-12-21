@@ -463,7 +463,8 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
       files.mkdir(staging)
       payload = { target: dir, backup, staging }
       binary = join(staging, releaseTarget.commandFileFor(files.target()))
-      if (!blobStore.shared(source, binary, sha256, id)) {
+      const shared = blobStore.shared(source, binary, sha256, id)
+      if (!shared) {
         files.copy(source, binary)
         files.chmod(binary, 0o755)
       }
@@ -473,6 +474,9 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
       const fault = artifactVerify.chunkSetFault(staging, releaseTarget.commandFileFor(files.target()))
       if (fault != "") {
         return stopped("staging", fault)
+      }
+      if (!shared) {
+        files.sync(binary)
       }
       let manifest: Map<string, json.Value> = { schema: 1, version: payloadVersion(roots, version), target: files.target(), sha256 }
       if (signing != null) {
@@ -492,6 +496,7 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
       const file = `${command}.trial-${id}.exe`
       files.copy(binary, file)
       native = { target: command, backup: `${command}.replaced-${id}`, staging: file }
+      files.sync(file)
       binary = file
     }
     const note = trial(binary, payloadVersion(roots, version))
