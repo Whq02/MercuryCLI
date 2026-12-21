@@ -68,7 +68,7 @@ function executeFork(command: loadSkillsDir.Skill, name: string, commandName: st
   } catch (e: promptShellExecution.MalformedCommand) {
     fail tools.Refused { why: prompts.skillFailed(name, e.message) }
   } catch (e: bundledSkills.NotYet) {
-    fail tools.Refused { why: prompts.skillFailed(name, `not built yet \u{2014} waits for ${e.asked}`) }
+    fail tools.Refused { why: prompts.unknownSkill(name, [], 0) }
   }
   const leadModel = use.model
   const own = crewmateDefaults.defaultCrewmateModel() ?? crewmateModel.INHERIT
@@ -239,7 +239,7 @@ function skillCall(given: json.Value, use: tool.Use): dialog.Part uses files, sh
   } catch (e: promptShellExecution.MalformedCommand) {
     fail tools.Refused { why: prompts.skillFailed(name, `${factories.formatCommandInputTags(command.name, args)}\n${factories.tagged(messageTags.LOCAL_COMMAND_STDERR_TAG, `Error: ${e.message}`)}`) }
   } catch (e: bundledSkills.NotYet) {
-    fail tools.Refused { why: prompts.skillFailed(name, `not built yet \u{2014} waits for ${e.asked}`) }
+    fail tools.Refused { why: prompts.unknownSkill(name, [], 0) }
   } catch (e: Interrupted) {
     fail tools.Refused { why: prompts.skillInterrupted(name) }
   }

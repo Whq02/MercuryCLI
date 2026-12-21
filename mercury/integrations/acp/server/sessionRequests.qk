@@ -44,8 +44,10 @@ function route(method: string, params: json.Value): json.Value uses files, shell
       return sessionSetConfigOption(params)
     case "session/close":
       return sessionClose(params)
-    case "_mercury/workbench", "_mercury/artifacts", "_mercury/crew", "_mercury/run", "_mercury/artifact":
-      return mercuryRequests.answer(method, params)
+    case "_mercury/workbench": return mercuryRequests.workbench()
+    case "_mercury/artifacts": return mercuryRequests.artifacts()
+    case "_mercury/run": return mercuryRequests.run(params)
+    case "_mercury/artifact": return mercuryRequests.artifact(params)
   }
   fail acpConnection.RequestError { code: -32601, message: `"Method not found": ${method}`, data: { kind: "map", map: methodData(method) } }
 }

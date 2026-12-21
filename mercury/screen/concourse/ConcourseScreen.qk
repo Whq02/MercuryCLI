@@ -1353,10 +1353,6 @@ function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId:
   openRecord(b, row?.transcriptPath ?? daemonConnector.recordPathOf(sessionId), row?.workspaceDir ?? "")
 }
 
-function notBuilt(mut b: Board, what: string, waits: string) {
-  b.note = { tone: "muted", text: `${what} is not built yet \u{2014} waits for ${waits}` }
-}
-
 function compactSteerOrEnter(mut b: Board, rows: contracts.ConcourseRowV1[], sel: contracts.ConcourseRowV1, now: int) uses files, shell, screen, network, clock, random, secrets {
   enterSession(b, rows, sel.sessionId, false, now)
 }

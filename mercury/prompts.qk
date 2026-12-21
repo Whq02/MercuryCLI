@@ -344,7 +344,6 @@ const BROWSER_CLOSED_IN_BROWSER = "was closed in its browser"
 
 
 
-function browserNotYet(what: string): string { return `not built here yet: ${what}` }
 
 
 
@@ -2245,7 +2244,6 @@ function imageUndecodable(size: string, base64: string, limits: string): string 
 function imageSizeWords(width: int, height: int, size: string, base64: string): string { return `${width}x${height} px, ${size} (${base64} as base64)` }
 function imageSmallestOver(sizeWords: string, width: int, height: int, kind: string, limits: string): string { return `The image is ${sizeWords}; even the smallest encoding tried (${width}x${height} px ${kind}) is over ${limits}.` }
 function imageNotReencoded(sizeWords: string, limits: string, reason: string): string { return `The image is ${sizeWords}, over ${limits}, and it could not be re-encoded here.${reason == "" ? "" : ` ${reason}.`}` }
-function notBuiltYet(what: string): string { return `not built yet \u{2014} waits for ${what}` }
 function imageCompressionFailed(size: string, budget: string): string { return `Image compression failed: the image is ${size} and no encoding tried fit the ${budget} read budget (the Read tool's token budget, not a provider limit). Supply a smaller image or a smaller budget.` }
 const IMAGE_HEAD = "Image"
 function ocrRendered(engine: string, languages: string, text: string): string { return `[OCR: ${engine}; languages: ${languages}]\n${text}` }

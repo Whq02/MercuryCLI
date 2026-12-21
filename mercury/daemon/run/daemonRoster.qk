@@ -43,7 +43,7 @@ function applied(short: string, params: json.Value) uses files, shell, screen, n
   try {
     seatEdges.onSeatApplied(short, params)
   } catch (e: seatModel.NotYet) {
-    daemonLogStamp.say(`[daemon] ${short}: what its runner applied was not landed: ${e.asked} is not built yet`)
+    daemonLogStamp.say(`[daemon] ${short}: what its runner applied was not landed: ${e.asked} is unavailable`)
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     daemonLogStamp.say(`[daemon] ${short}: what its runner applied was not landed: ${e.words}`)
   }

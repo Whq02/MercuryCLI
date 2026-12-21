@@ -398,6 +398,6 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
   try {
     return controlOps.answer(op, raw, verdict.phone)
   } catch (e: controlOps.NotYet) {
-    return protocol.refusal("EUNKNOWN", `daemon error \u{2014} ${e.asked} is not built yet`)
+    return protocol.refusal("EUNKNOWN", `daemon error \u{2014} ${e.asked} is unavailable`)
   }
 }

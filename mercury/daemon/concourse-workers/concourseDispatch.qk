@@ -762,7 +762,7 @@ function replayHeldRecord(rec: ConcourseDispatchRecordV1): Replayed uses files, 
     const res = dispatch(req)
     return { clientMessageId: rec.clientMessageId, title: rec.title, ok: res.ok, sessionId: res.sessionId, branchName: res.branchName, error: res.error }
   } catch (e: NotYet) {
-    return { clientMessageId: rec.clientMessageId, title: rec.title, ok: false, error: `${e.asked} is not built yet` }
+    return { clientMessageId: rec.clientMessageId, title: rec.title, ok: false, error: `${e.asked} is unavailable` }
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     debugLog.logForDebugging(`[concourse/dispatch] held replay failed for ${rec.clientMessageId}: ${e.words}`, "debug")
     return { clientMessageId: rec.clientMessageId, title: rec.title, ok: false, error: e.words }

@@ -30,7 +30,7 @@ type ClaimParams = { session_id: string, model?: string, model_sign_outs?: int, 
 
 type ClaimResult = { session_id: string }
 
-type ProjectQueryParams = { op: "sessions" | "rows" | "send" | "recall" | "resources" | "resource", session_id?: string, limit?: int, before?: int, sender?: string, message?: string, message_id?: string, query?: string, ref?: string }
+type ProjectQueryParams = { op: "sessions" | "send" | "recall" | "resources" | "resource", session_id?: string, limit?: int, sender?: string, message?: string, message_id?: string, query?: string, ref?: string }
 
 type Applied = "now" | "turn_end"
 
