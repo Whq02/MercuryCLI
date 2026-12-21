@@ -134,7 +134,7 @@ const PROBE_SCRIPT =
     emit(value)
   }
   if (!state && action === 'snapshot') return saveSnapshot(await probe())
-  if (!state) throw Error('Media runtime missing · /imagesetup')
+  if (!state) throw Error('Media runtime missing')
   const pending = new Set()
   const relay = createServer((socket) => {
     const child = spawn('ssh', ['-W', '127.0.0.1:' + state.port, ...ssh], {
