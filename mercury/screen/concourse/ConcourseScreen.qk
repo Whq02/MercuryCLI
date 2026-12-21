@@ -926,7 +926,28 @@ function settleSessionPick(mut b: Board, s: SessionPicker.SessionPick, target: R
   rebuild(b, now)
 }
 
-function openSessionPick(mut b: Board, sel: contracts.ConcourseRowV1) uses files, shell, clock, random, screen, secrets {
+function pickerReads(b: Board): bool {
+  const session = b.sessionPick
+  return DefaultPicker.reads(b.defaultPick) || (session != null && DefaultPicker.reads(session.pick))
+}
+
+function caughtPickers(mut b: Board) uses files, shell {
+  const picker = b.defaultPick
+  if (picker != null) {
+    let held = picker
+    DefaultPicker.caught(held)
+    b.defaultPick = held
+  }
+  const session = b.sessionPick
+  if (session == null) {
+    return
+  }
+  let pick = session.pick
+  DefaultPicker.caught(pick)
+  b.sessionPick = { ...session, pick }
+}
+
+function openSessionPick(mut b: Board, sel: contracts.ConcourseRowV1) uses files, shell, network, clock, random, screen, secrets {
   const peek = b.snapshot.peek
   b.rowPick = { kind: "model", sessionId: sel.sessionId, title: sel.title, at: 0 }
   b.sessionPick = SessionPicker.open(sel.modelId ?? null, sel.effortLabel ?? (peek != null && peek.sessionId == sel.sessionId ? b.snapshot.effortLabel : null), defaultPickerSlot(b, boardCols(), screen.rows()))
@@ -2484,7 +2505,7 @@ function pumped(mut b: Board, now: int) uses files, shell, screen, network, cloc
   }
 }
 
-function reopenedPicker(mut b: Board) uses files, shell, clock, random, screen, secrets {
+function reopenedPicker(mut b: Board) uses files, shell, network, clock, random, screen, secrets {
   const picker = signInPicker.consumeSignInPickerReturn()
   if (picker == null) {
     return
@@ -2601,7 +2622,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
     }
     const now = clock.now()
     const ahead = keyCarry.take()
-    const settled = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" || b.reading != 0 || olderHistory.busy() || workerModels.heldRegistryReading() || rowControls.controlsRunning() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : motionGovernor.nextIdleFrame(b.motion, true, now, liveGlyphs.WORK_TICK_MS, TICK * 6)
+    const settled = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" || b.reading != 0 || pickerReads(b) || olderHistory.busy() || workerModels.heldRegistryReading() || rowControls.controlsRunning() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : motionGovernor.nextIdleFrame(b.motion, true, now, liveGlyphs.WORK_TICK_MS, TICK * 6)
     storesMoved(now)
     const moved = storeMoveWait(now)
     const wait = moved < 0 ? settled : min(settled, moved)
@@ -2688,6 +2709,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       }
     }
     if (b.landing == null) {
+      caughtPickers(b)
       paint(b, clock.now())
       if (found.length == 0) {
         workerModels.refreshHeldRegistry()

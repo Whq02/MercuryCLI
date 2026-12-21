@@ -278,7 +278,7 @@ function pickerSlot(): MercuryModelPicker.Slot uses screen {
   return { rows: placed.rows, columns: screen.columns(), width: placed.width }
 }
 
-function pressPicker(mut f: Face, mut picker: DefaultPicker.DefaultPick, key: keys.Key, now: int) uses files, shell, screen, clock, secrets {
+function pressPicker(mut f: Face, mut picker: DefaultPicker.DefaultPick, key: keys.Key, now: int) uses files, shell, network, screen, clock, random, secrets {
   const m = key.mouse
   if (PopupGutter.dragged(key)) {
     return
@@ -602,7 +602,7 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
     }
     const shimmering = f.motion && !splashCore.glowSettled(now - f.began)
     const ahead = keyCarry.take()
-    const wait = ahead.length > 0 ? 0 : f.reader.pending != "" ? HELD : shimmering ? motionGovernor.frameWait(now - f.began, greetingShimmer.SHIMMER_TICK_MS) : f.exitUntil > now ? min(IDLE, f.exitUntil - now + 1) : IDLE
+    const wait = ahead.length > 0 ? 0 : f.reader.pending != "" || DefaultPicker.reads(f.picker) ? HELD : shimmering ? motionGovernor.frameWait(now - f.began, greetingShimmer.SHIMMER_TICK_MS) : f.exitUntil > now ? min(IDLE, f.exitUntil - now + 1) : IDLE
     ownedDaemon.pokeChanges()
     const bytes = screen.keys(wait)
     if (bytes == null) {
@@ -637,7 +637,18 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
         break
       }
     }
+    caughtPicker(f)
     visits(f)
   }
   return f.landing ?? { kind: "quit", record: "", dir: "" }
+}
+
+function caughtPicker(mut f: Face) uses files, shell {
+  const picker = f.picker
+  if (picker == null) {
+    return
+  }
+  let held = picker
+  DefaultPicker.caught(held)
+  f.picker = held
 }

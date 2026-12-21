@@ -4,6 +4,18 @@ type PickRoad = { flip: bool, door?: string }
 
 type Routed = { words: string, run: string }
 
+function readAgain(id: string): string | null {
+  if (id == modelOptions.ANTHROPIC_CONNECT_OPTION_VALUE) {
+    return accountSlots.credentialed("anthropic") ? "Claude \u{2014} reading the live model list again\u{2026}" : null
+  }
+  if (id != modelOptions.GPT_CONNECT_OPTION_VALUE) {
+    return null
+  }
+  const why = openaiCatalogue.getGptSeatAvailability().why
+  const account = openaiCatalogue.resolveOpenaiAccount()
+  return account != null && (why == "catalogue-pending" || why == "catalogue-error") ? `GPT \u{2014} refreshing the live catalogue from the ${account.label}\u{2026}` : null
+}
+
 function connectClaude(): Routed {
   return { words: "Claude sign-in \u{2014} running /logins (the picker re-opens when it settles)", run: "/logins anthropic --return=/model" }
 }
