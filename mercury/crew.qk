@@ -16,7 +16,7 @@ type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history
 type Review = { receipt: string, worktree: string }
 type SeatConfig = { effort?: string, permissionMode?: string, maxTurns?: int }
 type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
-type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string, leases?: string[], strictLeases?: bool, launchName?: string, mergeBack?: bool, reviewReceipt?: string, resumed?: bool, output?: string, rowCallId?: string, handoverReason?: string, stoppedByUser?: bool, compactOnResume?: bool, fork?: bool, allowedTools?: string[], bare?: bool, prompt?: string[], kitNames?: string[], boardBrief?: string }
+type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string, leases?: string[], strictLeases?: bool, launchName?: string, mergeBack?: bool, reviewReceipt?: string, resumed?: bool, output?: string, rowCallId?: string, handoverReason?: string, stoppedByUser?: bool, compactOnResume?: bool, fork?: bool, allowedTools?: string[], bare?: bool, prompt?: string[], kitNames?: string[], boardBrief?: string, gitSnapshot?: string[][] }
 type Outcome = { billingSources?: crewBilling.Source[], status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, costUSD: float, unpriced: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
 type Launch = { text: string, modelText?: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
 type Note = { notice: systemNotice.Notice, at: int }
@@ -347,7 +347,7 @@ door function restored(name: string, path: string, turns: dialog.Turn[]): Kept |
   return back
 }
 
-type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string, stoppedByUser?: bool, compactOnResume?: bool, outputSchema?: string, schemaMode?: string, endedAt?: int, restedMs?: int, contextTokens?: int, inputTokens?: int, outputTokens?: int, spentTokens?: int, boardBrief?: string }
+type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string, stoppedByUser?: bool, compactOnResume?: bool, outputSchema?: string, schemaMode?: string, endedAt?: int, restedMs?: int, contextTokens?: int, inputTokens?: int, outputTokens?: int, spentTokens?: int, boardBrief?: string, gitSnapshot?: string[][] }
 
 function seatMetaFile(record: string, name: string): string {
   return `${crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)}.json`
@@ -372,6 +372,32 @@ function keepBoardBrief(name: string, words: string, told: string | null) uses f
     return
   }
   writeSeatMeta(name, held(name), agent.status)
+}
+
+door function gitSnapshotOf(name: string): string[][] | null {
+  return agents.get(name)?.gitSnapshot
+}
+
+door function snapshotKept(name: string, snapshot: string[][]): bool {
+  const agent = agents.get(name)
+  if (agent == null || agent.gitSnapshot != null) {
+    return false
+  }
+  agents.set(name, { ...agent, gitSnapshot: snapshot })
+  return true
+}
+
+function gitSnapshotAtLaunch(name: string): string[][] uses files, shell {
+  const kept = gitSnapshotOf(name)
+  if (kept != null) {
+    return kept
+  }
+  const snapshot = requestContext.getSystemContext(name)
+  const agent = agentNamed(name)
+  if (agent != null && snapshotKept(name, snapshot)) {
+    writeSeatMeta(name, held(name), agent.status)
+  }
+  return snapshot
 }
 
 door function setCompact(name: string, wanted: bool): bool {
@@ -445,6 +471,10 @@ door function writeSeatMeta(name: string, running: bool, status: string) uses fi
   const told = agent.boardBrief
   if (told != null) {
     meta.boardBrief = told
+  }
+  const snapshot = agent.gitSnapshot
+  if (snapshot != null) {
+    meta.gitSnapshot = snapshot
   }
   if (agent.outputSchema != "") {
     meta.outputSchema = agent.outputSchema
@@ -1424,7 +1454,7 @@ function asked(selector: string, name: string, effort: string): dialog.Request u
   if (own != null) {
     return { model: selector, systemPrompt: own, history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: "hook_agent", strictTool: { name: StructuredOutputTool.TOOL.name, schema: structuredOutputContract.modelSchema(contractOf(name)) } }
   }
-  const context = requestContext.getSystemContext(name)
+  const context = gitSnapshotAtLaunch(name)
   return { model: selector, systemPrompt: defaultSystemPrompt.withSystemContext(crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, selector, offered.map(tool => tool.name)), context, selector), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true), strictTool: { name: StructuredOutputTool.TOOL.name, schema: structuredOutputContract.modelSchema(contractOf(name)) } }
 }
 
