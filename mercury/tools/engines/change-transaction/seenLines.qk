@@ -479,11 +479,14 @@ function settleHandedRows(owner: string, request: string, resultWords: Map<strin
   if (due.length == 0) {
     return
   }
+  const uses = due.map(toolUseId => state.handed.get(toolUseId))
   for (const toolUseId of due) {
-    const use = state.handed.get(toolUseId)
     state.handed.delete(toolUseId)
-    putState(owner, state)
-    const carried = resultWords.get(toolUseId)
+  }
+  putState(owner, state)
+  for (let i = 0; i < due.length; i += 1) {
+    const use = uses[i]
+    const carried = resultWords.get(due[i])
     if (use == null || carried == null) {
       continue
     }
