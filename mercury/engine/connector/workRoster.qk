@@ -52,6 +52,7 @@ function agentRow(agent: crew.Agent): connectorTypes.WorkRowV1 {
   }
   if (seat.tokens > 0) {
     row.contextTokens = seat.tokens
+    row.contextWindow = seat.window
   }
   if (seat.input + seat.output > 0) {
     row.inputTokens = seat.input

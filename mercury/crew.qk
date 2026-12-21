@@ -209,18 +209,21 @@ function charged(name: string, reply: dialog.Reply, requested: string, gauged: b
   const usage = reply.usage
   if (name != LEAD && name != "" && dialog.inputTokens(usage) >= 0 && dialog.inputTokens(usage) + max(0, usage.output) > 0) {
     const source = crewBilling.reply(requested, reply)
-    chat.crewed(spent(name, gauged ? dialog.inputTokens(usage) : null, max(0, usage.fresh), max(0, usage.output), source))
+    const context: Measured | null = gauged ? { tokens: dialog.inputTokens(usage), window: factsCapabilities.getContextWindowForModel(requested) } : null
+    chat.crewed(spent(name, context, max(0, usage.fresh), max(0, usage.output), source))
   }
 }
 
-door function spent(name: string, context: int | null, input: int, output: int, source: crewBilling.Source): helmLanesModelTypes.CrewSeat | null {
+type Measured = { tokens: int, window?: int }
+
+door function spent(name: string, context: Measured | null, input: int, output: int, source: crewBilling.Source): helmLanesModelTypes.CrewSeat | null {
   let seat = roster.get(name)
   if (seat == null) {
     return null
   }
   let sources: crewBilling.Source[] = seat.billingSources ?? []
   crewBilling.add(sources, source)
-  seat = { ...seat, tokens: context == null ? seat.tokens : context + output, input: seat.input + input, output: seat.output + output, spent: seat.spent + source.totalTokens, costUSD: seat.costUSD + source.costUSD, unpriced: seat.unpriced + source.unpricedTurns, sentOn: source.sentOn, billingSources: sources }
+  seat = { ...seat, tokens: context == null ? seat.tokens : context.tokens + output, window: context?.window ?? seat.window, input: seat.input + input, output: seat.output + output, spent: seat.spent + source.totalTokens, costUSD: seat.costUSD + source.costUSD, unpriced: seat.unpriced + source.unpricedTurns, sentOn: source.sentOn, billingSources: sources }
   roster.set(name, seat)
   runnerRows.factsMoved()
   return seat
