@@ -33,7 +33,11 @@ function catalogueKey(id: string): string {
   return out.toLowerCase()
 }
 
-function anthropicCatalogueRefusal(model: string): string | null uses files, shell, secrets {
+function offers(snapshot: anthropicCatalogue.AnthropicDoorSnapshot, key: string): bool {
+  return snapshot.models.some(row => catalogueKey(row.id) == key)
+}
+
+function anthropicCatalogueRefusal(model: string): string | null uses files, shell, secrets, network, clock {
   if ((shell.env("ANTHROPIC_BASE_URL") ?? "").trim() != "") {
     return null
   }
@@ -41,12 +45,17 @@ function anthropicCatalogueRefusal(model: string): string | null uses files, she
   if (door == null) {
     return null
   }
-  const snapshot = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
-  if (snapshot == null || snapshot.models.length == 0) {
+  const kept = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
+  if (kept == null || kept.models.length == 0) {
     return null
   }
   const key = catalogueKey(engineModel.normalizeModelStringForAPI(model))
-  if (key == "" || snapshot.models.some(row => catalogueKey(row.id) == key)) {
+  if (key == "" || offers(kept, key)) {
+    return null
+  }
+  anthropicCatalogue.refreshAnthropicCatalogue(door, false, clock.now())
+  const snapshot = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door) ?? kept
+  if (snapshot.models.length == 0 || offers(snapshot, key)) {
     return null
   }
   return modelNotOfferedByCatalogue(model.trim(), snapshot.label, snapshot.models.map(row => row.id))
