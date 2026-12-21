@@ -6,8 +6,9 @@ const UNSAFE_NAME = regex.compile("[\\x00-\\x1f\\\\:]", "")
 const UNSAFE_PART = regex.compile("[. ]$", "")
 const DEVICE_NAME = regex.compile("^(con|prn|aux|nul|com\\d|lpt\\d)(\\.|$)", "i")
 const CARRIED = ["bge-base-en", "node", "typescript", "languageservices", "js", "python", "debugpy", "pyright", "rope", "go", "bash", "php", "codelldb", "dotnet"]
-const NODE_HOSTS = ["nodejs.org", "launchpad.net", "launchpadlibrarian.net", "raw.githubusercontent.com"]
-const NODE_LIBRARY_LICENSES = ["lib/COPYING3", "lib/COPYING.RUNTIME"]
+const LIBRARY_HOSTS = ["launchpad.net", "launchpadlibrarian.net", "raw.githubusercontent.com"]
+const LIBRARY_PACKS = ["node", "dotnet"]
+const LIBRARY_LICENSES = ["lib/COPYING3", "lib/COPYING.RUNTIME"]
 const NODE_MEMBERS = ["bin/node", "LICENSE"]
 const NODE_MEMBERS_WINDOWS = ["node.exe", "LICENSE"]
 const INSTALL_WAIT_STEP_MS = 200
@@ -46,7 +47,7 @@ const PINS: Pin[] = [
     { platform: "any", archive: "bge-base-en-v1.5-q8_0.gguf", url: "https://huggingface.co/CompendiumLabs/bge-base-en-v1.5-gguf/resolve/main/bge-base-en-v1.5-q8_0.gguf", bytes: 117974304, sha256: "ad1afe72cd6654a558667a3db10878b049a75bfd72912e1dabb91310d671173c", sha512: "", unpack: "keep", strip: 0 },
   ] },
   vendoredPython.PACK,
-  { key: "node", title: "Node.js", version: "26.14.0", repository: "https://github.com/nodejs/node", license: "MIT", licenseFiles: ["LICENSE"], licenseText: null, hosts: NODE_HOSTS, entry: "bin/node", assets: [
+  { key: "node", title: "Node.js", version: "26.14.0", repository: "https://github.com/nodejs/node", license: "MIT", licenseFiles: ["LICENSE"], licenseText: null, hosts: ["nodejs.org", ...LIBRARY_HOSTS], entry: "bin/node", assets: [
     { platform: "darwin-arm64", archive: "node-v26.14.0-darwin-arm64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz", bytes: 58318372, sha256: "1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a1fe", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
     { platform: "darwin-x64", archive: "node-v26.14.0-darwin-x64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-x64.tar.gz", bytes: 59814130, sha256: "beb83702da2b17cef03a9b714ece776ccdc4cc424c21d6403e4f5d12d9a74ce8", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
     { platform: "linux-x64", archive: "node-v26.14.0-linux-x64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.gz", bytes: 63855950, sha256: "a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
@@ -122,10 +123,16 @@ const PINS: Pin[] = [
   { key: "bash", title: "Bash Debug", version: "0.3.9", repository: "https://github.com/rogalmic/vscode-bash-debug", license: "MIT AND GPL-2.0-or-later", licenseFiles: ["extension/LICENSE.txt", "extension/bashdb_dir/LICENSE"], licenseText: null, hosts: RELEASE_HOSTS, entry: "extension/out/bashDebug.js", assets: [
     { platform: "any", archive: "bash-debug-0.3.9.vsix", url: "https://github.com/rogalmic/vscode-bash-debug/releases/download/untagged-438733f35feb8659d939/bash-debug-0.3.9.vsix", bytes: 409815, sha256: "7605265eb3de643f0817d9b1870eec0d36a7de5a0d50628edb59937f1515fabc", sha512: "", unpack: "zip", strip: 0 }
   ] },
-  { key: "dotnet", title: "NetCoreDbg", version: "3.2.0-1092", repository: "https://github.com/Samsung/netcoredbg", license: "MIT", licenseFiles: ["LICENSE"], licenseText: "MIT License\n\nCopyright (c) 2017 Samsung Electronics Co., LTD\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n", hosts: RELEASE_HOSTS, entry: "netcoredbg/netcoredbg", assets: [
+  { key: "dotnet", title: "NetCoreDbg", version: "3.2.0-1092", repository: "https://github.com/Samsung/netcoredbg", license: "MIT", licenseFiles: ["LICENSE"], licenseText: "MIT License\n\nCopyright (c) 2017 Samsung Electronics Co., LTD\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n", hosts: [...RELEASE_HOSTS, ...LIBRARY_HOSTS], entry: "netcoredbg/netcoredbg", assets: [
     { platform: "darwin-x64", archive: "netcoredbg-osx-amd64.tar.gz", url: "https://github.com/Samsung/netcoredbg/releases/download/3.1.3-1062/netcoredbg-osx-amd64.tar.gz", bytes: 3479468, sha256: "49459b066836b6a452f418501d7ecab57bcd7e60d8464faac21ff70b496b8634", sha512: "", unpack: "tgz", strip: 0, version: "3.1.3-1062", only: ["netcoredbg/"] },
-    { platform: "linux-arm64", archive: "netcoredbg-linux-arm64.tar.gz", url: "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-linux-arm64.tar.gz", bytes: 3424271, sha256: "065ff49badec8a695dbea2de6ab6a330c774a191e426a217ab8cc05250627ccb", sha512: "", unpack: "tgz", strip: 0, only: ["netcoredbg/"] },
-    { platform: "linux-x64", archive: "netcoredbg-linux-amd64.tar.gz", url: "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-linux-amd64.tar.gz", bytes: 3510717, sha256: "080eb3b2d2152465f599d3b33d1ee6e747794e11cc0a3773ec689f5e5f2c5afa", sha512: "", unpack: "tgz", strip: 0, only: ["netcoredbg/"] },
+    { platform: "linux-arm64", archive: "netcoredbg-linux-arm64.tar.gz", url: "https://github.com/Samsung/netcoredbg/releases/download/3.1.3-1062/netcoredbg-linux-arm64.tar.gz", bytes: 3407437, sha256: "fc9efb691a53932a7fac4b9f67af68ad0c2a4cbe59cb2c1a3c44c64959df2ba4", sha512: "", unpack: "tgz", strip: 0, version: "3.1.3-1062", only: ["netcoredbg/"] },
+    { platform: "linux-arm64", archive: "libstdc++6_12.3.0-1ubuntu1~22.04.3_arm64.deb", url: "https://launchpad.net/ubuntu/+archive/primary/+files/libstdc++6_12.3.0-1ubuntu1~22.04.3_arm64.deb", bytes: 660980, sha256: "59d244119e6129c7e9c0897491c0e210e925d15881b2dedcf8965ceb4fbf1aa3", sha512: "", unpack: "deb", strip: 0, into: "lib/libstdc++.so.6", member: "./usr/lib/aarch64-linux-gnu/libstdc++.so.6.0.30" },
+    { platform: "linux-arm64", archive: "COPYING3", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING3", bytes: 35147, sha256: "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903", sha512: "", unpack: "keep", strip: 0, into: "lib" },
+    { platform: "linux-arm64", archive: "COPYING.RUNTIME", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING.RUNTIME", bytes: 3324, sha256: "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74", sha512: "", unpack: "keep", strip: 0, into: "lib" },
+    { platform: "linux-x64", archive: "netcoredbg-linux-amd64.tar.gz", url: "https://github.com/Samsung/netcoredbg/releases/download/3.1.3-1062/netcoredbg-linux-amd64.tar.gz", bytes: 3496193, sha256: "3814341c028c81ff7eea03ac316ad92e9ad7d705d2a00e3e3df269cdc241c763", sha512: "", unpack: "tgz", strip: 0, version: "3.1.3-1062", only: ["netcoredbg/"] },
+    { platform: "linux-x64", archive: "libstdc++6_12.3.0-1ubuntu1~22.04.3_amd64.deb", url: "https://launchpad.net/ubuntu/+archive/primary/+files/libstdc++6_12.3.0-1ubuntu1~22.04.3_amd64.deb", bytes: 698608, sha256: "29ef3d289b272704b75141906c8f683db0f2bdb0942061366691333bfb289bdc", sha512: "", unpack: "deb", strip: 0, into: "lib/libstdc++.so.6", member: "./usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.30" },
+    { platform: "linux-x64", archive: "COPYING3", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING3", bytes: 35147, sha256: "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903", sha512: "", unpack: "keep", strip: 0, into: "lib" },
+    { platform: "linux-x64", archive: "COPYING.RUNTIME", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING.RUNTIME", bytes: 3324, sha256: "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74", sha512: "", unpack: "keep", strip: 0, into: "lib" },
     { platform: "win32-x64", archive: "netcoredbg-win64.zip", url: "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-win64.zip", bytes: 3524161, sha256: "3c410a45fa502415203a94fcb88654af65bf8e3dac158a5527a722e7a6b9274a", sha512: "", unpack: "zip", strip: 0, only: ["netcoredbg/"] },
     { platform: "darwin-arm64", archive: "netcoredbg-osx-arm64.zip", url: "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-osx-arm64.zip", bytes: 3389504, sha256: "f4fa33b3ff874910cc184b4bb3b9c56d0abdf5c6521cee0b144d7c6e4a6e59ea", sha512: "", unpack: "zip", strip: 0, only: ["netcoredbg/"] }
   ] },
@@ -208,7 +215,7 @@ function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files
     const version = assets[0].version ?? pin.version
     const entry = windows && ["codelldb", "typescript", "go", "dotnet"].includes(key) ? `${pin.entry}.exe` : windows && key == "node" ? "node.exe" : windows && key == "python" ? "python.exe" : pin.entry
     const style = filesPath.style()
-    const licenseFiles = key == "node" && platform.startsWith("linux-") ? pin.licenseFiles.concat(NODE_LIBRARY_LICENSES) : pin.licenseFiles
+    const licenseFiles = LIBRARY_PACKS.includes(key) && platform.startsWith("linux-") ? pin.licenseFiles.concat(LIBRARY_LICENSES) : pin.licenseFiles
     const plan: OptionalAdapterPlan = { key, title: pin.title, version, licenseFiles, licenseText: pin.licenseText, home, platform, destination: paths.join(style, paths.join(style, paths.join(style, home, "vendor"), key), `${version}-${platform}`), entry, hosts: pin.hosts, bytes, sha256: digests.length == 1 ? digests[0] : hash.sha256Hex(digests.join("\n")), assets }
     const bin = packBin()
     const installed = paths.join(style, paths.join(style, paths.join(style, bin, "vendor"), key), paths.basename(style, plan.destination))
@@ -715,7 +722,11 @@ function extractDeb(bytes: string, destination: string, asset: Asset) uses files
 }
 
 function nodeLibraryPath(): string | null uses files, shell {
-  const pack = files.system() == "linux" ? carriedPack("node") : null
+  return libraryPath("node")
+}
+
+function libraryPath(key: string): string | null uses files, shell {
+  const pack = files.system() == "linux" ? carriedPack(key) : null
   if (pack == null) {
     return null
   }

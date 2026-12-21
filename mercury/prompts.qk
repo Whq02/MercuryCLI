@@ -1418,6 +1418,8 @@ const DAP_KOTLIN_HINT = "download the kotlin-debug-adapter release (github.com/f
 const DAP_LAUNCH_NEEDS_PROGRAM = "launch needs program"
 const DAP_QK_NO_QUICKLS = "quickls is not beside Mercury, so a .qk program cannot be built for the debugger"
 function dapQuicksilverUnbuilt(error: string): string { return `the .qk program did not build for the debugger:\n${error}` }
+function dapDotnetNoProject(source: string): string { return `no .csproj stands above ${source}. Give program the built .dll.` }
+function dapDotnetUnbuilt(project: string): string { return `${project} has no Debug build. Run \`dotnet build ${project}\`, then launch again.` }
 const DAP_NETCOREDBG_MACOS = "brew install netcoredbg (or the Samsung/netcoredbg releases)"
 const DAP_NETCOREDBG_OTHER = "download netcoredbg from github.com/Samsung/netcoredbg/releases (the Windows and Linux archives ship the netcoredbg binary) and put it on PATH"
 const DAP_NEVER_INITIALIZED = "adapter never sent initialized (10s)"
@@ -2863,9 +2865,7 @@ function debugOpFailed(op: string, message: string): string { return `${op} fail
 const ADAPTER_ARCHIVE_UNSUPPORTED = "Unsupported release archive"
 function adapterTarUnsafe(path: string): string { return `Unsafe TAR entry: ${path}` }
 const DAP_JS_VENDORED = "the vendored bundle"
-function ropeNoPip(program: string, requirement: string): string { return `Rope is not available to ${program}, the Python Mercury ran for this project, which has no pip. Install pip into it, then install ${requirement} there` }
-function ropeMissing(program: string, runnable: string, requirement: string): string { return `Rope is not available to ${program}, the Python Mercury ran for this project. Install it there: ${runnable} -m pip install ${requirement}` }
-function ropeDidNotFinish(code: string): string { return `the Python refactoring process did not finish (${code}); check the Python environment and retry` }
+function ropeDidNotFinish(code: string): string { return `the Python refactoring process did not finish (${code})` }
 const PYTHON_REFACTOR_OUTSIDE = "choose a .py file inside the workspace"
 function pythonNoReadPermission(path: string): string { return `cannot check all Python callers without permission to read ${path}` }
 function pythonNotRegular(path: string): string { return `cannot analyse ${path} as a regular Python source file` }
@@ -2886,7 +2886,6 @@ function syntaxNameTaken(name: string): string { return `${name} is already used
 const SYNTAX_NAME_MISMATCH = "extracted name does not match the generated edits"
 const SYNTAX_SPANS_EXISTING = "the generated name spans existing code; omit newName to preview the native extraction"
 function syntaxInvalidIdentifier(language: string, name: string): string { return `choose a valid ${language} identifier instead of ${name}` }
-const ROPE_PACK_FAILED = "Rope did not load from the optional Rope pack; rebuild it or use an installed Rope"
 function goWorkElsewhere(gowork: string): string { return `GOWORK names ${gowork}, which does not hold the source file` }
 const GO_NOT_IN_MODULE = "the source file is not inside a Go module (no go.mod above it)"
 function goLinkInWorkspace(path: string, real: string): string { return `${path} is a link; a Go move is planned on a link-free copy of the workspace at ${real}` }

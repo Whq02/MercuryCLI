@@ -128,7 +128,7 @@ function preparePython(mut w: lspServerManager.World, env: opsTypes.OpEnv, sourc
       }
       folders.make(paths.dirname(style, paths.join(style, folder, destination))) catch {}
     }
-    const changes = ropeLane.ropeChanges(env.cwd, folder, { operation, file, target: destination != "" ? destination : null, range, name: env.input.newName, value: env.input.value })
+    const changes = ropeLane.ropeChanges(folder, { operation, file, target: destination != "" ? destination : null, range, name: env.input.newName, value: env.input.value })
     let edits: Map<string, json.Value> = new Map()
     for (const path of [...changes.keys()].sorted()) {
       const items = changes.get(path) ?? null

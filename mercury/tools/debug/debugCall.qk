@@ -152,6 +152,13 @@ function launchOp(mut w: dapClient.World, input: debugSchema.Input, owner: strin
     }
     image = built.image
   }
+  if (!attach && adapterKey == "dotnet" && image.endsWith(".cs")) {
+    const built = dapAdapters.dotnetImage(image)
+    if (built.error != "") {
+      return debugSchema.result(built.error, "failed")
+    }
+    image = built.image
+  }
   let breakpoints: Map<string, dapClient.BreakSpec[]> = new Map()
   const wanted = requested(input)
   const file = input.file
