@@ -74,7 +74,7 @@ type AppState = {
   killArmedAt: int,
 }
 
-function getDefaultAppState(): AppState {
+function getDefaultAppState(zone: localtime.Zone): AppState {
   return {
     model: "",
     pendingModel: "",
@@ -92,7 +92,7 @@ function getDefaultAppState(): AppState {
     prFooter: true,
     backgroundKey: true,
     depth: "rgb",
-    zone: localtime.utc(),
+    zone,
     contextUsedPct: null,
     permissionMode: "default",
     sovereignAvailable: false,

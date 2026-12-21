@@ -489,8 +489,7 @@ function geometryOf(b: Board, groups: contracts.GroupV1[], rows: contracts.Conco
 }
 
 function appStateOf(b: Board, now: int): AppStateStore.AppState {
-  let state = AppStateStore.getDefaultAppState()
-  state.zone = b.zone
+  let state = AppStateStore.getDefaultAppState(b.zone)
   state.user = b.user
   state.depth = b.depth
   state.now = now
@@ -831,6 +830,7 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
 }
 
 function boardImage(mut b: Board, now: int): string uses files, shell, screen, clock, random {
+  b.zone = localtime.load()
   const termRows = screen.rows()
   if (screen.columns() < 1 || termRows < 1) {
     return ""

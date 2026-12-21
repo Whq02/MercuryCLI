@@ -55,6 +55,7 @@ function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock
     return null
   }
   s.state.now = now
+  s.state.zone = localtime.load()
   if (s.state.busy) {
     let live = s.state.live
     streamToScreen.sampled(live, !s.state.motion.reducedMotion && live.retry == null && (live.mode == "responding" || live.mode == "tool-input"), now)

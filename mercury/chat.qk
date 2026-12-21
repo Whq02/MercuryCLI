@@ -120,7 +120,7 @@ door function presentRootWindow(root: RootWindow, now: int) uses screen, clock {
   renderer.present(draw, now)
 }
 
-door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): bool uses screen, shell {
+door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): bool uses screen, shell, files {
   const staying = transferring
   transferring = false
   if (!staying && (!screen.isTerminal() || !oasisBg.takeTerminal(terminalLeave(keyboard)))) {
@@ -130,7 +130,7 @@ door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: 
     screen.write(entered(keyboard, capture, system, !fromSplash))
   }
   fromSplash = false
-  app = makeWindow(AppStateStore.getDefaultAppState(), capture, pointerShape, system, xtermJs, keyboard)
+  app = makeWindow(AppStateStore.getDefaultAppState(localtime.load()), capture, pointerShape, system, xtermJs, keyboard)
   if (unshown != "") {
     app.state.status = unshown
     unshown = ""

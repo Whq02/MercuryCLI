@@ -173,7 +173,7 @@ function paint(mut r: Resume, nowMs: int) uses files, shell, screen {
   const browser = r.browser
   const notice = readNotice(r)
   if (preview != null) {
-    lines = SessionPreview.SessionPreview(preview, cols, termRows, nowMs)
+    lines = SessionPreview.SessionPreview(preview, cols, termRows, localtime.load(), nowMs)
   } else if (browser == null) {
     if (notice != null) {
       for (const line of wrap.lines(notice, max(1, cols - 2))) {

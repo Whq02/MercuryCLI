@@ -4,7 +4,7 @@ function load(log: transcriptEntries.SessionListing): Preview uses files, clock 
   return { log, history: transcriptReader.past(log.fullPath).history }
 }
 
-function SessionPreview(p: Preview, columns: int, rows: int, nowMs: int): string[] {
+function SessionPreview(p: Preview, columns: int, rows: int, zone: localtime.Zone, nowMs: int): string[] {
   const t = useMercuryTokens.tokens()
   const quiet = ThemedText.dim()
   const cardHeight = max(6, rows)
@@ -12,7 +12,7 @@ function SessionPreview(p: Preview, columns: int, rows: int, nowMs: int): string
   const title = SessionBrowser.collapseWhitespace(errorLog.getListingDisplayTitle(p.log, "(no prompt)"))
   const head = color.bold(`Mercury${itemGap.GAP}resume${itemGap.GAP}preview`, t.accent) + " " + style.paint(title, quiet)
   const bodyRows = max(0, cardHeight - 2 - 2)
-  let state = AppStateStore.getDefaultAppState()
+  let state = AppStateStore.getDefaultAppState(zone)
   state.history = p.history
   state.columns = interior
   const messages = [style.paint(`showing all \u{2014} ctrl+e hides older rows`, quiet), ...Messages.latest(state, interior, bodyRows)]

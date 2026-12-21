@@ -210,7 +210,7 @@ function usageCli(asJson: bool) uses files, screen, shell, network, clock, rando
     }
   }
   const families = providerUsage.providerFamilyPresences(modelRegistry.PROVIDER_ORDER, model)
-  let state = AppStateStore.getDefaultAppState()
+  let state = AppStateStore.getDefaultAppState(localtime.load())
   state.usageFamilies = families
   state.model = model
   state.now = now

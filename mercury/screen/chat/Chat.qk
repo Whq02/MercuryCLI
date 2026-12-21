@@ -632,7 +632,7 @@ function openWindow(): bool uses files, shell, screen, clock, random, network, s
 }
 
 function windowDefaults(): AppStateStore.AppState uses files, shell, screen, clock, random, network, secrets {
-  let state = AppStateStore.getDefaultAppState()
+  let state = AppStateStore.getDefaultAppState(localtime.load())
   state.system = files.system()
   state.terminal = shell.env("TERM_PROGRAM") == "vscode" ? "vscode" : ""
   state.shiftEnter = composerConfig.supportsShiftEnter()
@@ -643,7 +643,6 @@ function windowDefaults(): AppStateStore.AppState uses files, shell, screen, clo
   state.backgroundKey = interruptKeys.backgroundKeyOn()
   state.advise = adviseWords()
   state.depth = colorize.depth()
-  state.zone = localtime.load()
   state.user = TranscriptNameplate.operatorName()
   state.home = shell.env(state.system == "windows" ? "USERPROFILE" : "HOME") ?? ""
   return state
