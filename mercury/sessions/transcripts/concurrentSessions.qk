@@ -78,15 +78,27 @@ function jobRefusal(): string | null uses files {
   return files.system() == "windows" && sessionJobName.ownSessionJob() == null ? `This session holds no process job of its own, so it does not go on: on Windows that job is how ${product.binaryName()} trust and the cloud's yes tell its tool shells from your own terminal.` : null
 }
 
+let enrolled = false
+
+door function enrolls(): bool {
+  if (enrolled) {
+    return false
+  }
+  enrolled = true
+  return true
+}
+
 function registerSession(kind: SessionKind): bool uses files, shell, clock, random {
   const own = recordPathOf(shell.self())
-  cleanupRegistry.registerCleanup(() => {
-    const settled = recordStaysUntil()
-    if (settled != null) {
-      settled()
-    }
-    unlinkQuietly(own)
-  })
+  if (enrolls()) {
+    cleanupRegistry.registerCleanup(() => {
+      const settled = recordStaysUntil()
+      if (settled != null) {
+        settled()
+      }
+      unlinkQuietly(own)
+    })
+  }
   let record: Map<string, json.Value> = new Map()
   record.set("pid", { kind: "int", int: shell.self() })
   record.set("sessionId", { kind: "string", string: processState.getSessionId() })
