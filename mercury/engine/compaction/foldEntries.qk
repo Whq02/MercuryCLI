@@ -25,9 +25,16 @@ function split(answer: string): Split {
 
 function closing(keptTail: bool, newest: operatorTurns.Sender | null, resumes: bool, seat: string): string uses files, shell, random {
   let lines: string[] = []
-  const transcript = transcriptsPaths.getTranscriptPathForSession(processState.getSessionId())
-  if (transcript != null && transcript != "") {
-    lines.push(prompts.foldTranscriptNote(historyParts.historyPartDir(transcript), transcript))
+  if (seat != "") {
+    const record = crew.attached()
+    if (record != "") {
+      lines.push(prompts.crewmateTranscriptNote(crewmateTranscriptReader.crewmateTranscriptFileIn(record, seat)))
+    }
+  } else {
+    const transcript = transcriptsPaths.getTranscriptPathForSession(processState.getSessionId())
+    if (transcript != null && transcript != "") {
+      lines.push(prompts.foldTranscriptNote(historyParts.historyPartDir(transcript), transcript))
+    }
   }
   const shellNote = filesCwd.shellDirectoryLeftByCd(seat)
   if (shellNote != null) {

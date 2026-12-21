@@ -323,7 +323,7 @@ function unshelved(name: string): Kept | null uses files {
     return kept
   }
   const text = files.read(path) catch { "" }
-  const turns = json.parse<dialog.Turn[]>(text) catch { crewmateTranscriptReader.readCrewmateTranscriptFile(crewmateTranscriptReader.crewmateTranscriptFileIn(attached(), name)) }
+  const turns = json.parse<dialog.Turn[]>(text) catch { crewmateTranscriptReader.conversationIn(crewmateTranscriptReader.crewmateTranscriptFileIn(attached(), name)) }
   files.remove(path) catch { }
   return restored(name, path, turns)
 }
@@ -388,7 +388,7 @@ function folded(seat: Crew, history: dialog.Turn[]) uses files, clock {
   const base = attached()
   if (base != "") {
     const path = crewmateTranscriptReader.crewmateTranscriptFileIn(base, seat.name)
-    if (!crewmateTranscriptReader.writeSeat(path, history.map(turn => crewmateTranscriptReader.row(turn)))) {
+    if (!crewmateTranscriptReader.noteSeat(path, history.map(turn => crewmateTranscriptReader.row(turn)))) {
       return
     }
     penned(seat.name, history.length)
