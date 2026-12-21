@@ -1,4 +1,5 @@
 const PASTE = 1048576
+const STILLED_WORDS_MS = 250
 const RECEIPT = 8000
 const BOARD = 500
 
@@ -850,6 +851,8 @@ door function meterModel(mine: int): string | null {
 }
 
 let meterWaiting = 0
+let stilledWords = ""
+let stilledAt = 0
 
 door function listenForMeter(seen: int): int {
   meterWaiting = jobs.signal()
@@ -1090,7 +1093,15 @@ door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], 
   const tools = seat.inProgressToolUseIDs
   if (seat.inFlight) {
     let live = app.state.busy ? app.state.live : streamToScreen.start(seat.turnStartedAtMs ?? now)
-    live.blocks = tail == "" ? [] : [{ kind: "text", round: live.round, index: -1, id: "", name: "", text: tail }]
+    let words = tail
+    if (app.state.motion.reducedMotion) {
+      if (!tail.startsWith(stilledWords) || now - stilledAt >= STILLED_WORDS_MS) {
+        stilledWords = tail
+        stilledAt = now
+      }
+      words = stilledWords
+    }
+    live.blocks = words == "" ? [] : [{ kind: "text", round: live.round, index: -1, id: "", name: "", text: words }]
     for (const id of tools) {
       const call = seat.calls.get(id)
       const issued = call == null ? issuedCall(history, id) : null
