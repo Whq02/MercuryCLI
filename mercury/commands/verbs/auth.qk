@@ -197,7 +197,11 @@ function listAction(_operands: string[], given: Map<string, string[]>): int uses
   let rows: json.Value[] = []
   let ids: string[] = []
   let lines: string[] = []
-  for (const row of loginFamilyRows.loginFamilyRows()) {
+  let families = loginFamilyRows.loginFamilyRows()
+  for (const endpoint of configured()) {
+    families.push({ label: endpoint.label, value: `compat/${endpoint.name}`, id: `compat-${endpoint.name}` })
+  }
+  for (const row of families) {
     if (row.value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE || ids.includes(row.value)) {
       continue
     }
@@ -241,7 +245,7 @@ function familyStatus(raw: string, asJson: bool): int uses files, shell, screen,
   const compat = normalized.startsWith("compat/")
   const target = compat ? "openai-compat" : normalized
   const endpoint = compat ? normalized.slice(7) : null
-  const familySlots = signedInRows().filter(slot => slot.family == target && (endpoint == null || slot.id.includes(endpoint)))
+  const familySlots = signedInRows().filter(slot => slot.family == target && (endpoint == null || slot.id.startsWith(`openai-compat:${endpoint}:`)))
   const signedIn = familySlots.some(slot => slot.signedIn)
   const refused = signedIn ? refusalWordsOf(endpoint == null ? target : `compat-${endpoint}`) : null
   const noteOf = (slot: accountSlots.AccountSlot): string | null => slot.stateNote ?? (slot.active ? refused : null)
@@ -389,7 +393,7 @@ function logoutAction(operands: string[], _given: Map<string, string[]>): int us
   const compat = normalized.startsWith("compat/")
   const target = compat ? "openai-compat" : normalized
   const endpoint = compat ? normalized.slice(7) : null
-  const familySlots = signedInRows().filter(slot => slot.family == target && (endpoint == null || slot.id.includes(endpoint)))
+  const familySlots = signedInRows().filter(slot => slot.family == target && (endpoint == null || slot.id.startsWith(`openai-compat:${endpoint}:`)))
   const removable = familySlots.filter(slot => (slot.signedIn || slot.expired == true) && !slot.envPinned)
   if (removable.length == 0) {
     signInLedger.recordSignOutAndAnnounce(endpoint == null ? target : credentialEnvSpellings.endpointSignOutName(endpoint))
@@ -402,7 +406,9 @@ function logoutAction(operands: string[], _given: Map<string, string[]>): int us
   let refused = false
   for (const slot of removable) {
     const signIn = accountSlotsCompat.signInOfSlot(slot.id)
-    let outcome = signIn == null ? signin.forgot(slot.kind == "api-key" ? route.login(compat ? normalized : target) ?? target : target, slot.kind) : { note: "", mutated: false }
+    const removal = slot.removal
+    const store = removal.kind == "compat-stored-key" ? removal.store : slot.kind == "api-key" ? route.login(target) ?? target : target
+    let outcome = signIn == null ? signin.forgot(store, slot.kind) : { note: "", mutated: false }
     if (signIn != null) {
       const forgot = accountSlotsCompat.forgetSlotSignIn(signIn)
       outcome = { note: forgot.note, mutated: forgot.mutated }
