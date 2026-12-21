@@ -74,21 +74,30 @@ function skills(from: string, to: string) uses files {
   if (folders.exists(to) || !folders.exists(from)) {
     return
   }
-  tree(from, to) catch {
-  }
+  tree(from, to)
 }
 
-function tree(from: string, to: string) uses files fails files.NotFound | files.Denied {
-  folders.make(to)
-  for (const entry of files.list(from)) {
+function tree(from: string, to: string) uses files {
+  folders.make(to) catch {
+    return
+  }
+  const entries = files.list(from) catch {
+    return
+  }
+  for (const entry of entries) {
     const source = paths.join(filesPath.style(), from, entry.name)
     const target = paths.join(filesPath.style(), to, entry.name)
     if (entry.kind == "folder") {
       tree(source, target)
     } else if (entry.kind == "link") {
-      files.symlink(files.readlink(source), target)
+      const held = files.readlink(source) catch {
+        continue
+      }
+      files.symlink(held, target) catch {
+      }
     } else if (entry.kind == "file") {
-      files.copy(source, target)
+      files.copy(source, target) catch {
+      }
     }
   }
 }
