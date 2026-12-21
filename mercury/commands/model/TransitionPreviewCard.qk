@@ -16,7 +16,9 @@ function windowSourceWords(plan: modelTransition.TransitionPlan): string {
       return "the capability table"
     case "fallback":
       return "the conservative default"
-    case "operator", "suffix-1m", "beta-header":
+    case "operator":
+      return "the figure in your settings"
+    case "suffix-1m", "beta-header":
       return "the 1M window"
   }
 }
