@@ -1650,7 +1650,7 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
       continue
     }
     if (confirmWatch == "ceiling") {
-      const entered = ask({ step: "watch-ceiling", title: "Price ceiling in USD/hr", found: `${watchRecipe.label}${itemGap.GAP}${hostDoor.shape(watchRecipe)}${itemGap.GAP}${cataloguePrice == null ? catalogueWords : `last known catalogue price ${price(cataloguePrice)}`}`, willRun: `Rent only when a fitting shape has stock at or under this hourly price${watchRecipe.count > 1 ? ` for all ${watchRecipe.count * (watchRecipe.nodes ?? 1)} GPUs` : ""}${connected.length > 1 ? ` at any of ${providers}` : ""}.`, initial: limit != null ? spendSpelling.fixed(limit, 2) : "", rows: [] })
+      const entered = ask({ step: "watch-ceiling", title: "Price ceiling in USD/hr", found: `${watchRecipe.label}${itemGap.GAP}${hostDoor.shape(watchRecipe)}${itemGap.GAP}${cataloguePrice == null ? catalogueWords : `last known catalogue price ${price(cataloguePrice)}`}`, willRun: `Rent only when a fitting shape has stock at or under this hourly price${watchRecipe.count > 1 ? ` for all ${watchRecipe.count * (watchRecipe.nodes ?? 1)} GPUs` : ""}${connected.length > 1 ? ` at any of ${providers}` : ""}.`, initial: limit != null ? spendSpelling.fixed(limit, 2) : "" })
       if (entered == null) {
         return { kind: "result", result: stoppedOf(freshRun(connected[0])) }
       }
