@@ -15,16 +15,6 @@ function isHarnessRow(turn: dialog.Turn, content: string): bool {
   return regex.test(HARNESS_ROW, content) || noticeRows.isMonitorText(content)
 }
 
-function userWords(turn: dialog.Turn): string | null {
-  let words: string[] = []
-  for (const part of turn.parts) {
-    if (part.kind == "text" && part.meta != true) {
-      words.push(part.text)
-    }
-  }
-  return words.length == 0 ? null : words.join("\n")
-}
-
 function textForResubmit(content: string): AuthWallHold | null {
   const command = text.extractTag(content, messageTags.BASH_INPUT_TAG)
   if (command != null && command != "") {
