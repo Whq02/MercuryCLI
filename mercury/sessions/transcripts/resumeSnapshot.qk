@@ -12,6 +12,15 @@ function current(view: View, stat: files.Stat): bool {
 }
 
 cache(2) let views: Map<string, View> = new Map()
+let lean = false
+
+door function leaning(): bool {
+  return lean
+}
+
+door function leanFromNow() {
+  lean = true
+}
 
 door function cached(path: string): View | null {
   const hit = views.get(path)
@@ -123,9 +132,46 @@ function read(path: string, restore: bool): View | null uses files, clock {
   const digest = prefixDigest(path, next)
   const after = files.stat(path) catch { return null }
   if (digest == "" || after.size != stat.size || after.modified != stat.modified || after.changed != stat.changed || after.inode != stat.inode || after.device != stat.device) return null
-  const view: View = { identity, modified: after.modified, changed: after.changed, snap: { schemaVersion: SNAPSHOT_SCHEMA, historyPart: head.boundary, byteCursor: next, prefixDigest: digest, fold }, result: ready.past, cursor: ready.cursor, rows }
+  let view: View = { identity, modified: after.modified, changed: after.changed, snap: { schemaVersion: SNAPSHOT_SCHEMA, historyPart: head.boundary, byteCursor: next, prefixDigest: digest, fold }, result: ready.past, cursor: ready.cursor, rows }
+  if (leaning()) {
+    settledRows(view.snap.fold)
+    makeRequest.settled(view.result.history, 0, view.result.history.length)
+  }
   keep(path, view)
   return view
+}
+
+function blocks(row: Map<string, json.Value>): json.Value[] {
+  const content = rowGraph.messageOf(row).get("content")
+  return content == null || content.kind != "list" ? [] : content.list
+}
+
+function settledRows(mut fold: transcriptsFold.FoldState) {
+  let names: Map<string, string> = new Map()
+  for (const row of fold.rows.values()) {
+    for (const block of blocks(row)) {
+      if (wirecore.text(block, "type") == "tool_use") {
+        names.set(wirecore.text(block, "id"), wirecore.text(block, "name"))
+      }
+    }
+  }
+  for (const uuid of fold.order) {
+    const found = fold.rows.get(uuid)
+    if (found == null) {
+      continue
+    }
+    const shaped = found.get("toolUseResult") ?? null
+    if (!makeRequest.heavy(shaped)) {
+      continue
+    }
+    const settles = blocks(found).some(block => wirecore.text(block, "type") == "tool_result" && makeRequest.SETTLED_TOOLS.includes(names.get(wirecore.text(block, "tool_use_id")) ?? ""))
+    if (!settles) {
+      continue
+    }
+    let row = found
+    row.set("toolUseResult", makeRequest.settledValue(shaped))
+    fold.rows.set(uuid, row)
+  }
 }
 
 function prime(path: string) uses files, shell, clock, random {
@@ -147,13 +193,19 @@ function beforeTurn(path: string, end: int): transcriptReader.Past uses files, c
     if (after.from == cut && after.end >= end) {
       let fold = hit.snap.fold
       transcriptsFold.stepAll(fold, after.text.slice(0, end - cut))
-      return transcriptsFold.finished(fold).past
+      return settledPast(transcriptsFold.finished(fold).past)
     }
   }
   return recalled(path, end)
 }
 
+function settledPast(past: transcriptReader.Past): transcriptReader.Past {
+  let out = past
+  makeRequest.settled(out.history, 0, out.history.length)
+  return out
+}
+
 function recalled(path: string, end: int): transcriptReader.Past uses files, clock fails json.BadJson | json.Mismatch {
   const before = transcriptReader.upTo(path, end) catch { return transcriptReader.empty() }
-  return transcriptsFold.recall(before)
+  return settledPast(transcriptsFold.recall(before))
 }
