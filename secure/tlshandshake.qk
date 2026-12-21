@@ -600,6 +600,10 @@ function signed12(leaf: x509.Certificate, scheme: int, text: int[], signature: i
     const bits = scheme == 0x0401 ? 256 : 384
     return leaf.key == "rsa" && rsapkcs.verify(bits, leaf.modulus, leaf.exponent, shmac.digest(bits, text), signature)
   }
+  if (scheme == 0x0403 || scheme == 0x0503) {
+    const hash = shmac.digest(scheme == 0x0403 ? 256 : 384, text)
+    return leaf.key == "p256" ? p256verify.verify(leaf.point, hash, signature) : leaf.key == "p384" && p384verify.verify(leaf.point, hash, signature)
+  }
   return tlshello.member(tlshello.signatures(), scheme) && certchain.proof(leaf, scheme, text, signature)
 }
 
