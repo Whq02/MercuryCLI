@@ -723,7 +723,7 @@ function posting(mut b: Board, p: Principal, input: Post, eventId: string, threa
   if (mirror) {
     if (post.lifecycle.kind == "joined") {
       for (const one of b.members) {
-        if (one.enrolled && one.agent != p.agent && one.agent != LEAD && cloudTargetOf(b, one.agent) == null) {
+        if (one.enrolled && one.agent != p.agent && one.agent != LEAD && cloudTargetOf(b, one.agent) == null && seatState(b, one.agent) == "running") {
           b.deliveries.push({ recipient: one.agent, event: eventId, seq: event.seq, mode: "body", state: "pending" })
         }
       }
@@ -1182,7 +1182,46 @@ function joinMember(mut b: Board, agent: string, name: string) {
   b.members.push({ agent, name, enrolled: true, joined: latest(b), cursor: latest(b) })
 }
 
-function enrolling(mut b: Board, agent: string, name: string, id: string) {
+function joinsMissed(mut b: Board, mut boxes: Inboxes, agent: string) {
+  const seat = wakeSeat(b, agent)
+  if (seat == null || seat.state != "parked" || agent == LEAD || cloudTargetOf(b, agent) != null) {
+    return
+  }
+  indexDeliveries(b, boxes)
+  const held = boxes.pending.get(agent) ?? []
+  let waiting: Set<string> = new Set()
+  for (const i of held) {
+    waiting.add(b.deliveries[i].event)
+  }
+  let missed: int[] = []
+  for (let at = max(seat.parkedSeq, member(b, agent)?.joined ?? 0); at < b.events.length; at += 1) {
+    const event = b.events[at]
+    if (event.mirror && event.post.lifecycle.kind == "joined" && event.agent != agent && !waiting.has(event.eventId) && !b.seen.has(seenKey(agent, event.eventId))) {
+      missed.push(b.deliveries.length)
+      b.deliveries.push({ recipient: agent, event: event.eventId, seq: event.seq, mode: "body", state: "pending" })
+    }
+  }
+  if (missed.length == 0) {
+    return
+  }
+  boxes.through = b.deliveries.length
+  let ordered: int[] = []
+  let next = 0
+  for (const i of held) {
+    while (next < missed.length && b.deliveries[missed[next]].seq < b.deliveries[i].seq) {
+      ordered.push(missed[next])
+      next += 1
+    }
+    ordered.push(i)
+  }
+  while (next < missed.length) {
+    ordered.push(missed[next])
+    next += 1
+  }
+  boxes.pending.set(agent, ordered)
+}
+
+function enrolling(mut b: Board, mut boxes: Inboxes, agent: string, name: string, id: string) {
   let team = ""
   let captain = false
   for (const one of b.enrollments) {
@@ -1193,6 +1232,7 @@ function enrolling(mut b: Board, agent: string, name: string, id: string) {
   }
   b.enrollments = b.enrollments.filter(one => one.agent != agent)
   joinMember(b, agent, name)
+  joinsMissed(b, boxes, agent)
   b.wakeSeats = b.wakeSeats.filter(one => one.agent != agent)
   b.wakeSeats.push({ agent, state: "running", outcome: "", parkedSeq: 0 })
   if (team != "") {
@@ -1397,7 +1437,7 @@ door function cancel(agent: string) {
 }
 
 door function enroll(agent: string, name: string, id: string) {
-  enrolling(board, agent, name, id)
+  enrolling(board, inboxes, agent, name, id)
 }
 
 door function seats(): Seat[] {
@@ -1425,6 +1465,7 @@ door function read(p: Principal, input: Read, packetId: string): Packet fails to
 }
 
 door function boundary(agent: string, seen: string[]): Boundary | null {
+  joinsMissed(board, inboxes, agent)
   indexDeliveries(board, inboxes)
   return boundaryOf(board, agent, seen, inboxes.pending.get(agent) ?? [])
 }
