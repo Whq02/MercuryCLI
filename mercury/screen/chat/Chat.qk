@@ -771,7 +771,6 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
   }
   messagesMarkdown.detect()
   CliHighlightedCode.detect()
-  SystemAPIErrorMessage.detect()
   const cwd = filesCwd.getCwd("")
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", cwd)
   state.branch = branch()

@@ -82,13 +82,6 @@ function connectionFallback(fault: dialog.Fault): string {
   return details != null ? `Connection failed (${details.code}). Check your internet connection and proxy settings.` : "Connection failed. Check your internet connection."
 }
 
-function retryDetail(fault: dialog.Fault): string {
-  const status = fault.status
-  const wire = fault.wire
-  const message = wire == null ? formatAPIError(fault) : sanitizeAPIError(wire)
-  return status == null || message == "" ? message : `Error ${status}: ${message}`
-}
-
 function formatAPIError(fault: dialog.Fault): string {
   if (fault.status == null && (fault.kind == "transport" || fault.kind == "unreachable")) {
     return connectionFallback(fault)
