@@ -8,7 +8,7 @@ const PRICE = regex.compile("^\\d+(?:\\.\\d+)?$", "")
 
 type VerdaClient = { id: int, api: hostHttp.VendorApi, auth: hostHttp.VendorApi, clientId: string, clientSecret: string }
 
-type VerdaType = { instance_type: string, gpu: string, count: int, memory: float, price: float, currency: string, os: string[] | null }
+type VerdaType = { instance_type: string, gpu: string, count: int, memory: float, price: float, regional: Map<string, float>, currency: string, os: string[] | null }
 
 type VerdaRegion = { location_code: string, availabilities: string[] }
 
@@ -159,7 +159,15 @@ function typeOf(value: json.Value): VerdaType | null {
     }
     os = names
   }
-  return { instance_type: name, gpu: description, count, memory, price, currency, os }
+  let regional: Map<string, float> = new Map()
+  for (const row of hostHttp.items(value, "location_prices") ?? []) {
+    const own = money(wirecore.at(row, "price_per_hour"))
+    if (own == null) {
+      return null
+    }
+    regional.set(hostHttp.str(row, "location_code") ?? "", own)
+  }
+  return { instance_type: name, gpu: description, count, memory, price, regional, currency, os }
 }
 
 function typesRead(text: string): VerdaType[] | null fails json.BadJson | json.Mismatch {
@@ -178,11 +186,6 @@ function typesRead(text: string): VerdaType[] | null fails json.BadJson | json.M
   return out
 }
 
-function typeRead(text: string): VerdaType | null fails json.BadJson | json.Mismatch {
-  const value = wirecore.parse(text)
-  return value == null ? null : typeOf(value)
-}
-
 function regionsRead(text: string): VerdaRegion[] | null fails json.BadJson | json.Mismatch {
   const read: VerdaRegion[] = json.parse(text)
   return read.every(row => row.location_code != "") ? read : null
@@ -193,14 +196,14 @@ function gpuName(description: string): string {
 }
 
 function search(client: VerdaClient, listed: recipes.HostRecipe[]): VerdaSearch uses clock, network fails hostVendors.VendorFailure {
-  const types = call(client, "/instance-types?currency=USD", "GET", null, false, typesRead)
+  const types = call(client, "/instance-types?currency=usd", "GET", null, false, typesRead)
   const stock = call(client, "/instance-availability?is_spot=false", "GET", null, false, regionsRead)
   let offers: runpod.HostOffer[] = []
   let found: runpod.HostOffer[] = []
   for (const type of types) {
     const count = type.count
     const os = type.os
-    if (count == 0 || type.currency != "USD" || type.price == 0.0 || (os != null && !os.includes(VERDA_IMAGE))) {
+    if (count == 0 || type.currency != "usd" || type.price == 0.0 || (os != null && !os.includes(VERDA_IMAGE))) {
       continue
     }
     const gpuId = gpuName(type.gpu)
@@ -216,15 +219,12 @@ function search(client: VerdaClient, listed: recipes.HostRecipe[]): VerdaSearch 
       }
     }
     for (const region of regions) {
-      const regional = call(client, `/instance-types/${webUrl.encodeURIComponent(type.instance_type)}?is_spot=false&currency=USD&location_code=${webUrl.encodeURIComponent(region.location_code)}`, "GET", null, false, typeRead)
-      if (regional.instance_type != type.instance_type || regional.currency != "USD" || regional.price == 0.0) {
+      const price = type.regional.get(region.location_code) ?? type.price
+      if (price == 0.0) {
         continue
       }
       for (const recipe of fits) {
-        if (regional.count != count || !recipes.recipeFits(recipe, regex.replace(RTX_PRO, regional.gpu, "RTX PRO 6000 Blackwell"), regional.memory / many, count, 1)) {
-          continue
-        }
-        const offer: runpod.HostOffer = { recipe, gpuId, price: regional.price, dataCenter: region.location_code, availability: "HIGH" }
+        const offer: runpod.HostOffer = { recipe, gpuId, price, dataCenter: region.location_code, availability: "HIGH" }
         place(offer, { type: type.instance_type, region: region.location_code, disk: recipe.diskGb })
         found.push(offer)
         offers.push(offer)
