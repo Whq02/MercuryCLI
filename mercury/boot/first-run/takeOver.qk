@@ -25,7 +25,9 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
   if (config == null) {
     return
   }
-  savedKeys(paths.join(style, theirs, ".provider-secrets.json"))
+  const keys = signInRecord(paths.join(style, theirs, ".provider-secrets.json"))
+  savedKeys(keys)
+  compatibleKeys(keys, config, paths.join(style, theirs, "settings.json"), paths.join(style, ours, "settings.json"))
   const claude = claudeSubscription(theirs)
   chatgptSubscription(paths.join(style, theirs, ".openai-auth.json"))
   googleSignIn(paths.join(style, theirs, ".gemini-auth.json"))
@@ -200,13 +202,40 @@ function managedConfig(theirs: string): string | null uses files, shell, secrets
   return json.stringify({ kind: "map", map: fields })
 }
 
-function savedKeys(path: string) uses files, shell, clock, random, screen, secrets {
-  const text = files.read(path) catch {
+function compatibleAddress(block: json.Value, name: string): string {
+  if (block != null && compatProvider.compatProviderIssue(block) != null) {
+    return ""
+  }
+  const endpoint = block != null && compatProvider.isSingleEndpoint(block) ? (name == "default" ? block : null) : wirecore.at(block, name)
+  if (endpoint != null) {
+    return wirecore.text(endpoint, "baseUrl").trim()
+  }
+  return keyHost.keyHostById(name)?.baseUrl ?? ""
+}
+
+function compatibleKeys(held: json.Value, config: string, from: string, to: string) uses files, shell, secrets {
+  const named = wirecore.at(held, "compatEndpointKeys")
+  const single = wirecore.text(held, "compatApiKey").trim()
+  if (single == "" && (named == null || named.kind != "map")) {
     return
   }
-  const held = json.parse(text) catch {
-    return
+  const global = wirecore.at(wirecore.parse(config), "compatProvider")
+  const source = wirecore.at(signInRecord(from), "compatProvider") ?? global
+  const target = folders.exists(to) ? wirecore.at(signInRecord(to), "compatProvider") ?? global : source
+  const names = named != null && named.kind == "map" ? named.map.keys() : []
+  for (const name of ["default", ...names]) {
+    const key = name == "default" ? single : wirecore.text(named, name).trim()
+    if (key == "" || !compatProvider.matches(compatProvider.COMPAT_ENDPOINT_NAME, name)) {
+      continue
+    }
+    const address = compatibleAddress(source, name)
+    if (address != "" && address == compatibleAddress(target, name)) {
+      signin.keptInStore(`compat-${name}`, key)
+    }
   }
+}
+
+function savedKeys(held: json.Value) uses files, shell, clock, random, screen, secrets {
   if ((held == null || held.kind != "map")) {
     return
   }
@@ -222,6 +251,10 @@ function savedKeys(path: string) uses files, shell, clock, random, screen, secre
       providerSecrets.writeStoredQwenApiKey(key, base == "" ? null : base)
     } else if (id == "local") {
       providerSecrets.writeStoredLocalApiKey(key)
+    } else if (id == "xaiManagement") {
+      signin.keptInStore("xai-management", key)
+    } else if (id == "mistralAdmin") {
+      signin.keptInStore(mistralAccounts.MISTRAL_ADMIN_SECRET, key)
     } else if (id == "typesafe") {
       jevKey.storeJevApiKey(key)
     } else if (ids.includes(id)) {
