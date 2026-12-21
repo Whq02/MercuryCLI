@@ -258,7 +258,7 @@ function psEnvironment(): Map<string, string> uses shell {
   return env
 }
 
-function parseProcessStartToken(token: string, zone: localtime.Zone | null = null): int | null uses files, shell {
+function parseProcessStartToken(token: string, zone: localtime.Zone): int | null {
   if (ownerWatch.isProcessStartInstant(token)) {
     return dates.parse(token.trim()) catch {
       return null
@@ -287,7 +287,7 @@ function parseProcessStartToken(token: string, zone: localtime.Zone | null = nul
   if (civil == null) {
     return null
   }
-  return civil - localtime.offset(zone ?? localtime.load(), civil) * 1000
+  return civil - localtime.offset(zone, civil) * 1000
 }
 
 function tokenBinding(recorded: string | null, observed: string | null): "bound" | "stranger" | "uncertain" uses files, shell {
@@ -297,8 +297,9 @@ function tokenBinding(recorded: string | null, observed: string | null): "bound"
   if (recorded == observed) {
     return "bound"
   }
-  const left = parseProcessStartToken(recorded)
-  const right = parseProcessStartToken(observed)
+  const zone = localtime.load()
+  const left = parseProcessStartToken(recorded, zone)
+  const right = parseProcessStartToken(observed, zone)
   if (left == null || right == null) {
     return "uncertain"
   }
