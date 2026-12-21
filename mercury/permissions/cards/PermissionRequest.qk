@@ -409,6 +409,8 @@ function cardFor(ask: CardAsk): CardFacts uses files, shell, clock, screen, rand
       return SkillPermissionRequest.skillCard(ask.given)
     case "Computer":
       return ComputerPermissionRequest.computerCard(ask)
+    case "Video":
+      return MediaPermissionRequest.videoCard(ask)
   }
   const media = MediaPermissionRequest.mediaKindOf(ask.toolName)
   if (media != null) {

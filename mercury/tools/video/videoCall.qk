@@ -32,6 +32,17 @@ function validateInput(given: json.Value, use: tool.Use): string uses files, she
   return ""
 }
 
+function questionOf(plan: videoGenerate.Plan, prompt: string): string {
+  const sent = plan.references.map(each => `${each.path} (${each.role})`).join(", ")
+  return prompts.videoPermission(plan.selection.name, plan.selection.model, plan.selection.baseUrl, prompt, sent != "" ? sent : "none", `${plan.duration}`, plan.resolution, plan.ratio, plan.outputDir, plan.callback)
+}
+
+function videoQuestion(given: json.Value, cwd: string): string uses files, shell, clock fails tools.Refused | minimaxVideo.Failed {
+  const input = parsed(given)
+  const prompt = input.prompt.trim()
+  return questionOf(videoGenerate.prepareVideo({ ...input, prompt }, cwd), prompt)
+}
+
 function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied {
   const input = parsed(given) catch (e: tools.Refused) {
     return { behavior: "deny", message: e.why, decisionReason: { type: "other", reason: e.why } }
@@ -44,8 +55,7 @@ function checkPermissions(given: json.Value, _context: permissions.ToolPermissio
   if (leased != null) {
     return leased
   }
-  const sent = plan.references.map(each => `${each.path} (${each.role})`).join(", ")
-  return { behavior: "ask", message: prompts.videoPermission(plan.selection.name, plan.selection.model, plan.selection.baseUrl, prompt, sent != "" ? sent : "none", `${plan.duration}`, plan.resolution, plan.ratio, plan.outputDir, plan.callback), updatedInput: asked(given, prompt, plan.selection.name) }
+  return { behavior: "ask", message: questionOf(plan, prompt), updatedInput: asked(given, prompt, plan.selection.name) }
 }
 
 function inlined(data: videoShapes.VideoOutput, framePath: string, project: string, model: string, seat: string): videoShapes.VideoOutput uses files, shell, clock, random {
