@@ -344,6 +344,16 @@ function saturnNextFireMs(when: SaturnWhenV1, fromMs: int): int | null uses file
   return cron.computeNextCronRun(fields, fromMs)
 }
 
+function latestDueMs(when: SaturnWhenV1, first: int, now: int, windowMs: int): int uses files, shell {
+  let due = first
+  let next = saturnNextFireMs(when, max(first, now - windowMs))
+  while (next != null && next <= now) {
+    due = next
+    next = saturnNextFireMs(when, next)
+  }
+  return due
+}
+
 function mintUnusedId(standing: SaturnScheduleV1[]): string | null uses random {
   for (let i = 0; i < 32; i += 1) {
     const id = numerals.hex(random.bytes(4))
