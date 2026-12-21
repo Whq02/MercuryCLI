@@ -47,9 +47,9 @@ function undiscoveredLocalHint(modelId: string): string {
   }
   const discovered = localCatalogue.localDiscoveredWords()
   if (discovered != null) {
-    return `no local server lists this model (${discovered}); /model re-probes on open.`
+    return `no local server lists this model (${discovered}) \u{2014} /localsetup serves it, /model picks another.`
   }
-  return `no local server lists this model \u{2014} start Ollama (:11434), LM Studio (:1234), vLLM (:8000) or llama.cpp-server (:8080), or point MERCURY_LOCAL_BASE_URL at your server, then ${localAccounts.LOCAL_PULL_RECOMMENDATION}; /model re-probes on open.`
+  return "no local server lists this model \u{2014} /localsetup serves it, /model picks another."
 }
 
 function ollamaChatUrl(baseUrl: string): string {
@@ -227,6 +227,19 @@ function admit(target: route.Target, request: dialog.Request, now: int, show: bo
     if (withRetry.stopped(request)) return { refusal: "", kind: "", target }
     if (refused != null) {
       return { refusal: refused, kind: "server_error", target }
+    }
+    localDiscovery.refreshLocalDiscovery(true, clock.now())
+    record = localCatalogue.localRecordFor(model)
+  }
+  const known = record == null ? ggufRecover.knownServiceOf(target.model) : null
+  if (known != null) {
+    const publish = show && runnerRows.isArmed()
+    if (publish) engineLoading.reportLoading(target.model, clock.now(), localEngineIdentity.ENGINE_LOAD_WAIT_MS)
+    const refused = ggufRecover.bringUp(known, () => withRetry.stopped(request))
+    if (publish) runnerRows.waited(clock.now())
+    if (withRetry.stopped(request)) return { refusal: "", kind: "", target }
+    if (refused != "") {
+      return { refusal: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${refused}`, kind: "server_error", target }
     }
     localDiscovery.refreshLocalDiscovery(true, clock.now())
     record = localCatalogue.localRecordFor(model)

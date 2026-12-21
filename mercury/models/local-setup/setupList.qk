@@ -82,9 +82,9 @@ function sum(rows: recipes.HostRecipe[]): int {
   return Math.trunc(total)
 }
 
-function readSetupMachine(): SetupMachine uses files, shell, clock, random, screen {
+function readSetupMachine(): SetupMachine uses files, shell, network, clock, random, screen {
   const totalMemoryBytes = availableMemory.totalmem()
-  const available = availableMemory.readAvailableRamBytes()
+  const available = availableMemory.readAvailableRamBytes() + ggufServers.ggufHeldBytes(false)
   const machine = ggufFit.readGgufMachine()
   const engines = llamaEngine.llamaEngineCandidates()
   const ollama = setupInstall.findOllamaInstall()
@@ -143,7 +143,7 @@ function readSetupRunning(): SetupGroupRead uses files, shell, network, clock, r
   return { heading: { group: "running", status }, rows }
 }
 
-function sizedInBank(recipe: recipes.HostRecipe, directory: string, folder: string, setup: SetupMachine): ggufModels.GgufModel uses files, shell, network, clock, random {
+function sizedInBank(recipe: recipes.HostRecipe, directory: string, folder: string, setup: SetupMachine): ggufModels.GgufModel uses files, shell, network, clock, random, screen {
   try {
     const model = ggufModels.folderGgufModel(recipe, directory, sizing())
     const engine = llamaEngine.llamaEngineFor(setup.engines, model.headers ?? []).known?.engine
@@ -157,7 +157,7 @@ function sizedInBank(recipe: recipes.HostRecipe, directory: string, folder: stri
   }
 }
 
-function readSetupBank(setup: SetupMachine): SetupGroupRead uses files, shell, network, clock, random {
+function readSetupBank(setup: SetupMachine): SetupGroupRead uses files, shell, network, clock, random, screen {
   const folderRow: SetupRow = { id: "bank:folder", group: "bank", name: SETUP_FOLDER_WORDS, size: "", state: "", ctx: "", enter: "choose", dim: false, tag: `${SETUP_FOLDER_WORDS}: the Bank /llmhost uses moves with it`, action: true, act: { kind: "folder" } }
   const folder = hostBank.bankFolder()
   if (folder == null) {

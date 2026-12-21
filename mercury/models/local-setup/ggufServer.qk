@@ -23,7 +23,7 @@ function findLlamaServer(): string | null uses files, shell, clock, random, scre
   return found.length == 0 ? null : found[0].path
 }
 
-function engineOf(seam: GgufServerIo): EngineOf uses files, shell, clock, random, screen fails GgufServerFailed {
+function engineOf(seam: GgufServerIo): EngineOf uses files, shell, network, clock, random, screen fails GgufServerFailed {
   let engine = seam.engine
   if (engine == null) {
     const candidates = llamaEngine.llamaEngineCandidates()
@@ -146,7 +146,7 @@ function lineOf(choice: ggufModels.GgufChoice): ggufFit.GgufLine | null {
   }
 }
 
-function ggufServerPlan(model: ggufModels.GgufModel, folder: string, seam: GgufServerIo, choice: ggufModels.GgufChoice | null): GgufServerStart uses files, shell, clock, random, screen fails GgufServerFailed {
+function ggufServerPlan(model: ggufModels.GgufModel, folder: string, seam: GgufServerIo, choice: ggufModels.GgufChoice | null): GgufServerStart uses files, shell, network, clock, random, screen fails GgufServerFailed {
   const plan = ggufModels.ggufPlanOf(model, choice)
   if (choice == null || plan == null || !plan.fits) {
     fail GgufServerFailed { message: model.error ?? "This model does not fit. Choose another file or free memory." }
@@ -170,7 +170,7 @@ function ggufServerPlan(model: ggufModels.GgufModel, folder: string, seam: GgufS
   const directory = model.folder ?? hostBank.bankModelPath(folder, model.recipe)
   return {
     startNeed,
-    spec: { name: "local-gguf", command: engine.command, args: ggufServerArgs(model, directory, port, engine.flags, lineOf(choice), promptCacheMib), cwd: serviceManager.servicesDir(project), project, lifecycle: "project", readiness: [{ kind: "http", url: `http://127.0.0.1:${port}/health` }], readinessMode: "all", restart: "never" }
+    spec: { name: ggufServers.GGUF_SERVICE, command: engine.command, args: ggufServerArgs(model, directory, port, engine.flags, lineOf(choice), promptCacheMib), cwd: serviceManager.servicesDir(project), project, lifecycle: "project", readiness: [{ kind: "http", url: `http://127.0.0.1:${port}/health` }], readinessMode: "all", restart: "never" }
   }
 }
 

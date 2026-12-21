@@ -6,6 +6,9 @@ type ServerTarget = { kind: compatWire.LocalServerKind, root: string }
 
 type GgufService = { cwd: string, name: string, startNeed?: localFitEvaluate.LocalStartNeed }
 
+type GgufServing = { root: string, model: string, service: GgufService }
+
+const GGUF_SERVICE = "local-gguf"
 const KINDS = ["ollama", "lmstudio", "vllm", "llamacpp", "mercury", "openai-compatible"]
 const LOOPBACK_ROOT = regex.compile("^http:\\/\\/127\\.0\\.0\\.1:\\d{1,5}$", "")
 
@@ -167,6 +170,39 @@ function ggufServiceOf(root: string): GgufService | null uses files, shell, cloc
     service.startNeed = need
   }
   return service
+}
+
+function servedAlias(spec: serviceContracts.ServiceSpec): string | null {
+  const at = spec.args.indexOf("--alias")
+  return at < 0 ? null : spec.args[at + 1]
+}
+
+function ggufServing(): GgufServing[] uses files, shell, clock, random, screen {
+  let serving: GgufServing[] = []
+  for (const row of rememberedServers()) {
+    const service = ggufServiceOf(row.root)
+    if (service == null || service.name != GGUF_SERVICE) {
+      continue
+    }
+    const record = serviceManager.reconcileRecord(service.cwd, service.name)
+    if (record == null || !engineServe.LIVE_STATES.includes(record.state)) {
+      continue
+    }
+    serving.push({ root: row.root, model: servedAlias(record.spec) ?? row.root, service })
+  }
+  return serving
+}
+
+function ggufHeldBytes(onCard: bool): int uses files, shell, network, clock, random, screen {
+  let held = 0
+  for (const one of ggufServing()) {
+    const need = one.service.startNeed
+    if (need == null || need.onDiscreteCard != onCard || catalogueBody.flag(localDiscovery.probeJson(`${one.root}/props`), "is_sleeping") == true) {
+      continue
+    }
+    held += need.needBytes
+  }
+  return held
 }
 
 function rememberGgufServer(root: string, service: GgufService | null) uses files, shell, clock, random, screen fails files.Denied, durablePublish.DurablePublishError {

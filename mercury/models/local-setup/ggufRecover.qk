@@ -1,5 +1,7 @@
 type GgufRestart = { ok: bool, gpuMemory: bool, words: string }
 
+type KnownService = { root: string, service: StartedService }
+
 type StartedService = { cwd: string, name: string, startNeed?: localFitEvaluate.LocalStartNeed, engine?: engineServe.EngineService }
 
 const RESTART_WAIT_MS = 600000
@@ -23,6 +25,19 @@ function startedServiceOf(root: string, deadPid: int | null): StartedService | n
     found.startNeed = engine.startNeed
   }
   return found
+}
+
+function knownServiceOf(model: string): KnownService | null uses files, shell, clock, random, screen {
+  for (const root of ggufServers.ggufServerRoots()) {
+    const service = startedServiceOf(root, null)
+    const record = service == null ? null : serviceManager.reconcileRecord(service.cwd, service.name)
+    if (service == null || record == null || record.explicitStop || ggufServers.servedAlias(record.spec) != model) {
+      continue
+    }
+    return { root, service }
+  }
+  const engine = engineServe.knownEngineService(model)
+  return engine == null ? null : { root: engine.root, service: { cwd: engine.service.cwd, name: engine.service.name, startNeed: engine.service.startNeed, engine: engine.service } }
 }
 
 function ggufGpuMemorySaid(service: StartedService): bool uses files, shell, clock, random, screen {
@@ -53,7 +68,7 @@ function restartGgufServer(service: StartedService, root: string, died: bool, st
   }
   const owner = spec.lifecycle == "session" ? resolveOwner.processMainOwner() : null
   const started = serviceManager.startService(spec, processState.getSessionId(), owner)
-  if (started.error != "") {
+  if (started.error != "" && !coming(service)) {
     return afterStop(started.error)
   }
   const engine = service.engine
@@ -61,19 +76,37 @@ function restartGgufServer(service: StartedService, root: string, died: bool, st
   if (engine != null && pid != null) {
     engineServe.rememberRestart(engine, pid)
   }
+  const words = loaded(service, stopAsked)
+  return words == "" ? { ok: true, gpuMemory, words } : afterStop(words)
+}
+
+function coming(service: StartedService): bool uses files, shell, clock, random {
+  const record = serviceManager.reconcileRecord(service.cwd, service.name)
+  return record != null && engineServe.LIVE_STATES.includes(record.state)
+}
+
+function loaded(service: StartedService, stopAsked: () => bool uses screen): string uses files, shell, network, clock, random, screen {
   const deadline = clock.now() + RESTART_WAIT_MS
   while (clock.now() < deadline) {
     if (stopAsked()) {
-      return { ok: true, gpuMemory, words: "" }
+      return ""
     }
     const state = serviceManager.waitForReady(service.cwd, service.name, READY_STEP_MS)
     if (state.ready) {
-      return { ok: true, gpuMemory, words: "" }
+      return ""
     }
     const record = state.record
     if (record == null || record.state == "failed" || record.state == "stopped") {
-      return afterStop(`llama-server exited after the restart. Open Service logs for ${service.name}.`)
+      return `llama-server exited after the restart. Open Service logs for ${service.name}.`
     }
   }
-  return afterStop(`llama-server has not loaded the model after the restart. Open Service logs for ${service.name}.`)
+  return `llama-server has not loaded the model after the restart. Open Service logs for ${service.name}.`
+}
+
+function bringUp(known: KnownService, stopAsked: () => bool uses screen): string uses files, shell, network, clock, random, screen {
+  if (coming(known.service)) {
+    return loaded(known.service, stopAsked)
+  }
+  const restart = restartGgufServer(known.service, known.root, true, stopAsked)
+  return restart.ok ? "" : restart.words
 }

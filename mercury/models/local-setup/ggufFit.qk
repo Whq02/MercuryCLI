@@ -12,7 +12,7 @@ type GgufShort = { needBytes: int, freeBytes: int }
 
 type GgufFit = { trainedWindow: int, limitBytes: int, chosen?: GgufFitOption, next?: GgufFitOption, options: GgufFitOption[], drafted: GgufFitOption[], smallest?: GgufFitOption, short?: GgufShort }
 
-type GgufAsk = (line: GgufLine) => localEngineProjection.LlamaProjection | null uses files, shell, network, clock, random
+type GgufAsk = (line: GgufLine) => localEngineProjection.LlamaProjection | null uses files, shell, network, clock, random, screen
 
 type Largest = { state: "found" | "none" | "unknown", option?: GgufFitOption, seen: GgufFitOption[] }
 
@@ -74,7 +74,7 @@ function keyOf(window: int, cache: GgufCacheType, draft: bool): string {
   return `${window}:${cache}:${draft}`
 }
 
-function largest(cache: GgufCacheType, draft: bool, rungs: int[], room: GgufRoom | null, ask: GgufAsk, freeBytes: int | null): Largest uses files, shell, network, clock, random {
+function largest(cache: GgufCacheType, draft: bool, rungs: int[], room: GgufRoom | null, ask: GgufAsk, freeBytes: int | null): Largest uses files, shell, network, clock, random, screen {
   let seen: GgufFitOption[] = []
   for (const window of rungs) {
     let line: GgufLine = { window, cache, draft }
@@ -124,14 +124,14 @@ function ladder(walk: Largest[], above: GgufFitOption[]): GgufFitOption[] | null
   return found.sorted((a, b) => b.window - a.window)
 }
 
-function cacheLadder(draft: bool, rungs: int[], room: GgufRoom | null, ask: GgufAsk, freeBytes: int | null): Largest[] uses files, shell, network, clock, random {
+function cacheLadder(draft: bool, rungs: int[], room: GgufRoom | null, ask: GgufAsk, freeBytes: int | null): Largest[] uses files, shell, network, clock, random, screen {
   const f16 = spawn largest("f16", draft, rungs, room, ask, freeBytes)
   const q8 = spawn largest("q8_0", draft, rungs, room, ask, freeBytes)
   const q4 = spawn largest("q4_0", draft, rungs, room, ask, freeBytes)
   return [await f16, await q8, await q4]
 }
 
-function ggufProjectedFit(trainedWindow: int, head: bool, ask: GgufAsk, room: GgufRoom | null, freeBytes: int | null): GgufFit | null uses files, shell, network, clock, random {
+function ggufProjectedFit(trainedWindow: int, head: bool, ask: GgufAsk, room: GgufRoom | null, freeBytes: int | null): GgufFit | null uses files, shell, network, clock, random, screen {
   const windows = ggufFitWindows(trainedWindow)
   const plainRuns = cacheLadder(false, windows, null, ask, freeBytes)
   const draftRuns = head ? cacheLadder(true, windows, null, ask, freeBytes) : []

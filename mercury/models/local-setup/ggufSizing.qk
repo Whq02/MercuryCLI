@@ -42,7 +42,12 @@ door function leave() {
   asking -= 1
 }
 
-function projected(sizing: Sizing, model: ggufModels.GgufModel, line: ggufFit.GgufLine | null): localEngineProjection.LlamaProjection | null uses files, shell, network, clock, random {
+function onCardNow(sizing: Sizing, projection: localEngineProjection.LlamaProjection | null): localEngineProjection.LlamaProjection | null {
+  const card = sizing.engine.card
+  return projection != null && card != null && projection.memory == "own" ? { ...projection, freeBytes: card.freeBytes } : projection
+}
+
+function projected(sizing: Sizing, model: ggufModels.GgufModel, line: ggufFit.GgufLine | null): localEngineProjection.LlamaProjection | null uses files, shell, network, clock, random, screen {
   const args = ggufServer.ggufServerArgs(model, sizing.directory, 0, sizing.engine.flags, line, localFitPromptCache.PROMPT_CACHE_MAX_MIB)
   const build = sizing.engine.build
   const commit = sizing.engine.commit
@@ -53,12 +58,12 @@ function projected(sizing: Sizing, model: ggufModels.GgufModel, line: ggufFit.Gg
   if (commit != null) {
     server.commit = commit
   }
-  const key = localEngineProjection.llamaProjectionKey(server, sizing.deviceBytes, sizing.files, args)
+  const key = localEngineProjection.llamaProjectionKey(server, sizing.engine.card?.totalBytes ?? sizing.deviceBytes, sizing.files, args)
   if (key == null) {
     return null
   }
   if (hasKept(key) || sizing.keptOnly) {
-    return keptFor(key)
+    return onCardNow(sizing, keptFor(key))
   }
   while (!enter()) {
     clock.sleep(GATE_NAP)
@@ -68,17 +73,17 @@ function projected(sizing: Sizing, model: ggufModels.GgufModel, line: ggufFit.Gg
   if (projection != null) {
     remember(sizing.store, key, projection)
   }
-  return projection
+  return onCardNow(sizing, projection)
 }
 
-function readable(sizing: Sizing, model: ggufModels.GgufModel, line: ggufFit.GgufLine | null): localEngineProjection.LlamaProjection | null uses files, shell, network, clock, random {
+function readable(sizing: Sizing, model: ggufModels.GgufModel, line: ggufFit.GgufLine | null): localEngineProjection.LlamaProjection | null uses files, shell, network, clock, random, screen {
   const projection = projected(sizing, model, line) catch (e: files.Denied) {
     return null
   }
   return projection
 }
 
-function sizeGgufModel(model: ggufModels.GgufModel, folder: string, engine: llamaEngine.LlamaEngine, deviceBytes: int, keptOnly: bool, freeBytes: int | null): ggufModels.GgufModel uses files, shell, network, clock, random {
+function sizeGgufModel(model: ggufModels.GgufModel, folder: string, engine: llamaEngine.LlamaEngine, deviceBytes: int, keptOnly: bool, freeBytes: int | null): ggufModels.GgufModel uses files, shell, network, clock, random, screen {
   const header = model.header
   if (header == null || model.error != null) {
     return model
@@ -115,7 +120,7 @@ function sizeGgufModel(model: ggufModels.GgufModel, folder: string, engine: llam
   return ggufModels.ggufSized(model, derived, todayOption != null && ggufFit.ggufStartsNow(todayOption, freeBytes) ? todayOption : null)
 }
 
-function projectedToday(sizing: Sizing, model: ggufModels.GgufModel, asks: bool): localEngineProjection.LlamaProjection | null uses files, shell, network, clock, random {
+function projectedToday(sizing: Sizing, model: ggufModels.GgufModel, asks: bool): localEngineProjection.LlamaProjection | null uses files, shell, network, clock, random, screen {
   return asks ? readable(sizing, model, null) : null
 }
 

@@ -82,7 +82,21 @@ door function keep(key: string, engine: LlamaEngine) {
   read.set(key, engine)
 }
 
-function readLlamaEngine(path: string, where: LlamaWhere, retry: string): LlamaEngine | null uses files, shell {
+function carded(engine: LlamaEngine): LlamaEngine uses files, shell, network, clock, random, screen {
+  if (files.system() == "macos" || !engine.flags.includes(LLAMA_DEVICES_FLAG)) {
+    return engine
+  }
+  const devices = setupIo.runSetupCommand(engine.path, [LLAMA_DEVICES_FLAG], { timeoutMs: 15000 })
+  const card = localEngineLlama.llamaGpuOf(`${devices.stdout}\n${devices.stderr}`)
+  if (card == null) {
+    return engine
+  }
+  const held = ggufServers.ggufHeldBytes(true)
+  const most = card.totalBytes - localEngineProjection.llamaCardKeptBytes(card.totalBytes)
+  return { ...engine, card: { ...card, freeBytes: min(card.totalBytes, card.freeBytes + held), usableBytes: max(card.usableBytes, min(most, card.usableBytes + held)) } }
+}
+
+function readLlamaEngine(path: string, where: LlamaWhere, retry: string): LlamaEngine | null uses files, shell, network, clock, random, screen {
   let stamp = ""
   try {
     stamp = `${files.stat(path).modified}`
@@ -92,7 +106,7 @@ function readLlamaEngine(path: string, where: LlamaWhere, retry: string): LlamaE
   const key = `${path}\u{0}${stamp}\u{0}`
   const seen = known(key)
   if (seen != null) {
-    return { ...seen, where }
+    return carded({ ...seen, where })
   }
   const version = setupIo.runSetupCommand(path, ["--version"], { timeoutMs: 15000 })
   const said = `${version.stdout}\n${version.stderr}`
@@ -113,18 +127,11 @@ function readLlamaEngine(path: string, where: LlamaWhere, retry: string): LlamaE
   if (commit != null) {
     engine.commit = commit
   }
-  if (files.system() != "macos" && flags.includes(LLAMA_DEVICES_FLAG)) {
-    const devices = setupIo.runSetupCommand(path, [LLAMA_DEVICES_FLAG], { timeoutMs: 15000 })
-    const card = localEngineLlama.llamaGpuOf(`${devices.stdout}\n${devices.stderr}`)
-    if (card != null) {
-      engine.card = card
-    }
-  }
   keep(key, engine)
-  return engine
+  return carded(engine)
 }
 
-function nameLlamaServer(path: string): LlamaEngine uses files, shell, clock, random fails LlamaEngineFailed {
+function nameLlamaServer(path: string): LlamaEngine uses files, shell, network, clock, random, screen fails LlamaEngineFailed {
   const file = path.trim()
   if (file == "" || !folders.exists(file)) {
     fail LlamaEngineFailed { message: `No file at ${file == "" ? "that path" : file}: type the full path of a llama-server, such as /opt/llama.cpp/build/bin/llama-server.` }
@@ -172,7 +179,7 @@ function llamaServerPaths(): LlamaPath[] uses files, shell, clock, random, scree
   return found
 }
 
-function llamaEngineCandidates(): LlamaEngine[] uses files, shell, clock, random, screen {
+function llamaEngineCandidates(): LlamaEngine[] uses files, shell, network, clock, random, screen {
   let found: LlamaEngine[] = []
   for (const row of llamaServerPaths()) {
     const engine = readLlamaEngine(row.path, row.where, "look again")

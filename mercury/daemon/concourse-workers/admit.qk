@@ -142,7 +142,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   }
   const retained = req.modelKey == null && resumeSessionId != null ? admitModel.resumeModelChoiceOf(resumeSessionId, req.workspaceDir) : null
   const retainedModelKey = retained?.modelKey
-  const admission = workerModels.validateWorkerModelChoice(req.modelKey ?? retainedModelKey, "session", req.modelKey == null && sessionKind.isOperatorAsker(req.by))
+  const admission = workerModels.validateWorkerModelChoice(req.modelKey ?? retainedModelKey, "session", !sessionKind.isOperatorAsker(req.by) ? "agent" : req.modelKey == null ? "kept" : "person")
   const entry = admission.entry
   if (!admission.ok || entry == null) {
     const error = `${modelRefusalWords(admission)} (got ${json.stringify(req.modelKey ?? retainedModelKey ?? "(unset \u{2192} registry default)")}${retainedModelKey != null && req.modelKey == null ? " \u{2014} the model this session ran on; pick another from the model picker, or name one" : ""})`

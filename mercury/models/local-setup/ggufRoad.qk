@@ -39,6 +39,7 @@ const SETUP_FETCH_VALUE = "fetch"
 const SETUP_NAME_VALUE = "name"
 const SETUP_LOOK_VALUE = "look"
 const SETUP_KEEP_VALUE = "keep"
+const SETUP_REPLACE_VALUE = "replace"
 const SETUP_STOP_VALUE = setupTypes.SETUP_STOP
 const SETUP_USE_VALUE = "use:"
 const DEFAULT_PORT = 8080
@@ -425,7 +426,7 @@ function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServe
     return
   }
   held.current = "window"
-  const free = engine.card == null ? availableMemory.readAvailableRamBytes() : null
+  const free = engine.card == null ? availableMemory.readAvailableRamBytes() + ggufServers.ggufHeldBytes(false) : null
   const model = ggufSizing.sizeGgufModel(banked, folder, engine, device.limitBytes, false, free)
   checkStopped(run)
   const choices = ggufModels.ggufChoices(model)
@@ -462,7 +463,20 @@ function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServe
   run.emit(line("window", "done", windowChoiceWords(model, picked).words))
   run.emit({ type: "note", words: noteOf(picked) })
   held.current = "start"
+  const serving = ggufServers.ggufServing()
+  if (serving.length > 0) {
+    const names = serving.map(one => one.model).join(", ")
+    const answer = choose(run, "start", `${names} ${serving.length == 1 ? "is" : "are"} serving`, [{ value: SETUP_REPLACE_VALUE, words: `stop ${serving.length == 1 ? "it" : "them"} and start this one` }])
+    if (answer.kind == "stop") {
+      run.emit(stoppedEvent())
+      return
+    }
+  }
   try {
+    for (const one of serving) {
+      run.emit(line("start", "running", `stopping ${one.model}`))
+      ggufServer.stopGgufServer(one.root)
+    }
     const port = seam.port ?? engineServe.pickEnginePort(DEFAULT_PORT, []).port
     const serverSeam: ggufServer.GgufServerIo = { ...seam, engine, port }
     const start = ggufServer.ggufServerPlan(model, folder, serverSeam, picked)
