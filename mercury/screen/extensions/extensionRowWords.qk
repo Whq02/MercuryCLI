@@ -32,6 +32,16 @@ function trustWord(state: string, health: extensionHealth.Health | null): StateW
 
 type Note = { lead: string, act: string, short: string, extra: string[] }
 
+const CHANGED = "changed \u{2014} re-approve"
+
+function pendingWords(entry: extensionRoster.RosterEntry): string {
+  if (entry.pending != "update") {
+    return entry.pending == "on" ? "turned on" : "turned off"
+  }
+  const before = entry.previous?.version ?? entry.version
+  return before == entry.version ? "changed" : `${before} \u{2192} ${entry.version}`
+}
+
 function noteOf(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null): Note {
   const state = extensionRoster.trustStateOf(entry)
   let note: Note = { lead: "", act: "", short: "", extra: [] }
@@ -49,15 +59,18 @@ function noteOf(entry: extensionRoster.RosterEntry, health: extensionHealth.Heal
       }
     }
     case "pending": {
-      const previous = record == null ? null : extensionRecords.sub(record, "previous")
-      note.lead = entry.pending == "update" ? `${previous == null ? "?" : extensionRecords.textOr(previous, "version")} \u{2192} ${entry.version}` : entry.pending == "on" ? "turned on" : "turned off"
-      note.act = "r reloads"
+      if (entry.changedSinceApproval) {
+        note.act = CHANGED
+      } else {
+        note.lead = pendingWords(entry)
+        note.act = "r reloads"
+      }
     }
     case "off": {
       if (entry.shadowedBy != null) {
         note.act = "shadowed by project"
       } else if (entry.changedSinceApproval) {
-        note.act = "changed \u{2014} re-approve"
+        note.act = CHANGED
       } else if (!entry.approved) {
         note.lead = "not approved"
         note.act = "i approves"

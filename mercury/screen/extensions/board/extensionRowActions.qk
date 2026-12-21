@@ -22,7 +22,7 @@ function boardRowActions(chars: Map<string, string>, blocked: Map<string, string
   act("toggle", "on", "toggle", r => isToggleable(r) && r.kind == "ext" && !r.entry.switchedOn && r.entry.blockedBy == null)
   act("install", "install", "card", r => r.kind == "ext" && extensionRoster.trustStateOf(r.entry) == "found" && r.entry.home == "project")
   act("install", "fetch", "card", r => r.kind == "ext" && r.entry.home == "proposal" && r.entry.blockedBy == null)
-  act("install", "approve", "card", r => r.kind == "ext" && r.entry.home != "proposal" && extensionRoster.trustStateOf(r.entry) == "off" && (!r.entry.approved || r.entry.changedSinceApproval) && r.entry.root != null)
+  act("install", "approve", "card", r => r.kind == "ext" && r.entry.home != "proposal" && ["off", "pending"].includes(extensionRoster.trustStateOf(r.entry)) && (!r.entry.approved || r.entry.changedSinceApproval) && r.entry.root != null)
   act("update", "update", "update", r => r.kind == "ext" && r.entry.availableVersion != null && r.entry.home == "installed")
   act("remove", "uninstall", "uninstall", r => r.kind == "ext" && r.entry.home == "installed")
   act("remove", "forget", "uninstall", r => r.kind == "ext" && r.entry.home == "project" && r.entry.record != null)
