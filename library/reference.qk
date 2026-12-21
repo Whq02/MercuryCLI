@@ -4,7 +4,7 @@ type Page = { name: string, spans: Span[], blocks: Span[] }
 
 type Decl = { path: string, type: bool, takes: int, needs: int, muts: bool[] }
 
-type Tree = { decls: Map<string, Decl>, types: Map<string, bool>, rows: Map<string, bool>, read: Map<string, string>, flags: string[] }
+type Tree = { decls: Map<string, Decl>, types: Map<string, bool>, rows: Map<string, bool>, pairs: Map<string, bool>, read: Map<string, string>, flags: string[] }
 
 type Chunk = { paths: string[], texts: string[] }
 
@@ -34,7 +34,7 @@ function report(host: schema.Target): int uses files, screen, clock fails NotFou
   }
   const tools = mercurySources.compiler()
   const shelves = mercurySources.listed("library", "").concat(mercurySources.listed("secure", ""))
-  let tree: Tree = { decls: new Map(), types: new Map(), rows: new Map(), read: new Map(), flags: [] }
+  let tree: Tree = { decls: new Map(), types: new Map(), rows: new Map(), pairs: new Map(), read: new Map(), flags: [] }
   for (const path of tools.concat(shelves)) {
     declared(path, files.read(path), host, tree)
   }
@@ -183,7 +183,10 @@ function declared(path: string, text: string, host: schema.Target, mut found: Tr
     }
     if (kind == tokenkind.STRING) {
       const before = i > 0 ? syntax.at(tree, i - 1) : ""
-      if (path == "compiler/main.qk" && word.startsWith("--")) {
+      const dot = word.indexOf(".")
+      if (path.startsWith("compiler/") && dot > 0 && plain(word.slice(0, dot)) && plain(word.slice(dot + 1))) {
+        found.pairs.set(word, true)
+      } else if (path == "compiler/main.qk" && word.startsWith("--")) {
         found.flags.push(word)
       } else if (refuses && plain(word) && !found.read.has(word) && (before == "==" || before == "!=" || before == "case" || next == "==" || next == "!=")) {
         found.read.set(word, path)
@@ -403,7 +406,7 @@ function names(pages: Page[], stems: Map<string, string>, tree: Tree, namers: st
         }
         const decl = tree.decls.get(key) ?? carried
         if (decl == null) {
-          const lent = spoken && (tree.rows.has(key) || tree.read.has(dot.right) || (door && capital(dot.right) && tree.types.has(dot.right)))
+          const lent = spoken && (tree.rows.has(key) || tree.pairs.has(key) || tree.read.has(dot.right) || (door && capital(dot.right) && tree.types.has(dot.right)))
           if (!lent) {
             found.push(`${span.file}:${span.line}: ${key} is not in ${shelf ?? "the compiler"}`)
           }
