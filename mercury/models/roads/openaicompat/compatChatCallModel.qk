@@ -449,6 +449,9 @@ function compatWorded(target: route.Target, fault: dialog.Fault, remedy: Remedy,
     return image
   }
   const typed = compatFaults.compatFaultToTypedError(fault)
+  if (typed == "authentication_failed") {
+    refusedBy(target, fault, clock.now())
+  }
   const words = compatFaults.compatTerminalFaultText({ providerLabel: label, authRemedy: remedy.auth ?? compatCallModel.SLOT_HINT, billingRemedy: remedy.billing, dialect, requestUrl: `${target.plain ?? false ? "http" : "https"}://${target.host}:${target.port}${target.path}`, recovery }, fault, typed, clock.now())
   return unknownModel({ ...fault, kind: compatFaults.faultKindOf(typed, fault), message: words })
 }
