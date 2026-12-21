@@ -30,7 +30,12 @@ function home(): string | null uses files, shell {
 }
 
 function namedHome(): string | null uses files, shell {
-  return homeOf(primaryHome(), homePin())
+  return runnerHome() ?? homeOf(primaryHome(), homePin())
+}
+
+function runnerHome(): string | null uses shell {
+  const given = flagRegistry.flagEnv("MERCURY_CLOUD_HOME") ?? ""
+  return given == "" ? null : given
 }
 
 function writesHome(): string | null uses shell {
