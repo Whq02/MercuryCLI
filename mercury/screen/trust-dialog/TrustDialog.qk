@@ -27,17 +27,17 @@ function trustCard(inner: int, tight: int, selected: int, tone: int, folder: str
   }
   content = [...content, ...gap]
   if (tight == 0) {
-    for (const line of wrap.lines("Trust a folder only if you know what is in it: its settings can run hooks and helper commands, and its files can carry instructions for the model.", body)) {
+    for (const line of wrap.lines("The settings of a folder can run commands, and its files can contain instructions for the model. Do not trust a folder from an unknown source.", body)) {
       content.push(line)
     }
     content.push("")
   }
   if (tight < 3) {
-    content.push("Mercury reads, edits and runs files here.")
+    content.push("With yes, Mercury can read, edit and run files here.")
   }
   if (tight == 0 && grantRoot != configProjectConfig.normalizePathForConfigKey(folder)) {
     content.push("")
-    for (const line of wrap.lines(`This folder is inside a repository \u{2014} trusting it covers the whole repository at ${grantRoot}, including its other folders and worktrees.`, body)) {
+    for (const line of wrap.lines(`This folder is in a repository. Your answer applies to the full repository at ${grantRoot}, with all its folders and worktrees.`, body)) {
       content.push(line)
     }
   }

@@ -8,16 +8,16 @@ function optionsOf(errors: validation.ValidationError[], removable: bool): strin
   const hard = errors.some(isHardError)
   const allKept = errors.filter(error => error.kept == true).length == errors.length
   const continueOption = [allKept ? "Continue" : "Continue without these settings", "continue"]
-  const exitOption = ["Exit and fix manually", "exit"]
-  const removeOptions = removable ? [["Remove these fields and continue", "remove"]] : []
+  const exitOption = ["Exit. Then repair the file yourself", "exit"]
+  const removeOptions = removable ? [["Remove these fields, then continue", "remove"]] : []
   return hard ? [exitOption].concat(removeOptions).concat([continueOption]) : removeOptions.concat([continueOption, exitOption])
 }
 
 function footerText(errors: validation.ValidationError[], removable: bool): string {
   const hard = errors.some(isHardError)
   const kept = errors.filter(error => error.kept == true).length
-  const skip = hard ? "A file with an error is left out whole; none of its settings are in effect." : kept == errors.length ? "The rules listed above stay in force as written; the rest of the file is in effect." : kept > 0 ? "The rules marked \"stays in force\" stay as written; the other values listed were skipped; the rest of the file is in effect." : "The values listed above were skipped; the rest of the file is in effect."
-  return removable ? `${skip} Removing deletes the unrecognized fields from the file where they sit and keeps every other setting.` : skip
+  const skip = hard ? "Mercury does not use a file that has an error. None of its settings apply." : kept == errors.length ? "The rules in this list apply as written. The rest of the file also applies." : kept > 0 ? "The rules with the words \"stays in force\" apply as written. Mercury skips the other values in this list. The rest of the file applies." : "Mercury skips the values in this list. The rest of the file applies."
+  return removable ? `${skip} If you remove them, Mercury deletes only the unknown fields from the file.` : skip
 }
 
 function body(errors: validation.ValidationError[], removable: bool, selected: int, width: int): string[] {

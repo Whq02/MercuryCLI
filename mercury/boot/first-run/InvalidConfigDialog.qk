@@ -5,25 +5,25 @@ type Choice = { label: string, value: "restore" | "exit" | "reset" }
 function choices(backupPath: string | null): Choice[] uses files {
   let out: Choice[] = []
   if (backupPath != null) {
-    out.push({ label: `Restore the newest backup (${paths.basename(filesPath.style(), backupPath)})`, value: "restore" })
+    out.push({ label: `Restore the last valid copy (${paths.basename(filesPath.style(), backupPath)})`, value: "restore" })
   }
-  out.push({ label: "Exit and fix the file by hand", value: "exit" })
-  out.push({ label: "Reset it to the default configuration (discards account, trust grants, project records)", value: "reset" })
+  out.push({ label: "Exit. Then repair the file yourself", value: "exit" })
+  out.push({ label: "Start with a new configuration. This removes your account, your trusted folders and your project records", value: "reset" })
   return out
 }
 
 function body(failure: globalConfig.ConfigParseFailure, backupPath: string | null, selected: int, width: int): string[] uses files {
   const t = useMercuryTokens.tokens()
   const inner = width - 4
-  let content = [color.bold("Configuration file is corrupted", t.failure), ""]
-  for (const line of wrap.lines(`The configuration file at ${style.bold(failure.filePath)} could not be parsed:`, inner)) {
+  let content = [color.bold("Mercury cannot read its configuration file", t.failure), ""]
+  for (const line of wrap.lines(`The file ${style.bold(failure.filePath)} has an error:`, inner)) {
     content.push(line)
   }
   for (const line of wrap.lines(failure.message, inner)) {
     content.push(ThemedText.dimColor(line))
   }
   if (backupPath != null) {
-    for (const line of wrap.lines(`The newest good copy is at ${style.bold(backupPath)} \u{2014} restoring it keeps your account, trust grants and project records.`, inner)) {
+    for (const line of wrap.lines(`The last valid copy is ${style.bold(backupPath)}. It has your account, your trusted folders and your project records.`, inner)) {
       content.push(line)
     }
   }
@@ -128,11 +128,11 @@ function quarantineBeforeReset(filePath: string): string | null uses files, shel
 function restored(failure: globalConfig.ConfigParseFailure, backupPath: string): int uses files, shell, screen, clock {
   try {
     const quarantinePath = globalConfig.restoreConfigFromBackup(failure.filePath, backupPath)
-    const kept = quarantinePath != null ? ` \u{2014} the corrupt bytes are kept at ${quarantinePath}` : ""
-    screen.error(`${product.binaryName()}: the configuration was restored from ${backupPath}${kept}. Start Mercury again.`)
+    const kept = quarantinePath != null ? `. The old file is now ${quarantinePath}` : ""
+    screen.error(`${product.binaryName()}: Mercury restored the configuration from ${backupPath}${kept}. Start Mercury again.`)
     return 0
   } catch (e: files.NotFound | files.Denied) {
-    screen.error(`${product.binaryName()}: the restore from ${backupPath} failed (${e.path} could not be read or written) \u{2014} the file is unchanged; copy it by hand: cp "${backupPath}" "${failure.filePath}"`)
+    screen.error(`${product.binaryName()}: Mercury cannot restore ${backupPath}, because it cannot read or write ${e.path}. The file did not change. To copy it yourself, run: cp "${backupPath}" "${failure.filePath}"`)
     return 1
   }
 }
@@ -142,11 +142,11 @@ function reset(failure: globalConfig.ConfigParseFailure): int uses files, shell,
   try {
     files.write(failure.filePath, `${slowOperations.jsonStringify({ kind: "map", map: globalConfig.createDefaultGlobalConfig() }, 2)}\n`)
   } catch (e: files.NotFound | files.Denied) {
-    screen.error(`${product.binaryName()}: the reset could not write ${failure.filePath} (${e.path} could not be written) \u{2014} the file is unchanged; fix or replace it by hand.`)
+    screen.error(`${product.binaryName()}: Mercury cannot write ${e.path}. The file ${failure.filePath} did not change. Repair or replace it yourself.`)
     return 1
   }
-  const kept = quarantinePath != null ? ` \u{2014} the corrupt bytes are kept at ${quarantinePath}` : ""
-  screen.error(`${product.binaryName()}: the configuration was reset to defaults${kept}.`)
+  const kept = quarantinePath != null ? `. The old file is now ${quarantinePath}` : ""
+  screen.error(`${product.binaryName()}: the configuration is new now${kept}.`)
   return 0
 }
 
@@ -155,8 +155,8 @@ function showInvalidConfigDialog(failure: globalConfig.ConfigParseFailure, inter
   if (!interactive || !screen.raw(shutdownRestoration.cleanupTerminalModes())) {
     let lines = [`Configuration error in ${failure.filePath}: ${failure.message}`]
     if (backupPath != null) {
-      lines.push(`A backup file exists at: ${backupPath}`)
-      lines.push(`You can restore it by running: cp "${backupPath}" "${failure.filePath}"`)
+      lines.push(`The last valid copy is: ${backupPath}`)
+      lines.push(`To restore it, run: cp "${backupPath}" "${failure.filePath}"`)
     }
     screen.error(lines.join("\n"))
     return 1

@@ -28,10 +28,10 @@ function ProjectSettingsChangedDialog(folder: string, changes: projectConsent.Co
   const t = useMercuryTokens.tokens()
   let out = [color.bold(wrap.clip(`Project settings changed${itemGap.GAP}${hiddenCodePoints.escapeControlCharacters(folder, false)}`, max(1, columns), "\u{2026}"), t.textPrimary)]
   if (!fits(changes, rows)) {
-    painted(out, `Enlarge the terminal to see every change before approving${itemGap.GAP}esc keeps the approved settings`, columns, t.warning)
+    painted(out, `Make the window larger to see every change${itemGap.GAP}esc keeps the approved settings`, columns, t.warning)
     return out
   }
-  painted(out, "These are not the settings you approved. Nothing below applies until you say so; the approved ones keep applying.", columns, t.textSecondary)
+  painted(out, "These settings are different from the settings that you approved. Until you approve them, the old settings apply.", columns, t.textSecondary)
   for (const line of changeRows(changes)) {
     painted(out, line, columns, t.textSecondary)
   }

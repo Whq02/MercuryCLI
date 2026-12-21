@@ -19,11 +19,11 @@ type Board = {
   depth: style.Depth,
 }
 
-const THEME_ROWS = [["true-black", `True Black${itemGap.GAP}a pure black background`], ["dark", `Oasis dark${itemGap.GAP}the same palette on the Oasis background`], ["mono", `Black and white${itemGap.GAP}no colour at all`]]
+const THEME_ROWS = [["true-black", `True Black${itemGap.GAP}a pure black background`], ["dark", `Oasis dark${itemGap.GAP}the same colours on the Oasis background`], ["mono", `Black and white${itemGap.GAP}no colours`]]
 
 const THEME_BUBBLE = "Choose your theme"
 
-const THEME_TAGLINE = "Your theme applies throughout Mercury. Status colours stay the same in the two colour themes; Black and white paints none."
+const THEME_TAGLINE = "The theme applies to every screen of Mercury. You can set a different one later with /appearance."
 
 const THEME_FILE = "helm.tsx"
 
@@ -33,11 +33,11 @@ const GUARDRAILS_TITLE = "Guardrails"
 
 const TERMINAL_TITLE = "Terminal keys"
 
-const TERMINAL_APPLE_TWEAK = "Mercury can make Option+Enter add a new line and silence Terminal's bell. Yes writes those two keys into Terminal's own settings for every profile, with a backup kept beside them; Terminal needs a restart afterwards."
+const TERMINAL_APPLE_TWEAK = "With yes, option+enter adds a new line, and the bell of Terminal is silent. Mercury writes this into the settings of Terminal and keeps a copy of the old file. Restart Terminal after this."
 
-const TERMINAL_TWEAK = "Mercury can bind Shift+Enter in this terminal so the key adds a new line. Yes writes one keybinding into this terminal's own settings file, with a backup kept beside it."
+const TERMINAL_TWEAK = "With yes, shift+enter adds a new line in this terminal. Mercury writes one key into the settings file of the terminal and keeps a copy of the old file."
 
-const TERMINAL_ROWS = ["yes, set it up", "not now"]
+const TERMINAL_ROWS = ["yes", "not now"]
 
 const RAIL_LABELS: Map<string, string> = { theme: "theme", provider: "sign in", "api-key": "key", guardrails: "guardrails", terminal: "terminal", trust: "trust" }
 
@@ -230,9 +230,9 @@ function apiKeyCard(select: Select.State, tail: string, inner: int, columns: int
   const t = useMercuryTokens.tokens()
   const body = inner - 4
   const options = Select.view(select, Select.props(keyOptions()), columns, body)
-  const title = color.bold("An Anthropic API key is set in your environment", t.warning)
+  const title = color.bold("Your environment contains an Anthropic API key", t.warning)
   const key = `ANTHROPIC_API_KEY: ${style.paint(`sk-ant-\u{2026}${tail}`, { ...style.plain(), bold: true })}`
-  const question = "Use this key for Anthropic usage-based billing?"
+  const question = "Use this key? Anthropic then charges you for each request."
   const content = 8 + options.length <= room ? [title, "", key, "", question, "", ...options] : 5 + options.length <= room ? [title, key, question, ...options] : [title, key, ...options]
   let boxed = [color.paint(`\u{256d}${"\u{2500}".repeat(inner - 2)}\u{256e}`, t.warning)]
   for (const line of content) {
@@ -262,8 +262,8 @@ function guardrailsBody(inner: int): string[] {
   return [
     color.bold(GUARDRAILS_TITLE, t.textPrimary),
     "",
-    ...guardrail("Mercury can be wrong.", " Check its edits, and read a command before you run it.", inner),
-    ...guardrail("What Mercury reads can carry instructions for the model.", " Work in folders you know.", inner),
+    ...guardrail("Mercury can make errors.", " Read its edits. Read each command before you approve it.", inner),
+    ...guardrail("A file that Mercury reads can contain instructions for the model.", " Use Mercury only in folders that you trust.", inner),
     "",
     color.paint(" \u{25b8} continue", t.textPrimary),
   ]
