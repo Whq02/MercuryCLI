@@ -29,7 +29,7 @@ function start(): Transcript {
 }
 
 function enter(mut state: AppStateStore.AppState) {
-  state.transcript = { ...start(), frozen: state.history.length, before: state.messages.scroll }
+  state.transcript = { ...start(), frozen: CrewmateTranscript.TranscriptSwap(state).history.length, before: state.messages.scroll }
   state.messages.expanded = true
 }
 

@@ -169,9 +169,10 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
     s.interacted = now
     const covered = composer.covered(s.state.composer)
     if (!covered && s.state.messages.expanded) {
-      let looking = s.state
+      let looking = CrewmateTranscript.TranscriptSwap(s.state)
       const took = useChatSearch.press(looking, heard, s.pane.width, height)
-      s.state = looking
+      s.state.transcript = looking.transcript
+      s.state.messages = looking.messages
       if (took) {
         continue
       }
