@@ -1,6 +1,5 @@
 const IDLE = 500
 const HELD = 30
-const PASTE = 1048576
 
 type Landing = { kind: "new" | "open" | "quit" | "chat", record: string, dir: string, entered?: bool }
 
@@ -22,7 +21,6 @@ type Face = {
   actionAt: Map<int, int>,
   chips: splashCore.Chips,
   stripHint: string,
-  keyMapHint: string,
   modelDefaultDoor: bool,
   motion: bool,
   info: int,
@@ -55,14 +53,6 @@ function birthReceipt(f: Face): string {
   return latest != null && (latest.seq > f.warnSeq || f.warnInitial) ? latest.receipt.text : ""
 }
 
-function faceKeyMapHintOf(stripHint: string, modelDefaultDoor: bool): string {
-  if (!modelDefaultDoor) {
-    return stripHint
-  }
-  const phrase = `m ${sessionDefaultsKey.SESSION_DEFAULTS_KEY_HINT}`
-  return stripHint == "" ? phrase : `${stripHint}${itemGap.GAP}${phrase}`
-}
-
 function chipsOf(cwd: string): splashCore.Chips uses files, shell, secrets {
   const dir = bootCardFacts.projectDisplayName(cwd)
   const chosen = engineModel.getUserSpecifiedModelSetting()
@@ -78,7 +68,7 @@ function compactOf(columns: int, rows: int): bool {
 }
 
 function composed(f: Face, core: splashCore.Core, columns: int, rows: int, selected: int, glow: splashCore.Phase | null, cardRows: rowActions.BootRow[]): face.Composition {
-  return face.bootSplashCompositionOf({ isCompact: compactOf(columns, rows), composedRows: cardRows, selectedIndex: selected, core, columns, rows, modelDefaultDoor: f.modelDefaultDoor, stripHint: f.stripHint, wordGlow: glow, updateLine: f.updateLine, chips: f.chips, plainWhy: "", keyMapHint: f.keyMapHint })
+  return face.bootSplashCompositionOf({ isCompact: compactOf(columns, rows), composedRows: cardRows, selectedIndex: selected, core, columns, rows, stripHint: f.stripHint, wordGlow: glow, updateLine: f.updateLine, chips: f.chips, plainWhy: "" })
 }
 
 function artAlone(line: string): bool {
@@ -114,7 +104,7 @@ function ansi16(rgb: int): int {
 }
 
 function composedRows(f: Face, columns: int, rows: int): rowActions.BootRow[] {
-  const base = rowActions.assembleCardRows(continueTarget(f.facts), true, f.chatBoot ? null : { ctx: rowActions.concourseRowCtx(true, f.plainWhy, f.liveCount), dim: false }, "")
+  const base = rowActions.assembleCardRows(continueTarget(f.facts), true, f.chatBoot ? null : { ctx: rowActions.concourseRowCtx(true, f.plainWhy, f.liveCount), dim: false }, "", f.modelDefaultDoor)
   return rowActions.withProfilesRow(base, (more: rowActions.BootRow[]): bool => composition(f, columns, rows, 0, null, more).boxed)
 }
 
@@ -168,8 +158,8 @@ function paint(mut f: Face, now: int) uses screen, files, shell {
       lines.push(wrap.clip("  " + splashCore.faint(f.core) + note + splashCore.R, columns, "\u{2026}"))
       continue
     }
-    if (i == rows - 1 && built.lastRowFree && (f.keyMapHint != "" || f.updateLine != null)) {
-      const bottom = face.bottomRowWithNotice(f.core, columns, f.keyMapHint, f.updateLine, false) ?? (f.keyMapHint != "" ? face.keyMapRow(f.core, f.keyMapHint) : "")
+    if (i == rows - 1 && built.lastRowFree && (f.stripHint != "" || f.updateLine != null)) {
+      const bottom = face.bottomRowWithNotice(f.core, columns, f.stripHint, f.updateLine, false) ?? (f.stripHint != "" ? face.keyMapRow(f.core, f.stripHint) : "")
       lines.push(compact ? wrap.clip(bottom, columns, "\u{2026}") : bottom)
       continue
     }
@@ -234,13 +224,16 @@ function pending(mut f: Face, words: string) uses files, shell, screen, clock {
   paint(f, clock.now())
 }
 
+function startSession(mut f: Face) uses files, shell, screen, clock {
+  pending(f, "starting a session\u{2026}")
+  f.landing = { kind: "new", record: "", dir: "" }
+}
+
 function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell, screen, network, clock, random, secrets {
   const outcome = rowActions.runRowOf(f.facts, row)
   switch (outcome.kind) {
-    case "chat": {
-      pending(f, "starting a session\u{2026}")
-      f.landing = { kind: "new", record: "", dir: "" }
-    }
+    case "chat":
+      startSession(f)
     case "open": {
       if (!grounded(f, outcome.dir)) {
         return
@@ -269,6 +262,8 @@ function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell, scr
         f.concourse = true
       } else if (outcome.door == "logins") {
         f.logins = true
+      } else if (outcome.door == "model") {
+        f.picker = DefaultPicker.open(pickerSlot())
       } else {
         f.profiles = true
       }
@@ -319,6 +314,14 @@ function pressPicker(mut f: Face, mut picker: DefaultPicker.DefaultPick, key: ke
     f.loginsFamily = picker.signIn ?? ""
     f.logins = true
   }
+}
+
+function writes(f: Face, key: keys.Key): bool {
+  if (key.name == "paste" || (key.name == "text" && !key.ctrl && !key.alt)) {
+    return true
+  }
+  const bound = keysResolver.resolveKeyWithChordState(key, ["Chat"], KeybindingProviderSetup.bindings(f.system), [])
+  return bound.type == "match" && bound.action == "chat:imagePaste"
 }
 
 function press(mut f: Face, key: keys.Key, now: int) uses files, shell, screen, network, clock, secrets, random {
@@ -387,16 +390,11 @@ function press(mut f: Face, key: keys.Key, now: int) uses files, shell, screen, 
     }
     return
   }
-  if (key.name != "text" || key.ctrl || key.alt) {
-    return
-  }
-  if (key.text == "o" && !f.chatBoot) {
-    f.concourse = true
-  } else if (key.text == "m" && f.modelDefaultDoor) {
-    f.picker = DefaultPicker.open(pickerSlot())
+  if (writes(f, key)) {
+    keyCarry.keep([key])
+    startSession(f)
   }
 }
-
 
 function grounded(mut f: Face, dir: string): bool uses files, shell, screen {
   if (dir == "" || dir == processState.getOriginalCwd()) {
@@ -418,7 +416,7 @@ function visitLogins(mut f: Face) uses files, shell, screen, network, clock, ran
   f.concourse = f.loginsBack
   f.loginsBack = false
   f.previous = compositor.start()
-  f.reader = keys.start(PASTE)
+  f.reader = keys.start(chat.PASTE)
   f.facts = bootCardFacts.scanBootFaceFacts(processState.getOriginalCwd(), processState.getSessionId(), clock.now())
   f.chips = chipsOf(processState.getOriginalCwd())
   f.began = clock.now()
@@ -430,7 +428,7 @@ function visitProfiles(mut f: Face) uses files, shell, screen, clock, random, se
     f.landing = { kind: "quit", record: "", dir: "" }
   }
   f.previous = compositor.start()
-  f.reader = keys.start(PASTE)
+  f.reader = keys.start(chat.PASTE)
   f.began = clock.now()
 }
 
@@ -446,7 +444,7 @@ function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, 
     f.note = `sessions stopped: ${ErrorOverview.summarize(e.what)} at ${e.at}`
   }
   f.previous = compositor.start()
-  f.reader = keys.start(PASTE)
+  f.reader = keys.start(chat.PASTE)
   f.liveCount = queries.countLiveConcourseWorkers()
   match (landing.kind) {
     "quit" => f.landing = { kind: "quit", record: "", dir: "" },
@@ -509,13 +507,12 @@ function start(now: int, overChat: bool, ready: Home | null = null): Face uses f
     hover: -1,
     exitUntil: 0,
     exitKey: "Ctrl-C",
-    reader: keys.start(PASTE),
+    reader: keys.start(chat.PASTE),
     previous: compositor.start(),
     fed: now,
     actionAt: new Map(),
     chips: home.chips,
     stripHint,
-    keyMapHint: faceKeyMapHintOf(stripHint, home.modelDefaultDoor),
     modelDefaultDoor: home.modelDefaultDoor,
     motion: home.motion,
     info: tokens.info,
@@ -549,20 +546,26 @@ function BootSplashScreen(refused: string = ""): Landing uses files, shell, scre
     return { kind: "new", record: "", dir: "" }
   }
   screen.write(compositor.enter() + keys.mouseOn() + paste.on())
-  earlyInput.captureBeforeFirstScreen()
+  const early = earlyInput.captureBeforeFirstScreen()
   const editor = spawn Chat.prepareRoot()
   let f = start(clock.now(), false)
+  f.reader = early.reader
+  keyCarry.keep(early.rest)
   if (refused != "") {
     refuse(f, refused)
   }
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
   startupProfiler.profileCheckpoint("home_facts_ready")
-  paint(f, clock.now())
+  if (early.typed && refused == "" && !concourseAtBoot(f.liveCount)) {
+    f.landing = { kind: "new", record: "", dir: "" }
+  } else {
+    paint(f, clock.now())
+  }
   startupProfiler.profileCheckpoint("home_frame_visible")
   ensureDaemon.ensureAtBoot()
   f.root = await editor
   startupProfiler.profileCheckpoint("home_editor_ready")
-  f.concourse = f.concourse || concourseAtBoot(f.liveCount)
+  f.concourse = f.concourse || (f.landing == null && concourseAtBoot(f.liveCount))
   const landing = faceLoop(f)
   if (landing.kind == "quit") {
     oasisBg.finishTerminal()
@@ -668,6 +671,9 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
     caughtPicker(f)
     visits(f)
   }
+  let reader = f.reader
+  keyCarry.finish(reader)
+  f.reader = reader
   return f.landing ?? { kind: "quit", record: "", dir: "" }
 }
 

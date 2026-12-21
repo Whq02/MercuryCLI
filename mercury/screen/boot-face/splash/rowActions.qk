@@ -6,7 +6,7 @@ type ConcourseRow = { ctx: string, dim: bool }
 
 type Outcome = { kind: "none" | "chat" | "open" | "door", record: string, dir: string, door: string }
 
-function assembleCardRows(continueTarget: ContinueTarget | null, menuAvailable: bool, concourse: ConcourseRow | null, loginsCtx: string): BootRow[] {
+function assembleCardRows(continueTarget: ContinueTarget | null, menuAvailable: bool, concourse: ConcourseRow | null, loginsCtx: string, modelDefaultDoor: bool): BootRow[] {
   let rows: BootRow[] = [{ key: "new", label: "New Session", ctx: "start fresh here", dim: false }]
   if (continueTarget != null) {
     rows.push({ key: "continue", label: "Continue Last", ctx: continueTarget.cross ? `in ${continueTarget.base}` : `${continueTarget.base}${itemGap.GAP}${splashCore.fmtAge(continueTarget.ageMs)}`, dim: false })
@@ -16,6 +16,9 @@ function assembleCardRows(continueTarget: ContinueTarget | null, menuAvailable: 
   }
   if (concourse != null) {
     rows.push({ key: "concourse", label: "Session Manager", ctx: concourse.ctx, dim: concourse.dim })
+  }
+  if (modelDefaultDoor) {
+    rows.push({ key: "model", label: "Default Model", ctx: "", dim: false })
   }
   return rows
 }
@@ -58,7 +61,7 @@ function runRowOf(facts: bootCardFacts.BootCardFacts, row: BootRow | null): Outc
       }
       return { kind: "open", record, dir: target.dir, door: "" }
     }
-    case "logins", "concourse", "profiles":
+    case "logins", "concourse", "model", "profiles":
       return { kind: "door", record: "", dir: "", door: row.key }
   }
   return nothing
