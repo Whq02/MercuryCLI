@@ -487,6 +487,7 @@ function linkOutput(name: string) uses files, shell, random {
     files.write(path, "") catch {
       return
     }
+    files.chmod(path, 0o600) catch {}
     awaitTranscript(path, transcript)
   }
   outputAt(name, path)
@@ -503,12 +504,10 @@ function landOutput(taskId: string) uses files, shell, random {
     return
   }
   files.remove(path) catch {}
-  const linked = catch files.link(transcript, path)
-  if (!linked.ok) {
-    files.copy(transcript, path) catch {
-      return
-    }
+  files.copy(transcript, path) catch {
+    return
   }
+  files.chmod(path, 0o600) catch {}
   transcriptLanded(path)
 }
 
