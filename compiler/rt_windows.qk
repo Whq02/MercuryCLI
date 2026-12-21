@@ -3227,6 +3227,18 @@ function stopping(h: block, seconds: int): int {
   return 0
 }
 
+function writer(h: block): int {
+  return -1
+}
+
+function writable(h: block, fd: handle, ms: number): int {
+  return 1
+}
+
+function offer(fd: handle, ptr: block, size: number): int {
+  return bare(fd, ptr, size)
+}
+
 function suspend(h: block, number: int): int {
   return h - h + number - number
 }

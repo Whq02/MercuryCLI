@@ -80,7 +80,7 @@ function done(h: block, operation: number, a: int, b: int): int {
     case 14:
       return rt_fileops.list(h, a)
     case 15:
-      return rt_stream.written(1, rt_stream.send(1, a + layout.TEXT, load(a + layout.LENGTH)))
+      return rt_stream.written(1, rt_screen.send(h, a + layout.TEXT, load(a + layout.LENGTH)))
     case 111:
       rt_os.controls(2)
       return rt_stream.written(2, rt_stream.send(2, a + layout.TEXT, load(a + layout.LENGTH)))

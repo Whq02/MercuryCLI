@@ -250,6 +250,20 @@ function bare(fd: handle, ptr: block, size: number): int {
   return write(fd, ptr, size)
 }
 
+function writer(h: block): int {
+  return high(syscall(OPEN, HERE, literal("/proc/self/fd/1") + layout.TEXT, 0x80901, 0, 0, 0))
+}
+
+function writable(h: block, fd: handle, ms: number): int {
+  const cell = stackBytes(24)
+  store(cell, fd | 4 << 32)
+  return waitMany(h, cell, 1, ms) > 0 ? 1 : 0
+}
+
+function offer(fd: handle, ptr: block, size: number): int {
+  return write(fd, ptr, size)
+}
+
 function controls(fd: handle): int {
   return 0
 }

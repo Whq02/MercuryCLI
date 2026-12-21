@@ -7,6 +7,8 @@ const VIEWPORT = 88
 const RESIZE = 96
 const KEPT = 104
 const ENDING = 112
+const OUT = 120
+const LEAVE_WAITS = 4
 const FRAME_MS = 16
 const ENDS_WITHIN_S = 5
 const NOTICE_MS = 250
@@ -14,7 +16,7 @@ const NOTICE_MS = 250
 function state(h: block): int {
   let current = load(h + layout.SCREEN)
   if (current == 0) {
-    current = rt_heap.alloc(h, ENDING + 8)
+    current = rt_heap.alloc(h, OUT + 8)
     store(current + RESUMED, 0)
     store(current + CONSOLE_BUFFER, 0)
     store(current + VIEWPORT, 0)
@@ -253,6 +255,10 @@ function raw(h: block, leave: text): int {
   rt_bytes.copy(kept + layout.TEXT + size, off + layout.TEXT, OFF)
   store(state + 48, kept)
   store(state + 56, rt_os.guard(h, load(state + 40), kept))
+  if (load(state + OUT) == 0) {
+    const out = rt_os.writer(h)
+    store(state + OUT, out < 0 ? 0 : out + 1)
+  }
   if (load(h + layout.ASKED) == 0) {
     rt_os.signalled(h)
     store(state + WATCHING, 1)
@@ -272,7 +278,9 @@ function bare(h: block): int {
   if (saved != 0) {
     const leave = load(state + 48)
     store(state + 40, 0)
-    rt_os.bare(1, leave + layout.TEXT, load(leave + layout.LENGTH))
+    if (!leaving(h, state, leave + layout.TEXT, load(leave + layout.LENGTH))) {
+      rt_os.bare(1, leave + layout.TEXT, load(leave + layout.LENGTH))
+    }
     rt_os.screen(0, saved, 2)
     rt_os.unguard(h, load(state + 56))
   }
@@ -289,7 +297,9 @@ function back(h: block, less: int): int {
   if (saved != 0) {
     const leave = load(state + 48)
     store(state + 40, 0)
-    rt_stream.send(1, leave + layout.TEXT, load(leave + layout.LENGTH) - less)
+    if (!leaving(h, state, leave + layout.TEXT, load(leave + layout.LENGTH) - less)) {
+      rt_stream.send(1, leave + layout.TEXT, load(leave + layout.LENGTH) - less)
+    }
     rt_os.screen(0, saved, 2)
     rt_os.unguard(h, load(state + 56))
     rt_heap.free(h, leave)
@@ -303,6 +313,50 @@ function back(h: block, less: int): int {
     }
   }
   return 0
+}
+
+function send(h: block, ptr: block, size: number): int {
+  const state = h == 0 ? 0 : load(h + layout.SCREEN)
+  let done = 0
+  while (done < size) {
+    const out = state == 0 ? 0 : load(state + OUT)
+    if (out == 0) {
+      return rt_stream.send(1, ptr + done, size - done)
+    }
+    const wrote = rt_os.offer(out - 1, ptr + done, size - done)
+    if (wrote > 0) {
+      done += wrote
+    } else if (wrote == -11) {
+      rt_os.writable(h, out - 1, NOTICE_MS)
+      noticed(h)
+    } else {
+      return -1
+    }
+  }
+  return 0
+}
+
+function leaving(h: block, state: block, ptr: block, size: number): bool {
+  const out = load(state + OUT)
+  if (out == 0) {
+    return false
+  }
+  store(state + OUT, 0)
+  let done = 0
+  let waits = 0
+  while (done < size && waits < LEAVE_WAITS) {
+    const wrote = rt_os.offer(out - 1, ptr + done, size - done)
+    if (wrote > 0) {
+      done += wrote
+    } else if (wrote == -11) {
+      rt_os.writable(h, out - 1, NOTICE_MS)
+      waits += 1
+    } else {
+      waits = LEAVE_WAITS
+    }
+  }
+  rt_os.close(out - 1)
+  return true
 }
 
 function ending(h: block, number: int): int {

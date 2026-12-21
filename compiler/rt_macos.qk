@@ -155,6 +155,25 @@ function bare(fd: handle, ptr: block, size: number): int {
   return write(fd, ptr, size)
 }
 
+function writer(h: block): int {
+  const path = stackBytes(1024)
+  if (syscall(92, 1, 50, path, 0, 0, 0) < 0) {
+    return -1
+  }
+  return lift(syscall(5, path, 0x1020005, 0, 0, 0, 0))
+}
+
+function writable(h: block, fd: handle, ms: number): int {
+  const cell = stackBytes(8)
+  store(cell, fd | 4 << 32)
+  return retry(230, cell, 1, ms) > 0 ? 1 : 0
+}
+
+function offer(fd: handle, ptr: block, size: number): int {
+  const sent = write(fd, ptr, size)
+  return sent == -35 ? -11 : sent
+}
+
 function controls(fd: handle): int {
   return 0
 }
