@@ -21,7 +21,7 @@ type Turning = {
   record: string
 }
 
-type Decision = "go" | "again" | "end"
+type Decision = "go" | "again" | "end" | "halt"
 
 function unrecorded(): Turning {
   return { tracking: null, episode: overflowRecovery.freshOverflowEpisode(), pending: null, advance: { lastFiredTurn: null, rearmed: true }, entries: [], now: "", rules: [], asked: [], openerAt: -1, ledger: null, recorded: 0, turn: 0, record: "" }
@@ -254,6 +254,9 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
   session.fold.pending = null
   const result = asked.result
   const refusal = asked.refusal
+  if (result == null && crew.halted(seat)) {
+    return "halt"
+  }
   if (asked.rapidRefillBreakerTripped) {
     notice(seat, `${autoFold.autoFoldThrashMessage()} ${autoFold.rapidRefillPauseText(nonInteractive)}`, request.history.length)
   }
