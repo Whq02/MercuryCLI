@@ -167,7 +167,9 @@ function sessionLoad(params: json.Value): json.Value uses files, shell, screen, 
   let transcript: string | null = null
   try {
     transcript = files.read(transcriptPath)
-  } catch (e: FileError) {
+  } catch (e: files.Denied) {
+    fail internal(`session '${requested}' cannot be loaded: cannot open the record ${transcriptPath}: permission denied`)
+  } catch (e: files.NotFound) {
   }
   if (transcript == null && savedMode == null) {
     fail internal(`unknown session '${requested}' — no transcript or saved mode exists for it here`)
