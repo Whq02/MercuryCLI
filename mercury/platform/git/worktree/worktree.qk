@@ -9,6 +9,7 @@ const CARRY_LISTING_TIMEOUT_MS = 600000
 const CREWMATE_LANE_HEX_SLUG = regex.compile("^agent-a[0-9a-f]{7,32}$", "")
 const CREWMATE_LANE_SLUG = regex.compile("^agent-a[0-9a-z]{7}$", "")
 const LANE_MARKER_FILENAME = "WORKTREE_LANE"
+const WORKTREES_FOLDER = "worktrees"
 const EPHEMERAL_SLUG_PATTERNS = [
   regex.compile("^agent-a[0-9a-f]{7,32}$", ""),
   regex.compile("^parcel-[0-9a-f]{6,32}$", ""),
@@ -87,7 +88,7 @@ function log(message: string, level: debugLog.DebugLogLevel) uses files, shell, 
 }
 
 function worktreesHome(root: string): string uses files {
-  return projectConfig.projectLocalPath(root, "worktrees")
+  return projectConfig.projectLocalPath(root, WORKTREES_FOLDER)
 }
 
 function flattenSlug(slug: string): string {
@@ -172,7 +173,8 @@ function resolvedCommit(ref: string, cwd: string): string uses files, shell fail
   return sha
 }
 
-function makeHome(home: string) uses files fails WorktreeError {
+function makeHome(repoRoot: string) uses files fails WorktreeError {
+  const home = worktreesHome(repoRoot)
   try {
     folders.make(home)
   } catch (e: NotFound) {
@@ -180,11 +182,11 @@ function makeHome(home: string) uses files fails WorktreeError {
   } catch (e: Denied) {
     fail WorktreeError { message: prompts.lspNoAccess("mkdir", home) }
   }
+  gitFilesystem.excludeFromGit(repoRoot, [`/${projectConfig.MERCURY_PROJECT_DIR}/${WORKTREES_FOLDER}/`])
 }
 
 function createOrResumeWorktreeNow(repoRoot: string, slug: string, options: CreateOrResumeOptions): CreateOrResumeResult uses files, shell, clock, random, screen fails WorktreeError {
   const worktreePath = worktreePathForSlug(repoRoot, slug)
-  const home = worktreesHome(repoRoot)
   const baseCwd = options.baseFrom ?? repoRoot
   const at = options.at
   if (at != null) {
@@ -203,7 +205,7 @@ function createOrResumeWorktreeNow(repoRoot: string, slug: string, options: Crea
       }
       fail WorktreeError { message: `The worktree ${worktreePath} already exists at ${existingHead.slice(0, 12)}, not at ${resolvedSha.slice(0, 12)}` }
     }
-    makeHome(home)
+    makeHome(repoRoot)
     const add = runWorktreeAdd(["worktree", "add", "--detach", worktreePath, resolvedSha], repoRoot)
     if (add.code != 0) {
       fail WorktreeError { message: `git worktree add failed: ${add.stderr.trim()}` }
@@ -233,7 +235,7 @@ function createOrResumeWorktreeNow(repoRoot: string, slug: string, options: Crea
     }
     return { worktreePath, worktreeBranch, headCommit: base ?? existingHead, existed: true }
   }
-  makeHome(home)
+  makeHome(repoRoot)
   let baseCommit = ""
   let baseBranch: string | null = null
   const prNumber = options.prNumber
@@ -790,36 +792,8 @@ function hideLinksFromGit(repoRoot: string, worktreePath: string, sourceRoot: st
   if (toHide.length == 0) {
     return
   }
-  const gitDir = gitFilesystem.resolveGitDir(repoRoot)
-  if (gitDir == null) {
-    return
-  }
-  const excludePath = join(gitFilesystem.getCommonDir(gitDir) ?? gitDir, "info/exclude")
-  let existing = ""
-  try {
-    existing = files.read(excludePath)
-  } catch (e: NotFound) {
-  } catch (e: Denied) {
-    log(`worktree exclude read failed: Error: EACCES: permission denied, open '${excludePath}'`, "warn")
-    return
-  }
-  let existingLines = existing.split("\n").map(line => line.endsWith("\r") ? line.slice(0, line.length - 1) : line)
-  let additions: string[] = []
-  for (const line of toHide) {
-    if (!existingLines.includes(line)) {
-      existingLines.push(line)
-      additions.push(line)
-    }
-  }
-  if (additions.length == 0) {
-    return
-  }
-  const separator = existing.length > 0 && !existing.endsWith("\n") ? "\n" : ""
-  makeParents(excludePath)
-  try {
-    files.write(excludePath, `${existing}${separator}${additions.join("\n")}\n`)
-  } catch (e: NotFound | Denied) {
-    log(`worktree exclude write failed: Error: EACCES: permission denied, open '${excludePath}'`, "warn")
+  if (!gitFilesystem.excludeFromGit(repoRoot, toHide)) {
+    log(`worktree exclude failed: the info/exclude of the repository at ${repoRoot} could not be read or written`, "warn")
   }
 }
 
