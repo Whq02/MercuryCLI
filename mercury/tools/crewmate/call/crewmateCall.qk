@@ -124,6 +124,9 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   if (cloud != null) {
     return cloudSeat.launchCloudCrewmate({ agentId, callId, name: input.name, description: input.description, team: input.team, captain: input.captain == true, background: input.run_in_background != false, prompt, on, wanted, allowed, cwd: folder == "" ? filesCwd.getCwd("") : folder }, cloud)
   }
+  const first = boardStore.wave() == ""
+  boardSeam.opened()
+  boardStore.reserve(agentId, named != "" ? named : agentId, input.team ?? "", input.captain == true, boardStore.LEAD, crew.liveAgents())
   let lane: worktree.CrewmateWorktree | null = null
   let notices: string[] = []
   if (isolation == "worktree") {
@@ -135,6 +138,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
       options.from = folder
     }
     const made = worktree.createCrewmateWorktree(`agent-${agentId.slice(0, 8)}`, options) catch (e: worktree.WorktreeError) {
+      boardStore.cancel(agentId)
       fail tools.Refused { why: e.message }
     }
     const head = made.headCommit ?? ""
@@ -155,15 +159,13 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     } catch (e: tools.Refused) {
       worktreeReadiness.worktreeReadyOf(lane.worktreePath)
       worktree.removeCrewmateWorktree(lane.worktreePath, lane.worktreeBranch, lane.gitRoot)
+      boardStore.cancel(agentId)
       fail e
     }
   }
   const seatFolder = lane == null ? folder : lane.worktreePath
   const name = named != "" ? named : crew.freeName(crew.brief(input.description))
   const label = named != "" ? crew.brief(input.description) : name
-  const first = boardStore.wave() == ""
-  boardSeam.opened()
-  boardStore.reserve(agentId, named != "" ? named : agentId, input.team ?? "", input.captain == true, boardStore.LEAD, crew.liveAgents())
   const foreground = input.run_in_background != true
   crew.retire(name, agentId)
   crew.configure(name, {})
