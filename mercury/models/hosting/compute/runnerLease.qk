@@ -558,7 +558,8 @@ function rented(spec: computeAdmission.RunnerSpec, id: string, cancelled: () => 
   if (spec.vendor == "modal") {
     const capUsd = spec.capUsd ?? 0.0
     if (budget != null) {
-      keep({ ...held, hold: reserved(budget, { vendor: "modal", pricePerHour: hostCosts.modalComputeRate(), seconds: seconds(capUsd, hostCosts.modalComputeRate(), spec.maxMs), networkUsd: 0.0 }) })
+      const hold = reserved(budget, { vendor: "modal", pricePerHour: hostCosts.modalComputeRate(), seconds: seconds(capUsd, hostCosts.modalComputeRate(), spec.maxMs), networkUsd: 0.0 })
+      keep({ ...(live(id) ?? held), hold })
     }
     const got = rental.rentModal({ vendor: "modal", image: spec.image, capUsd, maxMs: spec.maxMs, idleMs: spec.idleMs, cacheVolume: spec.cacheVolume }, id, cancelled, beforeCreate, options.onProgress)
     return { ...(live(id) ?? held).record, target: got.target, pricePerHour: got.pricePerHour, resourceId: got.resourceId, providerSeconds: got.totalSeconds, expiresAt: got.expiresAt }
@@ -568,7 +569,8 @@ function rented(spec: computeAdmission.RunnerSpec, id: string, cancelled: () => 
     if (prepared == null) {
       fail computeTransport.ComputeFailed { message: "The Vast.ai offer has not been priced. Nothing was rented." }
     }
-    keep({ ...held, hold: reserved(budget, { vendor: "vast", pricePerHour: prepared.offer.dphTotal, seconds: seconds(0.0, 0.0, spec.maxMs), networkUsd: prepared.offer.networkFree ? 0.0 : prepared.facts.maxNetworkUsd }) })
+    const hold = reserved(budget, { vendor: "vast", pricePerHour: prepared.offer.dphTotal, seconds: seconds(0.0, 0.0, spec.maxMs), networkUsd: prepared.offer.networkFree ? 0.0 : prepared.facts.maxNetworkUsd })
+    keep({ ...(live(id) ?? held), hold })
   }
   const got = rental.rentVast({ vendor: "vast", askId: spec.askId, maxMs: spec.maxMs, idleMs: spec.idleMs, maxNetworkUsd: spec.maxNetworkUsd, image: spec.image }, id, cancelled, beforeCreate, { onProgress: options.onProgress, prepared, onCreated: (instance, rate) => created(id, instance, rate) })
   return { ...(live(id) ?? held).record, target: got.target, pricePerHour: got.pricePerHour, resourceId: got.resourceId, providerSeconds: got.totalSeconds, expiresAt: got.expiresAt, inetUpCostPerGb: got.inetUpCostPerGb, inetDownCostPerGb: got.inetDownCostPerGb, networkFree: got.networkFree, maxNetworkUsd: got.maxNetworkUsd }

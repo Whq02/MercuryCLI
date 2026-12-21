@@ -510,9 +510,12 @@ function noteRequestOnWire(owner: string) uses files, shell, clock, random, scre
   if (!ownsSessionRecord(owner)) {
     return
   }
+  if (firstFlush()) {
+    cleanupRegistry.registerCleanup(() => flushPrefixLedger())
+  }
   const take = releaseForWire()
   if (take != null) {
-    scheduleRecordWrite(take)
+    reaped(land(take))
   }
 }
 
