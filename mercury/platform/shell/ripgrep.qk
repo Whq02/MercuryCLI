@@ -614,9 +614,6 @@ function rules(path: string, entries: files.Entry[], above: bool): Dir uses file
   let dir: Dir = { base, custom: null, plain: null, git: null, exclude: null, hasGit: false, anyGit: above }
   for (const entry of entries) {
     const name = entry.name
-    if (name > ".rgignore") {
-      break
-    }
     if (name == ".git") {
       dir.hasGit = true
       dir.anyGit = true

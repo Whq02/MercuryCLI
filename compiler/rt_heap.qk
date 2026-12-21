@@ -483,11 +483,6 @@ function drained(h: block, value: int): int {
   return value
 }
 
-function finish(h: block): int {
-  drained(h, 0)
-  return rt_os.unreserve(h, BIG)
-}
-
 function lent(ptr: block): int {
   return ptr
 }
