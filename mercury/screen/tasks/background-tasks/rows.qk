@@ -12,7 +12,7 @@ function elapsedOf(item: BoardItem, now: int): int | null {
     return null
   }
   const ended = shell != null ? shell.endTime : crew != null ? crew.endedAt ?? 0 : 0
-  return max(0, (ended > 0 ? ended : now) - started)
+  return max(0, (ended > 0 ? ended : now) - started - (crew?.restedMs ?? 0))
 }
 
 function AgeCell(item: BoardItem, now: int): string {
@@ -47,9 +47,8 @@ function RosterWorkDetail(tok: mercuryTokens.Tokens, work: connectorTypes.WorkRo
     detailRow("state", crewFacts.crewStateLabel(crew), work.status == "running" ? tok.success : tok.textPrimary),
     detailRow("started", `${textFormat.formatDuration(max(0, now - work.startTime), false)} ago`, tok.textMuted)
   ]
-  const ended = work.endTime
-  if (ended != null) {
-    grid.push(detailRow("ran", textFormat.formatDuration(max(0, ended - work.startTime), false), tok.textMuted))
+  if (work.endTime != null) {
+    grid.push(detailRow("ran", textFormat.formatDuration(crewFacts.crewRanMs(crew, now), false), tok.textMuted))
   }
   grid.push(detailRow("model", crewFacts.crewModelLabel(crew), tok.textPrimary))
   const toolUses = work.toolUses

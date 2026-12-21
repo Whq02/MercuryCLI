@@ -141,7 +141,8 @@ function restoreSeat(record: string, meta: crew.SeatMeta, allowed: bool): string
   crew.landOutput(meta.agentId)
   crew.settled(meta.agentId, { status: status == "failed" ? "failed" : status == "stopped" ? "stopped" : "completed", report, error: "", tokens: 0, costUSD: 0.0, unpriced: 0, context: 0, toolUses: 0, durationMs: 0, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: "" })
   chat.talked(name, turns)
-  chat.crewed(crew.enrol(name, crew.brief(engineModel.renderModelName(on.selector)), on.label, on.selector, meta.description, "", clock.now()))
+  crew.enrol(name, crew.brief(engineModel.renderModelName(on.selector)), on.label, on.selector, meta.description, "", meta.launchedAt)
+  chat.crewed(crew.change(name, { ended: meta.endedAt, rested: meta.restedMs }))
   return name
 }
 

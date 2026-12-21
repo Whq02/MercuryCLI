@@ -471,16 +471,11 @@ function onDeviceCostWords(transcriber: transcribe.TranscriberResolution): strin
   }
 }
 
-function describeVoiceStatus(): string uses files, shell {
-  const on = voiceInputEnabled()
+function describeVoiceEngine(): string uses files, shell {
   const transcriber = transcribe.resolveTranscriber()
   const door = downloadDoorWords(transcriber)
   const stream = currentTakeStreamWords()
-  let lines = [`voice input ${on ? `ON \u{2014} ${HOLD_WORDS}` : "OFF \u{2014} /voice on turns it on"}`]
-  if (on) {
-    lines.push(NO_REPEAT_WORDS)
-  }
-  lines.push(`transcriber: ${transcriberWords(transcriber)}`)
+  let lines = [`transcriber: ${transcriberWords(transcriber)}`]
   if (door != null) {
     lines.push(door)
   }
@@ -488,6 +483,16 @@ function describeVoiceStatus(): string uses files, shell {
   if (stream != null) {
     lines.push(stream)
   }
+  return lines.join("\n")
+}
+
+function describeVoiceStatus(): string uses files, shell {
+  const on = voiceInputEnabled()
+  let lines = [`voice input ${on ? `ON \u{2014} ${HOLD_WORDS}` : "OFF \u{2014} /voice on turns it on"}`]
+  if (on) {
+    lines.push(NO_REPEAT_WORDS)
+  }
+  lines.push(describeVoiceEngine())
   return lines.join("\n")
 }
 

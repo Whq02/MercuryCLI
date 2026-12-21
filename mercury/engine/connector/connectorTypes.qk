@@ -237,6 +237,7 @@ type WorkRowV1 = {
   status: string,
   startTime: int,
   endTime?: int,
+  restedMs?: int,
   description?: string,
   exitCode?: int,
   model?: string,
