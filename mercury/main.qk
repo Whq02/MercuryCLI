@@ -102,6 +102,7 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
 }
 
 function launched(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const relayStamps = relayArm.stampsOf(flagRegistry.takeFlag("MERCURY_CLOUD_RELAY_SOCKET"), flagRegistry.takeFlag("MERCURY_CLOUD_RELAY_FD"))
   hostEnv.began(shell.environ())
   product.startedAs(shell.program(), files.system() == "windows")
   if (files.system() == "windows" && given.at(0) == sessionJobName.HOLD_SESSION_JOB) {
@@ -174,7 +175,7 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
   })
   memoryLimit.apply()
   try {
-    relayArm.armRelay(flagRegistry.flagEnv("MERCURY_CLOUD_RELAY_SOCKET"), flagRegistry.flagEnv("MERCURY_CLOUD_RELAY_FD"))
+    relayArm.armRelay(relayStamps)
     relayBoard.noteCloudSeat(relayBoard.remoteCloudSeatInfo())
   } catch (e: relayArm.RelayArmRefusal) {
     screen.error(e.message)
@@ -188,8 +189,7 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
     screen.error(parsed.fault)
     return 2
   }
-  const waitedBy = flagRegistry.flagEnv("MERCURY_WAITED_BY")
-  shell.setenv("MERCURY_WAITED_BY", null)
+  const waitedBy = flagRegistry.takeFlag("MERCURY_WAITED_BY")
   const command = parsed.operands.at(0) ?? ""
   const lean = commandLine.on(parsed.given, "lean") || command == "run" && commandLine.on(commandLine.parse(sessionDoors.runOptions(), [], parsed.unknown).given, "lean")
   if (files.system() == "windows" && !argv.some(word => OUTPUT_REQUESTS.includes(word.split("=")[0])) && !STARTS_NOTHING.includes(command)) {

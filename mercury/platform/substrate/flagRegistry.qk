@@ -10,6 +10,12 @@ function flagEnv(env: flagNames.Flag): string | null uses shell {
   return held(env)
 }
 
+function takeFlag(env: flagNames.Flag): string | null uses shell {
+  const value = held(env)
+  shell.setenv(env, null)
+  return value
+}
+
 function optIns(): string[] {
   let out: string[] = []
   for (const spec of flagList.FLAG_REGISTRY) {
