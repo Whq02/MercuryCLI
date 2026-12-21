@@ -210,7 +210,7 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   }
   const landed = foldLanding.landFold(history, choice, { ...wants, base: base + weighed(attached) }, meter.before, summarised.splitRounds) catch (e: foldLimits.Failed) {
     foldAttachments.restoreReadState(input.seat, held)
-    fail foldLimits.Failed { message: e.message, cause: e.cause }
+    fail e
   }
   const mustShrink = refold != null && refold.mustShrink
   if (mustShrink && landed.truePostFoldTokenCount >= meter.before) {

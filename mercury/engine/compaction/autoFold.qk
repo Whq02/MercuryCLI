@@ -44,7 +44,8 @@ type AutoFolded = {
   rapidRefillBreakerTripped: bool,
   measuredRawTokenCount: int | null,
   refusal: string | null,
-  paused: bool
+  paused: bool,
+  refused?: dialog.Fault
 }
 
 type Asking = {
@@ -212,6 +213,6 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
     if (e.cause == "history") {
       return { result: null, consecutiveFailures: MAX_CONSECUTIVE_FAILURES, consecutiveRapidRefills: null, rapidRefillBreakerTripped: false, measuredRawTokenCount, refusal: refusals.foldPausedForHistoryText(e.message, a.nonInteractive), paused: true }
     }
-    return { result: null, consecutiveFailures: (priorFailures ?? 0) + 1, consecutiveRapidRefills: null, rapidRefillBreakerTripped, measuredRawTokenCount, refusal: e.message, paused: false }
+    return { result: null, consecutiveFailures: (priorFailures ?? 0) + 1, consecutiveRapidRefills: null, rapidRefillBreakerTripped, measuredRawTokenCount, refusal: e.message, paused: false, refused: e.fault }
   }
 }

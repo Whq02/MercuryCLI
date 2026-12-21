@@ -285,7 +285,7 @@ function summaryRefusedByModel(reply: dialog.Reply): bool {
 function validateSummary(reply: dialog.Reply, instructed: bool): string fails foldLimits.Failed {
   const fault = reply.fault
   if (fault != null && summaryAnswerFault(reply, instructed) == null) {
-    fail foldLimits.Failed { message: fault.kind == "cut_off" || fault.message == "" ? foldLimits.ERROR_MESSAGE_INCOMPLETE_RESPONSE : fault.message, cause: "error" }
+    fail foldLimits.Failed { message: fault.kind == "cut_off" || fault.message == "" ? foldLimits.ERROR_MESSAGE_INCOMPLETE_RESPONSE : fault.message, cause: "error", fault }
   }
   if (fault == null && reply.stop == "") {
     fail foldLimits.Failed { message: foldLimits.ERROR_MESSAGE_INCOMPLETE_RESPONSE, cause: "error" }
