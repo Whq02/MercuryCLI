@@ -82,8 +82,9 @@ function reportText(view: crewmateTranscriptReader.CrewmateTranscriptView, runni
       lines.push(prompts.RESOURCE_AGENT_STILL_RUNNING)
     }
   } else {
-    lines.push(running ? prompts.RESOURCE_AGENT_NO_REPORT_YET : prompts.RESOURCE_AGENT_NO_FINAL_TEXT)
-    for (const call of view.toolCalls.slice(max(0, view.toolCalls.length - 5))) {
+    const calls = view.toolCalls.slice(max(0, view.toolCalls.length - 5))
+    lines.push(calls.length == 0 ? (running ? prompts.RESOURCE_AGENT_NO_STEP_YET : prompts.RESOURCE_AGENT_NO_TEXT_NO_STEP) : running ? prompts.RESOURCE_AGENT_NO_REPORT_YET : prompts.RESOURCE_AGENT_NO_FINAL_TEXT)
+    for (const call of calls) {
       lines.push(`  ${call.name}(${call.inputSummary})${call.isError ? " [ERROR]" : ""}`)
     }
   }
