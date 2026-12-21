@@ -115,7 +115,7 @@ function instructionFileListLayout(options: FileOption[], width: int, rowBudget:
 }
 
 function humanStampMs(zone: localtime.Zone, ms: int): string {
-  const civil = dates.civil(localtime.local(zone, ms))
+  const civil = localtime.civil(zone, ms)
   if (civil == null) {
     return NO_DATE
   }

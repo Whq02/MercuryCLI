@@ -86,7 +86,7 @@ function mintedExpiry(): string uses files, shell {
 
 function mintedWords(): string uses files, shell {
   const at = readAuthFile().minted?.mintedAtMs ?? 0
-  const wall = at > 0 ? dates.civil(localtime.local(localtime.load(), at)) : null
+  const wall = at > 0 ? localtime.civil(localtime.load(), at) : null
   return wall == null ? "minted" : `minted ${wall.month}/${wall.day}/${wall.year}`
 }
 

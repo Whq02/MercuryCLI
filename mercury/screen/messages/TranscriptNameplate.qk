@@ -7,7 +7,7 @@ function formatClock(zone: localtime.Zone, at: int | null): string | null {
   if (at == null) {
     return null
   }
-  const c = dates.civil(localtime.local(zone, at))
+  const c = localtime.civil(zone, at)
   if (c == null) {
     return null
   }

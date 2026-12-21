@@ -539,15 +539,14 @@ function clockOf(zone: localtime.Zone, at: int): string {
   if (at < 0) {
     return "--:--"
   }
-  const minutes = localtime.local(zone, at) / 60000
-  return `${numerals.two((minutes / 60) % 24)}:${numerals.two(minutes % 60)}`
+  return localtime.hourMinute(zone, at)
 }
 
 function clockSecondsOf(zone: localtime.Zone, at: int): string {
   if (at < 0) {
     return "--:--:--"
   }
-  return `${clockOf(zone, at)}:${numerals.two((localtime.local(zone, at) / 1000) % 60)}`
+  return `${clockOf(zone, at)}:${numerals.two((at / 1000) % 60)}`
 }
 
 type CrewTrafficRow = CrewThreadRow | CrewRow

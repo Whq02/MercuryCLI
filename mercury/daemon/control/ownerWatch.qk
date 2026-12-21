@@ -143,5 +143,5 @@ function processStartMs(pid: int): int | null uses files, shell {
   if (month == 0 || day == null || year == null || hour == null || minute == null || second == null) {
     return null
   }
-  return dates.stamp(year, month, day, hour * 3600 + minute * 60 + second, 0)
+  return dates.utcDay(year, month, day) + ((hour * 60 + minute) * 60 + second) * 1000
 }

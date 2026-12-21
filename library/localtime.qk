@@ -4,11 +4,14 @@ type Rule = { std: int, dst: int, daylight: bool, start: Edge, end: Edge, stdNam
 
 type Zone = { times: int[], offsets: int[], first: int, rule: Rule | null, names: string[], firstName: string, name: string, past?: Zone }
 
+type Landing = { at: int, again: int | null, skipped: bool }
+
 type Counts = { isut: int, isstd: int, leap: int, time: int, type: int, char: int }
 
 type Reading = { value: int, at: int, ok: bool }
 
 const HOUR = 3600
+const DAY_MS = 86400000
 const LOOK_NS = 1000000000
 const MACHINE = "/etc/localtime"
 const FOLDERS = ["/usr/share/zoneinfo", "/usr/lib/zoneinfo", "/usr/share/lib/zoneinfo", "/etc/zoneinfo"]
@@ -272,7 +275,7 @@ function windowsEdge(facts: string, at: int, year: int): Edge | null {
   if (little(facts, at, 2) == 0) {
     return { kind: "month", month, week: day, day: little(facts, at + 4, 2), time }
   }
-  return { kind: "day", month: 0, week: 0, day: (dates.stamp(year, month, day, 0, 0) - dates.stamp(year, 1, 1, 0, 0)) / 86400000, time }
+  return { kind: "day", month: 0, week: 0, day: (dates.utcDay(year, month, day) - dates.utcDay(year, 1, 1)) / DAY_MS, time }
 }
 
 function fromWindows(facts: string): Zone uses shell {
@@ -294,11 +297,11 @@ function fromWindows(facts: string): Zone uses shell {
   const first = opening(years[0])
   let current = first
   let last = years[years.length - 1]
-  last.stdName = called(dates.stamp(LAST_YEAR, 1, 1, 0, 0) / 1000)
+  last.stdName = called(dates.utcDay(LAST_YEAR, 1, 1) / 1000)
   for (let i = 0; i < years.length; i += 1) {
     const rule = years[i]
     const year = FIRST_YEAR + i
-    const opens = dates.stamp(year, 1, 1, 0, 0) / 1000 - current
+    const opens = dates.utcDay(year, 1, 1) / 1000 - current
     if (opening(rule) != current) {
       times.push(opens)
       offsets.push(opening(rule))
@@ -405,8 +408,39 @@ function named(r: Rule, t: int): string {
   return r.daylight && r.dst != r.std && ruled(r, t) == r.dst ? r.dstName : r.stdName
 }
 
-function local(z: Zone, ms: int): int {
-  return ms + offset(z, ms) * 1000
+function civil(z: Zone, ms: int): dates.Wall | null {
+  return dates.utc(ms + offset(z, ms) * 1000)
+}
+
+function fixed(offset: int): Zone {
+  return { times: [], offsets: [], first: offset, rule: null, names: [], firstName: "", name: "" }
+}
+
+function instant(z: Zone, c: dates.Wall): Landing | null {
+  const wall = dates.ofUtc(c)
+  if (wall == null) {
+    return null
+  }
+  const before = wall - offset(z, wall - DAY_MS) * 1000
+  const after = wall - offset(z, wall + DAY_MS) * 1000
+  const first = min(before, after)
+  const last = max(before, after)
+  const firstFits = first + offset(z, first) * 1000 == wall
+  const lastFits = last + offset(z, last) * 1000 == wall
+  if (firstFits && lastFits && first != last) {
+    return { at: first, again: last, skipped: false }
+  }
+  return { at: firstFits ? first : lastFits ? last : before, again: null, skipped: !firstFits && !lastFits }
+}
+
+function day(z: Zone, ms: int): string {
+  const c = civil(z, ms)
+  return c == null ? "" : `${`${c.year}`.padStart(4, "0")}-${numerals.two(c.month)}-${numerals.two(c.day)}`
+}
+
+function hourMinute(z: Zone, ms: int): string {
+  const c = civil(z, ms)
+  return c == null ? "" : `${numerals.two(c.hour)}:${numerals.two(c.minute)}`
 }
 
 function parse(data: string): Zone {
@@ -606,7 +640,7 @@ function ruled(r: Rule, t: int): int {
   if (!r.daylight) {
     return r.std
   }
-  const c = dates.civil((t + r.std) * 1000)
+  const c = dates.utc((t + r.std) * 1000)
   if (c == null) {
     return r.std
   }
@@ -619,10 +653,10 @@ function ruled(r: Rule, t: int): int {
 }
 
 function edgeAt(year: int, e: Edge): int {
-  const first = dates.instant({ year, month: e.kind == "month" ? e.month : 1, day: 1, hour: 0, minute: 0, second: 0, milli: 0 }) ?? 0
+  const first = dates.utcDay(year, e.kind == "month" ? e.month : 1, 1)
   switch (e.kind) {
     case "month": {
-      const weekday = dates.weekday(first)
+      const weekday = (first / DAY_MS % 7 + 11) % 7
       let day = 1 + (e.day - weekday + 7) % 7 + (e.week - 1) * 7
       while (day > days(year, e.month)) {
         day -= 7

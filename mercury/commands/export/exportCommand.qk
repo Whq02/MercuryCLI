@@ -246,8 +246,7 @@ function sanitizeFilename(text: string): string {
   return name
 }
 
-function defaultFilename(history: dialog.Turn[], local: int): string fails regexparse.BadPattern | regexprog.TooBig {
-  const c = dates.civil(local)
+function defaultFilename(history: dialog.Turn[], c: dates.Wall | null): string fails regexparse.BadPattern | regexprog.TooBig {
   const timestamp = c == null ? "" : `${c.year}-${numerals.two(c.month)}-${numerals.two(c.day)}-${numerals.two(c.hour)}${numerals.two(c.minute)}${numerals.two(c.second)}`
   const slug = sanitizeFilename(extractFirstPrompt(history))
   return slug != "" ? `${timestamp}-${slug}.txt` : `conversation-${timestamp}.txt`
@@ -322,7 +321,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     return "done"
   }
   if (trimmed == "") {
-    const suggested = defaultFilename(transcriptReader.history(chatting.kept.record), localtime.local(localtime.load(), clock.now())) catch {
+    const suggested = defaultFilename(transcriptReader.history(chatting.kept.record), localtime.civil(localtime.load(), clock.now())) catch {
       return "done"
     }
     const stats = `${text == "" ? 0 : text.split("\n").length} lines${itemGap.GAP}${formatByteSize(text.length)}`

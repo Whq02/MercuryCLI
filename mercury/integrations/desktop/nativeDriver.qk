@@ -1280,10 +1280,7 @@ function drivingWords(): string uses files, shell, clock, random, screen {
   if (holder == null) {
     return "driving now: none"
   }
-  const local = localtime.local(localtime.load(), holder.acquiredAt)
-  const hour = Math.floor(local / 3600000) % 24
-  const minute = Math.floor(local / 60000) % 60
-  return `driving now: pid ${holder.pid} since ${`${hour}`.padStart(2, "0")}:${`${minute}`.padStart(2, "0")} (${desktopClaim.claimAgeWords(clock.now() - holder.acquiredAt)})`
+  return `driving now: pid ${holder.pid} since ${localtime.hourMinute(localtime.load(), holder.acquiredAt)} (${desktopClaim.claimAgeWords(clock.now() - holder.acquiredAt)})`
 }
 
 function describeDesktopDriver(): DesktopHealthFacts uses files, shell, clock, random, screen {

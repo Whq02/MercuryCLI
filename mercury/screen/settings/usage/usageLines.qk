@@ -33,7 +33,7 @@ function resetLineOf(resetsAtMs: int | null, zone: localtime.Zone): string | nul
   if (resetsAtMs == null) {
     return null
   }
-  const at = dates.civil(localtime.local(zone, resetsAtMs))
+  const at = localtime.civil(zone, resetsAtMs)
   if (at == null) {
     return null
   }
@@ -238,7 +238,7 @@ function carryTail(usage: providerUsage.ActiveSourceUsage, now: int): string {
 }
 
 function localeString(ms: int, zone: localtime.Zone): string {
-  const at = dates.civil(localtime.local(zone, ms))
+  const at = localtime.civil(zone, ms)
   if (at == null) {
     return ""
   }
@@ -247,12 +247,12 @@ function localeString(ms: int, zone: localtime.Zone): string {
 }
 
 function localeDate(ms: int, zone: localtime.Zone): string {
-  const at = dates.civil(localtime.local(zone, ms))
+  const at = localtime.civil(zone, ms)
   return at == null ? "" : `${at.month}/${at.day}/${at.year}`
 }
 
 function localeTime(ms: int, zone: localtime.Zone): string {
-  const at = dates.civil(localtime.local(zone, ms))
+  const at = localtime.civil(zone, ms)
   if (at == null) {
     return ""
   }

@@ -32,9 +32,7 @@ function closePath(path: string, why: string) uses files, shell, clock, random, 
 }
 
 function localDayFilename(now: int): string uses files, shell {
-  const at = localtime.local(localtime.load(), now)
-  const day = dates.format(at) ?? ""
-  return `${day.slice(0, 10)}.jsonl`
+  return `${localtime.day(localtime.load(), now)}.jsonl`
 }
 
 function getErrorsPath(): string uses files, shell, clock {

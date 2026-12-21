@@ -2,7 +2,7 @@ function MessageTimestamp(zone: localtime.Zone, at: int | null): string {
   if (at == null) {
     return ""
   }
-  const c = dates.civil(localtime.local(zone, at))
+  const c = localtime.civil(zone, at)
   if (c == null) {
     return ""
   }

@@ -98,7 +98,7 @@ function isInstant(value: json.Value): bool {
   if (year.length != 4 || month == null || day == null) {
     return true
   }
-  return dates.instant({ year: int(year) ?? 0, month: int(month) ?? 0, day: int(day) ?? 0, hour: 0, minute: 0, second: 0, milli: 0 }) != null
+  return dates.ofUtc({ year: int(year) ?? 0, month: int(month) ?? 0, day: int(day) ?? 0, hour: 0, minute: 0, second: 0, milli: 0 }) != null
 }
 
 function isInstantText(value: string): bool {

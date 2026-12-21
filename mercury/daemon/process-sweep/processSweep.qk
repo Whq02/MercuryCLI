@@ -280,11 +280,8 @@ function parseProcessStartToken(token: string, zone: localtime.Zone): int | null
     return null
   }
   const clockParts = time.split(":")
-  const civil = dates.instant({ year: parseInt(year) ?? 0, month: MONTHS.indexOf(parts[month].toLowerCase()) + 1, day: parseInt(day) ?? 0, hour: parseInt(clockParts[0]) ?? 0, minute: parseInt(clockParts[1]) ?? 0, second: parseInt(clockParts[2]) ?? 0, milli: 0 })
-  if (civil == null) {
-    return null
-  }
-  return civil - localtime.offset(zone, civil) * 1000
+  const born = localtime.instant(zone, { year: parseInt(year) ?? 0, month: MONTHS.indexOf(parts[month].toLowerCase()) + 1, day: parseInt(day) ?? 0, hour: parseInt(clockParts[0]) ?? 0, minute: parseInt(clockParts[1]) ?? 0, second: parseInt(clockParts[2]) ?? 0, milli: 0 })
+  return born == null ? null : born.at
 }
 
 function tokenBinding(recorded: string | null, observed: string | null): "bound" | "stranger" | "uncertain" uses files, shell {

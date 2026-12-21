@@ -128,7 +128,7 @@ function getSystemContext(seat: string = ""): string[][] uses files, shell {
 }
 
 function localIsoDate(): string uses files, shell, clock {
-  const civil = dates.civil(localtime.local(localtime.load(), clock.now()))
+  const civil = localtime.civil(localtime.load(), clock.now())
   if (civil == null) {
     return ""
   }

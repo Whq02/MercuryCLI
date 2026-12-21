@@ -1,21 +1,22 @@
 const RESET_SENTENCE = regex.compile("(?:will reset at|resets? at)\\s+(\\d{4})-(\\d{2})-(\\d{2})[ T](\\d{2}):(\\d{2}):(\\d{2})", "i")
 const RESET_WINDOW = regex.compile("for (?:the past )?(\\d+)\\s*(hour|day)s?\\b", "i")
 const HOUR_MS = 3600000
+const BEIJING_AHEAD_MS = 28800000
 
 function zaiStatedResetWaitMs(message: string, nowMs: int): int | null {
   const found = regex.find(RESET_SENTENCE, message, 0)
   if (found == null) {
     return null
   }
-  const local = dates.instant({
+  const stated = dates.ofUtc({
     year: int(regex.group(found, message, 1) ?? ""), month: int(regex.group(found, message, 2) ?? ""),
     day: int(regex.group(found, message, 3) ?? ""), hour: int(regex.group(found, message, 4) ?? ""),
     minute: int(regex.group(found, message, 5) ?? ""), second: int(regex.group(found, message, 6) ?? ""), milli: 0
   })
-  if (local == null) {
+  if (stated == null) {
     return null
   }
-  const wait = local - 8 * HOUR_MS - nowMs
+  const wait = stated - BEIJING_AHEAD_MS - nowMs
   if (wait <= 0 || wait > 31 * 24 * HOUR_MS) {
     return null
   }

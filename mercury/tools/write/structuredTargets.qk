@@ -153,7 +153,7 @@ function localRecordEnd(archive: ZipArchive, entry: readRichFormats.ArchiveEntry
 }
 
 function dosDateTime(): DosStamp uses files, shell, clock {
-  const now = dates.civil(localtime.local(localtime.load(), clock.now()))
+  const now = localtime.civil(localtime.load(), clock.now())
   if (now == null) {
     return { time: 0, date: (1 << 5) | 1 }
   }

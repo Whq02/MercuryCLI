@@ -63,18 +63,21 @@ function parseTimeOfDay(raw: string): TimeOfDay | null {
 }
 
 function nextLocalOccurrence(spelling: string, fromMs: int, hour: int, minute: int, dayOffset: int): WhenSpellingCompile uses files, shell {
-  const base = dates.civil(cron.localWall(fromMs))
+  const zone = localtime.load()
+  const base = localtime.civil(zone, fromMs)
   if (base == null) {
     return no(`'${spelling}' is not a schedule spelling — ${FORMS_LINE}`)
   }
-  const candidate = cron.localInstant(base.year, base.month - 1, base.day + dayOffset, hour, minute, 0, 0)
-  const at = cron.nextLocalInstant(candidate, fromMs + 1)
-  const landed = dates.civil(cron.localWall(candidate))
-  const skipped = landed == null || landed.hour != hour || landed.minute != minute
-  if (dayOffset == 0 && (at <= fromMs || (skipped && hour * 60 + minute < base.hour * 60 + base.minute))) {
+  const landed = localtime.instant(zone, { ...dates.dayAfter(base, dayOffset), hour, minute, second: 0, milli: 0 })
+  if (landed == null) {
+    return no(`'${spelling}' is not a schedule spelling — ${FORMS_LINE}`)
+  }
+  const again = landed.again
+  const at = landed.at <= fromMs && again != null ? again : landed.at
+  if (dayOffset == 0 && (at <= fromMs || (landed.skipped && hour * 60 + minute < base.hour * 60 + base.minute))) {
     return nextLocalOccurrence(spelling, fromMs, hour, minute, 1)
   }
-  if (skipped) {
+  if (landed.skipped) {
     return no(`'${spelling}' does not exist in ${cron.timeZone(fromMs)}: the clocks skip that time that night. Pass a time outside the skipped hour, or 'in 20m'.`)
   }
   return ok({ kind: "at", atMs: at, spelling })

@@ -16,7 +16,6 @@ const FIELD_RANGES: FieldRange[] = [
 
 const MINUTE_MS = 60000
 const HOUR_MS = 3600000
-const DAY_MS = 86400000
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
@@ -160,11 +159,6 @@ function cronHasCalendarDate(fields: CronFields): bool {
   return fields.dayOfWeek.length < 7 || fields.month.some(month => fields.dayOfMonth[0] <= dates.length(2000, month))
 }
 
-function floorDiv(a: int, b: int): int {
-  const q = a / b
-  return q * b > a ? q - 1 : q
-}
-
 function utcOffsetMs(z: localtime.Zone, at: int): int {
   return localtime.offset(z, at) * 1000
 }
@@ -175,48 +169,8 @@ function repeatsEarlierWallClock(z: localtime.Zone, at: int): bool {
   return earlier > offset && utcOffsetMs(z, at - (earlier - offset)) == earlier
 }
 
-function fromWall(z: localtime.Zone, wall: int): int {
-  const before = utcOffsetMs(z, wall - DAY_MS)
-  const after = utcOffsetMs(z, wall + DAY_MS)
-  const first = wall - before
-  const second = wall - after
-  const firstFits = first + utcOffsetMs(z, first) == wall
-  const secondFits = second + utcOffsetMs(z, second) == wall
-  if (firstFits && secondFits) {
-    return first < second ? first : second
-  }
-  if (secondFits) {
-    return second
-  }
-  return first
-}
-
-function wallDate(z: localtime.Zone, year: int, month: int, day: int, hour: int, minute: int, second: int, milli: int): int {
-  const years = floorDiv(month, 12)
-  const start = dates.stamp(year + years, month - years * 12 + 1, 1, 0, 0)
-  return fromWall(z, start + (day - 1) * DAY_MS + hour * HOUR_MS + minute * MINUTE_MS + second * 1000 + milli)
-}
-
-function localInstant(year: int, month: int, day: int, hour: int, minute: int, second: int, milli: int): int uses files, shell {
-  return wallDate(localtime.load(), year, month, day, hour, minute, second, milli)
-}
-
-function localWall(at: int): int uses files, shell {
-  return localtime.local(localtime.load(), at)
-}
-
 function timeZone(at: int): string uses files, shell {
   return localtime.title(localtime.load(), at)
-}
-
-function nextLocalInstant(local: int, now: int): int uses files, shell {
-  const z = localtime.load()
-  const first = local
-  if (first >= now) {
-    return first
-  }
-  const repeated = first + utcOffsetMs(z, first) - utcOffsetMs(z, first + 3 * HOUR_MS)
-  return repeated >= now && repeatsEarlierWallClock(z, repeated) ? repeated : first
 }
 
 function forwardFrom(at: int, candidate: int): int {
@@ -240,12 +194,13 @@ function dayMatches(fields: CronFields, dayOfMonth: int, dayOfWeek: int): bool {
   return true
 }
 
-function wallClockMatches(fields: CronFields, wallMs: int): bool {
-  const w = dates.civil(wallMs)
-  if (w == null) {
-    return false
-  }
-  return fields.month.includes(w.month) && dayMatches(fields, w.day, dates.weekday(wallMs)) && fields.hour.includes(w.hour) && fields.minute.includes(w.minute)
+function wallClockMatches(fields: CronFields, w: dates.Wall | null): bool {
+  return w != null && fields.month.includes(w.month) && dayMatches(fields, w.day, dates.weekday(w)) && fields.hour.includes(w.hour) && fields.minute.includes(w.minute)
+}
+
+function midnight(z: localtime.Zone, year: int, month: int, day: int, otherwise: int): int {
+  const found = localtime.instant(z, { year, month, day, hour: 0, minute: 0, second: 0, milli: 0 })
+  return found == null ? otherwise : found.at
 }
 
 function computeNextCronRun(fields: CronFields, from: int): int | null uses files, shell {
@@ -255,28 +210,30 @@ function computeNextCronRun(fields: CronFields, from: int): int | null uses file
 function nextRun(z: localtime.Zone, fields: CronFields, from: int): int | null {
   const hourFixed = fields.hour.length < 24
   let previousOffset = utcOffsetMs(z, from)
-  let at = floorDiv(from, MINUTE_MS) * MINUTE_MS + MINUTE_MS
+  let at = from - from % MINUTE_MS + MINUTE_MS
   const bound = from + 8 * 366 * 24 * HOUR_MS
   while (at <= bound) {
     const offset = utcOffsetMs(z, at)
     if (hourFixed && offset > previousOffset) {
-      for (let skipped = at + previousOffset; skipped < at + offset; skipped += MINUTE_MS) {
-        if (wallClockMatches(fields, skipped)) {
+      const before = localtime.fixed(previousOffset / 1000)
+      for (let skipped = at; skipped < at + offset - previousOffset; skipped += MINUTE_MS) {
+        if (wallClockMatches(fields, localtime.civil(before, skipped))) {
           return at
         }
       }
     }
     previousOffset = offset
-    const local = dates.civil(at + offset)
+    const local = localtime.civil(z, at)
     if (local == null) {
       return null
     }
     if (!fields.month.includes(local.month)) {
-      at = forwardFrom(at, wallDate(z, local.year, local.month, 1, 0, 0, 0, 0))
+      at = forwardFrom(at, local.month == 12 ? midnight(z, local.year + 1, 1, 1, at) : midnight(z, local.year, local.month + 1, 1, at))
       continue
     }
-    if (!dayMatches(fields, local.day, dates.weekday(at + offset))) {
-      at = forwardFrom(at, wallDate(z, local.year, local.month - 1, local.day + 1, 0, 0, 0, 0))
+    if (!dayMatches(fields, local.day, dates.weekday(local))) {
+      const next = dates.dayAfter(local, 1)
+      at = forwardFrom(at, midnight(z, next.year, next.month, next.day, at))
       continue
     }
     if (!fields.hour.includes(local.hour)) {

@@ -96,8 +96,8 @@ function formatResetTime(timestampSeconds: int, nowMs: int): string | null uses 
   }
   const zone = localtime.load()
   const atMs = timestampSeconds * 1000
-  const at = dates.civil(localtime.local(zone, atMs))
-  const now = dates.civil(localtime.local(zone, nowMs))
+  const at = localtime.civil(zone, atMs)
+  const now = localtime.civil(zone, nowMs)
   if (at == null || now == null) {
     return null
   }

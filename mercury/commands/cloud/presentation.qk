@@ -230,7 +230,7 @@ function measuredDuration(ms: int): string {
 
 function clockAt(iso: string): string uses files, shell {
   const ms = dates.parse(iso) catch { return "NaN:NaN" }
-  const at = dates.civil(localtime.local(localtime.load(), ms))
+  const at = localtime.civil(localtime.load(), ms)
   if (at == null) {
     return "NaN:NaN"
   }

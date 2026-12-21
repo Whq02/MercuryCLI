@@ -24,24 +24,15 @@ type CreateTime = { refusal: string, modelRefusal?: string, when: json.Value, re
 
 type Parts = { weekday: string, day: string, month: string, year: string, hour: string, minute: string, zone: string }
 
-function offsetAt(ms: int): int uses files, shell {
-  return cron.localWall(ms) - ms
-}
-
-function zoneWords(zone: string, ms: int): string uses files, shell {
-  const offset = offsetAt(ms)
-  for (const row of ZONE_NAMES) {
-    if (row[1].split(" ").includes(zone)) {
-      const names = row[0].split("/")
-      if (names.length == 1) {
-        return names[0]
-      }
-      const wall = dates.civil(cron.localWall(ms))
-      const year = wall == null ? 1970 : wall.year
-      const january = offsetAt(dates.stamp(year, 1, 15, 43200, 0))
-      const july = offsetAt(dates.stamp(year, 7, 15, 43200, 0))
-      return offset > (january < july ? january : july) ? names[1] : names[0]
-    }
+function zoneWords(zone: localtime.Zone, ms: int): string {
+  const offset = localtime.offset(zone, ms) * 1000
+  const wall = localtime.civil(zone, ms)
+  const row = ZONE_NAMES.find(each => each[1].split(" ").includes(zone.name))
+  if (row != null && wall != null) {
+    const names = row[0].split("/")
+    const january = localtime.offset(zone, dates.utcDay(wall.year, 1, 15)) * 1000
+    const july = localtime.offset(zone, dates.utcDay(wall.year, 7, 15)) * 1000
+    return names.length > 1 && offset > (january < july ? january : july) ? names[1] : names[0]
   }
   if (offset == 0) {
     return "GMT"
@@ -52,12 +43,12 @@ function zoneWords(zone: string, ms: int): string uses files, shell {
 }
 
 function parts(ms: int): Parts uses files, shell {
-  const wallMs = cron.localWall(ms)
-  const wall = dates.civil(wallMs)
+  const zone = localtime.load()
+  const wall = localtime.civil(zone, ms)
   if (wall == null) {
     return { weekday: "", day: "", month: "", year: "", hour: "", minute: "", zone: "" }
   }
-  return { weekday: WEEKDAYS[dates.weekday(wallMs)], day: `${wall.day}`, month: MONTHS[wall.month - 1], year: `${wall.year}`, hour: numerals.two(wall.hour), minute: numerals.two(wall.minute), zone: zoneWords(cron.timeZone(ms), ms) }
+  return { weekday: WEEKDAYS[dates.weekday(wall)], day: `${wall.day}`, month: MONTHS[wall.month - 1], year: `${wall.year}`, hour: numerals.two(wall.hour), minute: numerals.two(wall.minute), zone: zoneWords(zone, ms) }
 }
 
 function createLocalTime(ms: int): string uses files, shell {
@@ -76,12 +67,7 @@ function dateWords(ms: int): string uses files, shell {
 }
 
 function localDate(ms: int): string uses files, shell {
-  const wall = dates.civil(cron.localWall(ms))
-  if (wall == null) {
-    return ""
-  }
-  const year = `${wall.year}`
-  return `${repeat("0", 4 - year.length).join("")}${year}-${numerals.two(wall.month)}-${numerals.two(wall.day)}`
+  return localtime.day(localtime.load(), ms)
 }
 
 function amount(n: int, unit: string): string {
@@ -202,11 +188,11 @@ function resolveCreateTime(input: WhenInput, now: int): CreateTime uses files, s
     atMs = next
     const tokens = expr.trim().split(" ").filter(t => t != "")
     if (fields.minute.length == 1 && fields.hour.length == 1 && fields.dayOfMonth.length == 1 && fields.month.length == 1 && tokens.length == 5 && tokens[4] == "*") {
-      const nowWall = dates.civil(cron.localWall(now))
-      const year = nowWall == null ? 1970 : nowWall.year
-      const pinned = cron.localInstant(year, fields.month[0] - 1, fields.dayOfMonth[0], fields.hour[0], fields.minute[0], 0, 0)
-      if (pinned <= now && atMs - now > DAY) {
-        const p = parts(pinned)
+      const zone = localtime.load()
+      const nowWall = localtime.civil(zone, now)
+      const pinned = nowWall == null ? null : localtime.instant(zone, { year: nowWall.year, month: fields.month[0], day: fields.dayOfMonth[0], hour: fields.hour[0], minute: fields.minute[0], second: 0, milli: 0 })
+      if (pinned != null && pinned.at <= now && atMs - now > DAY) {
+        const p = parts(pinned.at)
         const time = `${p.hour}:${p.minute}`
         return refused(cronResult.cronPinnedPassed(expr, time, p.day, p.month, nowWords(now), dateWords(atMs), localDate(now + DAY), localDate(atMs)))
       }
@@ -255,14 +241,14 @@ function resolveCreateTime(input: WhenInput, now: int): CreateTime uses files, s
         return refused(invalid)
       }
       const delta = (hours * 60 + minutes) * MINUTE * (offset.startsWith("-") ? -1 : 1)
-      atMs = dates.stamp(y, mo, d, h * 3600 + mi * 60 + s, 0) - delta
+      atMs = dates.utcDay(y, mo, d) + ((h * 60 + mi) * 60 + s) * 1000 - delta
     } else {
-      const local = cron.localInstant(y, mo - 1, d, h, mi, s, 0)
-      const back = dates.civil(cron.localWall(local))
-      if (back == null || back.year != y || back.month != mo || back.day != d || back.hour != h || back.minute != mi) {
+      const landed = localtime.instant(localtime.load(), { year: y, month: mo, day: d, hour: h, minute: mi, second: s, milli: 0 })
+      if (landed == null || landed.skipped) {
         return refused(cronResult.cronAtSkipped(at, cron.timeZone(now)))
       }
-      atMs = cron.nextLocalInstant(local, now)
+      const again = landed.again
+      atMs = landed.at < now && again != null ? again : landed.at
     }
     if (atMs < now - MINUTE) {
       return refused(cronResult.cronAtPast(at, ago(now - atMs), nowWords(now)))

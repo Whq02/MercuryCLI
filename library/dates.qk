@@ -1,4 +1,4 @@
-type Civil = { year: int, month: int, day: int, hour: int, minute: int, second: int, milli: int }
+type Wall = { year: int, month: int, day: int, hour: int, minute: int, second: int, milli: int }
 
 type BadDate = { at: int }
 
@@ -8,7 +8,7 @@ const LAST = 253402300799999
 const ERA = 146097
 const EPOCH = 865565
 
-function civil(ms: int): Civil | null {
+function utc(ms: int): Wall | null {
   if (ms < FIRST || ms > LAST) {
     return null
   }
@@ -31,7 +31,7 @@ function civil(ms: int): Civil | null {
   }
 }
 
-function instant(c: Civil): int | null {
+function ofUtc(c: Wall): int | null {
   if (c.year < 0 || c.year > 9999 || c.month < 1 || c.month > 12 || c.day < 1 || c.day > length(c.year, c.month)) {
     return null
   }
@@ -41,16 +41,24 @@ function instant(c: Civil): int | null {
   if (c.second < 0 || c.second > (c.hour == 23 && c.minute == 59 ? 60 : 59)) {
     return null
   }
-  const ms = stamp(c.year, c.month, c.day, (c.hour * 60 + c.minute) * 60 + c.second, c.milli)
+  const ms = utcStamp(c.year, c.month, c.day, (c.hour * 60 + c.minute) * 60 + c.second, c.milli)
   return ms > LAST ? null : ms
 }
 
-function weekday(ms: int): int {
-  return ((ms / DAY - (ms % DAY < 0 ? 1 : 0)) % 7 + 11) % 7
+function utcDay(year: int, month: int, day: int): int {
+  return utcStamp(year, month, day, 0, 0)
+}
+
+function weekday(c: Wall): int {
+  return ((utcDay(c.year, c.month, c.day) / DAY) % 7 + 11) % 7
+}
+
+function dayAfter(c: Wall, days: int): Wall {
+  return utc(utcDay(c.year, c.month, c.day) + days * DAY) ?? c
 }
 
 function format(ms: int): string | null {
-  const c = civil(ms)
+  const c = utc(ms)
   if (c == null) {
     return null
   }
@@ -121,7 +129,7 @@ function parse(text: string): int fails BadDate {
   if (at < text.length) {
     fail BadDate { at: at }
   }
-  const ms = stamp(year, month, day, (hour * 60 + minute) * 60 + second, milli) - offset
+  const ms = utcStamp(year, month, day, (hour * 60 + minute) * 60 + second, milli) - offset
   if (second == 60 && (ms - milli) % DAY != 0) {
     fail BadDate { at: 17 }
   }
@@ -131,7 +139,7 @@ function parse(text: string): int fails BadDate {
   return ms
 }
 
-function stamp(year: int, month: int, day: int, seconds: int, milli: int): int {
+function utcStamp(year: int, month: int, day: int, seconds: int, milli: int): int {
   const y = year + (month > 2 ? 400 : 399)
   const era = y / 400
   const yoe = y - era * 400

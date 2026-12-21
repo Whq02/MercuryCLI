@@ -19,7 +19,7 @@ function parse(text: string | null, nowMs: int): int | null {
     return null
   }
   const weekday = find(DAYS, text.slice(0, 3))
-  const now = dates.civil(nowMs)
+  const now = dates.utc(nowMs)
   if (weekday < 0 || text.slice(0, comma) != WEEKDAYS.split(",")[weekday] || now == null) {
     return null
   }
@@ -31,11 +31,11 @@ function parse(text: string | null, nowMs: int): int | null {
 }
 
 function format(ms: int): string | null {
-  const c = dates.civil(ms)
+  const c = dates.utc(ms)
   if (c == null) {
     return null
   }
-  const w = dates.weekday(ms) * 3
+  const w = dates.weekday(c) * 3
   const m = c.month * 3
   return `${DAYS.slice(w, w + 3)}, ${padded(c.day, 2)} ${MONTHS.slice(m - 3, m)} ${padded(c.year, 4)} ${padded(c.hour, 2)}:${padded(c.minute, 2)}:${padded(c.second, 2)} GMT`
 }
@@ -87,20 +87,19 @@ function shaped(text: string, at: int, shape: string): bool {
   return true
 }
 
-function fields(year: int, month: string, day: int, text: string, at: int): dates.Civil {
+function fields(year: int, month: string, day: int, text: string, at: int): dates.Wall {
   return { year, month: find(MONTHS, month) + 1, day, hour: number(text, at, 2), minute: number(text, at + 3, 2), second: number(text, at + 6, 2), milli: 0 }
 }
 
-function moment(weekday: int, c: dates.Civil): int | null {
-  const at = dates.instant(c)
-  const midnight = dates.instant({ ...c, hour: 0, minute: 0, second: 0 })
-  if (at == null || midnight == null || dates.weekday(midnight) != weekday) {
+function moment(weekday: int, c: dates.Wall): int | null {
+  const at = dates.ofUtc(c)
+  if (at == null || dates.weekday(c) != weekday) {
     return null
   }
   return at
 }
 
-function later(a: dates.Civil, b: dates.Civil): bool {
+function later(a: dates.Wall, b: dates.Wall): bool {
   const x = [a.year, a.month, a.day, a.hour, a.minute, a.second, a.milli]
   const y = [b.year, b.month, b.day, b.hour, b.minute, b.second, b.milli]
   for (let i = 0; i < x.length; i += 1) {

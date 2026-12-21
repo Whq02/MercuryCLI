@@ -207,7 +207,7 @@ function britishTime(): bool uses shell {
 
 function when(at: string): string uses files, shell {
   const ms = siblingPairing.instantMs(at)
-  const c = ms == null ? null : dates.civil(localtime.local(localtime.load(), ms))
+  const c = ms == null ? null : localtime.civil(localtime.load(), ms)
   if (c == null) {
     return "Invalid Date"
   }
@@ -219,7 +219,7 @@ function when(at: string): string uses files, shell {
 
 function timeOfDay(at: string): string uses files, shell {
   const ms = siblingPairing.instantMs(at)
-  const c = ms == null ? null : dates.civil(localtime.local(localtime.load(), ms))
+  const c = ms == null ? null : localtime.civil(localtime.load(), ms)
   if (c == null) {
     return "Invalid Date"
   }

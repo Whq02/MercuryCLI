@@ -380,7 +380,7 @@ function dayMonth(text: string): string {
   if (!at.ok) {
     return "Invalid Date"
   }
-  const civil = dates.civil(at.value)
+  const civil = dates.utc(at.value)
   if (civil == null) {
     return "Invalid Date"
   }

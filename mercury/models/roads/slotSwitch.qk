@@ -145,7 +145,7 @@ function familyDisplayName(family: string): string {
 }
 
 function timeWords(ms: int): string uses files, shell {
-  const at = dates.civil(localtime.local(localtime.load(), ms))
+  const at = localtime.civil(localtime.load(), ms)
   if (at == null) {
     return ""
   }

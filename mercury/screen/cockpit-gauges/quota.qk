@@ -16,9 +16,8 @@ function quotaWindows(raw: Map<string, anthropicLimits.RawWindow>): QuotaWindows
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
 function formatClock(zone: localtime.Zone, ms: int, now: int): string {
-  const local = localtime.local(zone, ms)
-  const at = dates.civil(local)
-  const today = dates.civil(localtime.local(zone, now))
+  const at = localtime.civil(zone, ms)
+  const today = localtime.civil(zone, now)
   if (at == null) {
     return ""
   }
@@ -26,7 +25,7 @@ function formatClock(zone: localtime.Zone, ms: int, now: int): string {
   if (today != null && today.year == at.year && today.month == at.month && today.day == at.day) {
     return hhmm
   }
-  return `${WEEKDAYS[dates.weekday(local)]} ${hhmm}`
+  return `${WEEKDAYS[dates.weekday(at)]} ${hhmm}`
 }
 
 function formatCountdownCoarse(deltaMs: int): string {

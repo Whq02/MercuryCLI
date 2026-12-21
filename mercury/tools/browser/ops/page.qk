@@ -126,7 +126,7 @@ function url(w: sessionShapes.World, t: int): string {
 
 function localClock(at: int): string uses files, shell {
   const zone = localtime.load()
-  const civil = dates.civil(localtime.local(zone, at))
+  const civil = localtime.civil(zone, at)
   if (civil == null) {
     return ""
   }

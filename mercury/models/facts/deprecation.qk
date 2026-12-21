@@ -22,7 +22,8 @@ function isDateInPast(date: string, now: int): bool uses files, shell {
   if (month == 0 || day == null || year == null) {
     return false
   }
-  return dates.stamp(year, month, day, 0, 0) < localtime.local(localtime.load(), now)
+  const today = localtime.day(localtime.load(), now)
+  return today > localtime.day(localtime.utc(), dates.utcDay(year, month, day))
 }
 
 function getModelDeprecationWarning(id: string, now: int): string | null uses files, shell {

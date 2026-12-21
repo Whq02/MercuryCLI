@@ -9,8 +9,7 @@ function windowPauseResumeDelayMs(at: int, now: int): int {
 }
 
 function pauseClockWords(at: int): string uses files, shell {
-  const local = localtime.local(localtime.load(), at)
-  return `${numerals.two(local / 3600000 % 24)}:${numerals.two(local / 60000 % 60)}`
+  return localtime.hourMinute(localtime.load(), at)
 }
 
 function pauseCountdownWords(ms: int): string {

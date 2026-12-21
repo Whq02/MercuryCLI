@@ -26,7 +26,7 @@ function ageLabelOf(nowMs: int, sinceMs: int): string {
 }
 
 function clockOf(zone: localtime.Zone, ms: int): string {
-  const c = dates.civil(localtime.local(zone, ms))
+  const c = localtime.civil(zone, ms)
   return c == null ? "" : `${numerals.two(c.hour)}:${numerals.two(c.minute)}:${numerals.two(c.second)}`
 }
 

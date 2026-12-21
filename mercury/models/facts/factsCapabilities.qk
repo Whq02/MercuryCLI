@@ -496,7 +496,7 @@ function longDate(iso: string): string {
   const parsed = dates.parse(iso.length == 10 ? `${iso}T00:00:00Z` : iso) catch {
     return "Invalid Date"
   }
-  const civil = dates.civil(parsed)
+  const civil = dates.utc(parsed)
   if (civil == null) {
     return "Invalid Date"
   }

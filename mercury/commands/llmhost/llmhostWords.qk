@@ -131,7 +131,7 @@ function trimmed(value: float, places: int): string {
 }
 
 function hourMinute(zone: localtime.Zone, ms: int): string {
-  const at = dates.civil(localtime.local(zone, ms))
+  const at = localtime.civil(zone, ms)
   if (at == null) {
     return ""
   }

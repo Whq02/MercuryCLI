@@ -3,7 +3,7 @@ const REQUEST_LABEL_CAP = 200
 
 function stampLocal(zone: localtime.Zone, ms: int): string {
   const offset = localtime.offset(zone, ms) / 60
-  const c = dates.civil(localtime.local(zone, ms))
+  const c = localtime.civil(zone, ms)
   if (c == null) {
     return `${ms}`
   }
@@ -12,8 +12,8 @@ function stampLocal(zone: localtime.Zone, ms: int): string {
 }
 
 function stampToday(zone: localtime.Zone, ms: int, now: int): string {
-  const c = dates.civil(localtime.local(zone, ms))
-  const today = dates.civil(localtime.local(zone, now))
+  const c = localtime.civil(zone, ms)
+  const today = localtime.civil(zone, now)
   if (c == null || today == null) {
     return `${ms}`
   }
