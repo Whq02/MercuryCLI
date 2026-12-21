@@ -2834,6 +2834,9 @@ const ADAPTER_ZIP_LOCAL = "Invalid ZIP local header"
 const ADAPTER_ZIP_IDENTITY = "ZIP member identity mismatch"
 function adapterZipSize(path: string): string { return `Invalid ZIP member size: ${path}` }
 const ADAPTER_FETCH_FAILED = "fetch failed"
+function adapterUnreached(host: string, code: string): string { return `fetch failed: ${host} could not be reached (${code})` }
+function adapterUntrusted(host: string, reason: string): string { return `fetch failed: ${host} is not trusted (${reason})` }
+function adapterSilent(host: string): string { return `fetch failed: ${host} did not answer` }
 function adapterDownloadFailed(status: string): string { return `Download failed: ${status}` }
 const ADAPTER_DOWNLOAD_REDIRECTED = "Download redirected outside GitHub release storage"
 function adapterDownloadTooBig(archive: string): string { return `Download exceeds expected size: ${archive}` }

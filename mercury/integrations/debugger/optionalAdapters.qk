@@ -2,6 +2,8 @@ const MANIFEST = ".vendor-manifest.json"
 const RELEASE_HOSTS = ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"]
 const MOST_REDIRECTS = 10
 const DOWNLOAD_TIMEOUT_MS = 600000
+const DOWNLOAD_TRIES = 3
+const DOWNLOAD_PAUSE_MS = 1000
 const UNSAFE_NAME = regex.compile("[\\x00-\\x1f\\\\:]", "")
 const UNSAFE_PART = regex.compile("[. ]$", "")
 const DEVICE_NAME = regex.compile("^(con|prn|aux|nul|com\\d|lpt\\d)(\\.|$)", "i")
@@ -164,6 +166,7 @@ function assetsFor(pin: Pin, platform: string): Asset[] {
 }
 
 let packDirectory: string | null = null
+let misses = 0
 
 door function packBin(): string uses files, shell {
   const known = packDirectory
@@ -772,7 +775,7 @@ function verified(asset: Asset, body: string, destination: string): string uses 
   return body
 }
 
-function archived(asset: Asset, hosts: string[], destination: string, source: Source): string uses files, shell, network fails AdapterInstall {
+function archived(asset: Asset, hosts: string[], destination: string, source: Source): string uses files, shell, network, clock fails AdapterInstall {
   if (source.kind == "folder") {
     const body = files.read(paths.join(filesPath.style(), source.at, asset.archive)) catch {
       fail AdapterInstall { message: prompts.adapterNoArchive(asset.archive, source.at) }
@@ -786,16 +789,46 @@ function archived(asset: Asset, hosts: string[], destination: string, source: So
   return downloadPinned(asset, asset.url, hosts, destination)
 }
 
-function downloadPinned(asset: Asset, from: string, hosts: string[], destination: string): string uses files, shell, network fails AdapterInstall {
+door function missed(again: bool): int {
+  misses = again ? misses + 1 : 0
+  return misses
+}
+
+function answered(url: string): network.Response uses shell, network, clock fails AdapterInstall {
+  const host = releaseHost(url)
+  for (;;) {
+    let why = ""
+    try {
+      const got = network.request({ method: "GET", url, headers: { "user-agent": requestHeaders.getMercuryUserAgent() }, timeoutMs: DOWNLOAD_TIMEOUT_MS })
+      if (got.status < 500) {
+        missed(false)
+        return got
+      }
+      why = prompts.adapterDownloadFailed(`HTTP ${got.status}`)
+    } catch (e: network.Unreachable) {
+      if (e.code != "ECONNRESET") {
+        fail AdapterInstall { message: prompts.adapterUnreached(host, e.code) }
+      }
+      why = prompts.adapterUnreached(host, e.code)
+    } catch (e: network.Untrusted) {
+      fail AdapterInstall { message: prompts.adapterUntrusted(host, e.reason) }
+    } catch (e: network.TimedOut | network.Closed) {
+      why = prompts.adapterSilent(host)
+    }
+    if (missed(true) >= DOWNLOAD_TRIES) {
+      fail AdapterInstall { message: why }
+    }
+    clock.sleep(DOWNLOAD_PAUSE_MS)
+  }
+}
+
+function downloadPinned(asset: Asset, from: string, hosts: string[], destination: string): string uses files, shell, network, clock fails AdapterInstall {
   let url = from
   for (let hop = 0; hop <= MOST_REDIRECTS; hop += 1) {
-    const got = catch network.request({ method: "GET", url, headers: { "user-agent": requestHeaders.getMercuryUserAgent() }, timeoutMs: DOWNLOAD_TIMEOUT_MS })
-    if (!got.ok) {
-      fail AdapterInstall { message: prompts.ADAPTER_FETCH_FAILED }
-    }
-    const status = got.value.status
+    const got = answered(url)
+    const status = got.status
     if (status >= 300 && status < 400) {
-      const next = headerValue(got.value.headers, "location")
+      const next = headerValue(got.headers, "location")
       if (next == "") {
         fail AdapterInstall { message: prompts.adapterDownloadFailed(`HTTP ${status}`) }
       }
@@ -808,13 +841,13 @@ function downloadPinned(asset: Asset, from: string, hosts: string[], destination
     if (!hosts.includes(releaseHost(url))) {
       fail AdapterInstall { message: prompts.ADAPTER_DOWNLOAD_REDIRECTED }
     }
-    const body = got.value.body
+    const body = got.body
     if (body.length > asset.bytes) {
       fail AdapterInstall { message: prompts.adapterDownloadTooBig(asset.archive) }
     }
     return verified(asset, body, destination)
   }
-  fail AdapterInstall { message: prompts.ADAPTER_FETCH_FAILED }
+  fail AdapterInstall { message: prompts.ADAPTER_DOWNLOAD_REDIRECTED }
 }
 
 function settledInstall(plan: OptionalAdapterPlan): string | null uses files, shell fails AdapterInstall {
@@ -917,7 +950,7 @@ function layOutFrom(plan: OptionalAdapterPlan, from: string): string uses files,
   return ""
 }
 
-function collect(folder: string): int uses files, shell, network fails AdapterInstall {
+function collect(folder: string): int uses files, shell, network, clock fails AdapterInstall {
   const style = filesPath.style()
   folders.make(folder) catch {}
   let written = 0
