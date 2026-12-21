@@ -493,8 +493,7 @@ function updateFailures(mut record: TxRecord, given: TxStep): TxStep uses files,
   const steps = record.steps
   const reconciled = checkCoverage.reconcileChecks(record.outstanding ?? [], step, observed, () => {
     const last = lastLandedChangeIndex(steps)
-    const start = step.check?.startedAt ?? step.at
-    return (last < 0 || start >= steps[last].at) && evidenceGapOf(step) == null
+    return (last < 0 || !checkCoverage.landedDuring(steps[last].at, observed(step))) && evidenceGapOf(step) == null
   })
   record.outstanding = reconciled.outstanding
   if (reconciled.resolved > 0) {

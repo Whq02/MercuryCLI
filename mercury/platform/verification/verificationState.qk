@@ -488,7 +488,7 @@ door function toolChecked(owner: string, step: checkCoverage.CheckObservation): 
     return state
   }
   const mutatedAt = state.lastMutationAt
-  const current = mutatedAt == null || (check.startedAt ?? step.at) >= mutatedAt
+  const current = mutatedAt == null || !checkCoverage.landedDuring(mutatedAt, step)
   observeCheck(state, step, () => current, { dir: check.dir, tree: check.tree, seq: current ? state.mutationSeq : state.mutationSeq - 1 })
   ownerStates.set(owner, state)
   return state
