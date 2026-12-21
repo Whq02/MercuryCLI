@@ -684,7 +684,7 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
 
 function stopwatch(t: schema.Tree, fn: int, target: string): bool {
   const name = doortable.called(t.doors, target).name
-  return fn >= 0 && ast.isDoor(t, fn) && (name == "clock.ticks" || name == "clock.mark")
+  return fn >= 0 && ast.isDoor(t, fn) && (name == "clock.ticks" || name == "clock.mark" || name == "clock.awake")
 }
 
 function lacking(t: schema.Tree, b: schema.Table, fn: int, id: int, allowed: Map<string, bool>, mut all: string[]) {

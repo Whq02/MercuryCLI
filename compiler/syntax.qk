@@ -184,6 +184,7 @@ const FLOAT = "float"
 const HALF = "f16"
 const SINGLE = "f32"
 const MARK = "clock.Mark"
+const AWAKE = "clock.Awake"
 const BOOL = "bool"
 const STRING = "string"
 const NONE = "null"
@@ -369,7 +370,7 @@ function absent(name: string): bool {
 }
 
 function primitive(name: string): bool {
-  return name == INT || name == STRING || name == BOOL || name == FLOAT || name == HALF || name == SINGLE || name == MARK || name == NONE || name == VOID
+  return name == INT || name == STRING || name == BOOL || name == FLOAT || name == HALF || name == SINGLE || name == MARK || name == AWAKE || name == NONE || name == VOID
 }
 
 function labelled(texts: string[]): string {

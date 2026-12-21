@@ -138,6 +138,7 @@ function doors(): string[] {
     "22 network.connect(string, int): int raise rt_netfail.reaching last pair scalar issues",
     "46 clock.ticks(): int scalar quiet",
     "112 clock.mark(): clock.Mark scalar quiet",
+    "113 clock.awake(): clock.Awake scalar quiet",
     "47 clock.allocated(): int scalar quiet",
     "48 shell.run.kept(string, int): shell.TimedOutput raise rt_shellfail.starting then rt_heldprocess.kept pair env",
     "48 shell.run.partial(string, int): shell.Output raise rt_shellfail.running last then rt_heldprocess.kept pair env",

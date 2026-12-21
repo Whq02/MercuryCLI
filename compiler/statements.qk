@@ -472,7 +472,7 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     }
   }
   const real = typekey.real(operand) && (op == "+=" || op == "-=" || op == "*=" || op == "/=")
-  const moved = operand == typekey.MARK && (op == "+=" || op == "-=")
+  const moved = typekey.moment(operand) && (op == "+=" || op == "-=")
   if (op != "=" && !real && !moved && operand != typekey.INT && (op != "+=" || operand != typekey.STRING)) {
     const arithmetic = op == "+=" || op == "-=" || op == "*=" || op == "/="
     const fix = t.forms[operand] == typekey.LIST && op == "+=" ? ": add to a list with xs.push(x), or xs.push(...ys) for a whole list" : ""

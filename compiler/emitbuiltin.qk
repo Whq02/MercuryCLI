@@ -5,9 +5,9 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     precision.cast(t, b, p, id)
     return
   }
-  if (target == "#clock.steady" || target == "#clock.marked") {
+  if (target == "#clock.steady" || target == "#clock.marked" || target == "#clock.waking") {
     ilist.heap(p)
-    ilist.call(p, target == "#clock.steady" ? "rt_os.steady" : "rt_clock.mark", 1)
+    ilist.call(p, target == "#clock.steady" ? "rt_os.steady" : target == "#clock.marked" ? "rt_clock.mark" : "rt_clock.awake", 1)
     return
   }
   if (row.name == "system.callback") {

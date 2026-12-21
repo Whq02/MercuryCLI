@@ -307,9 +307,9 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     b.issued.push(s.fn)
     b.issued.push(id)
   }
-  if ((op == "clock.ticks" || op == "clock.mark") && t.nodes[id].kids.length == 1 && needs.stopwatch(t, s.fn, "#" + op)) {
-    t.nodes[id].target = op == "clock.ticks" ? "#clock.steady" : "#clock.marked"
-    return op == "clock.ticks" ? typekey.INT : typekey.MARK
+  if ((op == "clock.ticks" || op == "clock.mark" || op == "clock.awake") && t.nodes[id].kids.length == 1 && needs.stopwatch(t, s.fn, "#" + op)) {
+    t.nodes[id].target = op == "clock.ticks" ? "#clock.steady" : op == "clock.mark" ? "#clock.marked" : "#clock.waking"
+    return op == "clock.ticks" ? typekey.INT : op == "clock.mark" ? typekey.MARK : typekey.AWAKE
   }
   if (plain.call == "rt_clock.signal") { t.spawning = true }
   if (op == "system.callback") { return callbackAbi.infer(t, b, s, id) }
