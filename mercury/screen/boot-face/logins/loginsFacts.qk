@@ -220,20 +220,12 @@ function loginsEntryOf(arm: LoginsArm, facts: LoginsScreenFacts): splashCore.Boo
   }
 }
 
-function offeredSignIn(value: string): signInList.SignIn | null {
-  if (!value.startsWith("compat/")) {
-    return null
-  }
-  const signIn = signInList.signInOf(value.slice(7))
-  return signIn != null && loginFamilyRows.signInRows().some(row => row.value == value) ? signIn : null
-}
-
 function loginsDetailLines(arm: LoginsArm, facts: LoginsScreenFacts): string[] {
   const group = groupOf(facts, arm.familyId)
   const state = loginsRowStateOf(arm, facts)
   const section = loginFamilyRows.loginFamilySectionOf(arm.row)
   const host = section == "host" ? keyHost.keyHostById(arm.row.value.slice(7)) : null
-  const signIn = section == "sign-in" ? offeredSignIn(arm.row.value) : null
+  const signIn = section == "sign-in" ? loginFamilyRows.offeredSignIn(arm.row.value) : null
   let lines: string[] = [host?.label ?? signIn?.label ?? slotSwitch.familyDisplayName(arm.familyId), ""]
   lines = [...lines, ...BootHealthScreen.wrapPlain(arm.row.label, DETAIL_W)]
   if (host != null) {

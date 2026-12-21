@@ -42,7 +42,7 @@ function validTerminalAuthFamilies(): string[] uses files, shell {
   for (const host of keyHost.keyHosts()) {
     all.push(`compat/${host.id}`)
   }
-  for (const row of loginFamilyRows.signInRows()) {
+  for (const row of loginFamilyRows.signInRows().concat(loginFamilyRows.signInRowsInto())) {
     all.push(row.value)
   }
   let seen: string[] = []
@@ -76,8 +76,7 @@ function normalizeTerminalAuthFamily(raw: string): string | null uses files, she
   if (TERMINAL_AUTH_FAMILIES.includes(lowered)) {
     return lowered
   }
-  const into = signInList.signInOf(lowered.startsWith("sign-in/") ? lowered.slice(8) : lowered)?.into
-  return into
+  return loginFamilyRows.offeredSignIn(lowered)?.into
 }
 
 function unknownAuthFamilyMessage(raw: string): string uses files, shell {
@@ -171,6 +170,11 @@ function loginAction(operands: string[], given: Map<string, string[]>): int uses
   }
   if (!main.enroll()) {
     return 1
+  }
+  loginFamilyRows.refreshEndpoints()
+  const signIn = loginFamilyRows.offeredSignIn(raw.trim().toLowerCase())
+  if (signIn != null) {
+    return signInAuth.signInAuthLogin(signIn)
   }
   const name = family == "openai-compat" ? "compat" : family
   const key = commandLine.text(given, "key")

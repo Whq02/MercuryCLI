@@ -91,17 +91,13 @@ function showKeyLeg(mut l: Logins, leg: string) uses files, shell {
   }
 }
 
-function startSignIn(mut l: Logins, id: string) uses files, shell, screen, network, random, clock, secrets {
-  const signIn = signInList.signInOf(id)
-  if (signIn == null) {
-    return
-  }
+function startSignIn(mut l: Logins, signIn: signInList.SignIn) uses files, shell, screen, network, random, clock, secrets {
   slotCard.begin(signIn)
-  loginCommand.bootSlotRun(id)
+  loginCommand.bootSlotRun(signIn)
   l.draft = ""
   l.pickSel = 0
   l.copied = false
-  l.flow = loginsFlowLines.signinFlow(id)
+  l.flow = loginsFlowLines.signinFlow(signIn.id)
 }
 
 function settleSignIn(mut l: Logins, now: int) uses files, screen, shell, clock, random, secrets {
@@ -175,9 +171,9 @@ function openFlow(mut l: Logins, arm: loginsFacts.LoginsArm) uses files, shell, 
   l.draft = ""
   l.notice = null
   const value = arm.row.value
-  const signIn = loginsFacts.offeredSignIn(value)
+  const signIn = loginFamilyRows.offeredSignIn(value)
   if (signIn != null) {
-    startSignIn(l, signIn.id)
+    startSignIn(l, signIn)
     return
   }
   if (value.startsWith("compat/") || value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE) {
@@ -192,6 +188,11 @@ function openFlow(mut l: Logins, arm: loginsFacts.LoginsArm) uses files, shell, 
 
 function resolvePick(mut l: Logins, pick: string, value: string) uses files, shell, screen, network, random, clock, secrets {
   l.draft = ""
+  const signIn = loginFamilyRows.offeredSignIn(value)
+  if (signIn != null) {
+    startSignIn(l, signIn)
+    return
+  }
   if (pick == "zai") {
     showKeyLeg(l, value == "coding" ? "zai-coding" : "zai-general")
     return
@@ -416,11 +417,12 @@ function pressFlow(mut l: Logins, flow: loginsFlowLines.OpenFlow, key: keys.Key,
       }
     case "receipt":
       if (key.name == "enter" && loginsFlowLines.retryable(flow)) {
-        if (flow.leg != "") {
-          startSignIn(l, flow.leg)
-        } else {
-          startRun(l, flow.family, flow.way, flow.plan ?? "")
+        const again = signInList.signInOf(flow.leg)
+        if (again != null) {
+          startSignIn(l, again)
+          return
         }
+        startRun(l, flow.family, flow.way, flow.plan ?? "")
       } else if (key.name == "enter" || key.name == "escape") {
         closeFlow(l)
         refreshFacts(l, now)

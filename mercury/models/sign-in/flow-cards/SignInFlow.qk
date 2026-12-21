@@ -148,7 +148,7 @@ function entering(f: Flow, g: Guide, step: int, note: string): Entered {
 }
 
 door function legged(name: string, rows: string[][]) {
-  legRows.set(name, rows.filter(row => ported(name, row[1])))
+  legRows.set(name, rows)
 }
 
 let flow: Flow = {
@@ -165,16 +165,8 @@ function shownRows(filter: string): loginFamilyRows.LoginFamilyRow[] {
   return loginFamilyRows.loginFamilyRows().filter(row => loginFamilyRows.loginRowMatches(row, filter))
 }
 
-function armsOf(name: string): string[][] {
-  return (loginFamilyRows.cardOf(name)?.picks ?? []).filter(row => ported(name, row[1]))
-}
-
-function ported(name: string, way: string): bool {
-  if (way == "key" || way == "coding" || way == "general") return true
-  if (name == "meta" && (way == metaLogin.META_ACTIVATE_MUSE || way == metaLogin.META_ACTIVATE_KEY)) return true
-  if (name == "devin" && (way == "browser" || way == "headless")) return true
-  if (name == "gemini" && (way == "plan" || way == "ai-plan" || way == "ai-plan-off" || way == "google" || way == "google6" || way == "client" || way == "agy" || way.startsWith("activate:"))) return true
-  return (way == "claudeai" && name == "anthropic") || (way == "subscription" && name == "openai") || ((way == "browser" || way == "headless") && name == "openrouter") || (way == "device" && deviceRuns.offers(name)) || (name == "moonshot" && way == "region")
+door function armsOf(name: string): string[][] {
+  return legRows.get(name) ?? (loginFamilyRows.cardOf(name)?.picks ?? []).concat(loginFamilyRows.signInRowsInto(name).map(row => [row.label, row.value]))
 }
 
 function titleOf(name: string): string {
@@ -457,7 +449,7 @@ door function asked(): Asked {
 
 door function wanted(): Wanted {
   const held = flow.pending == "key" ? anthropicHeld : ""
-  const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.name, key: held != "" ? held : flow.pending == "key" || flow.pending == "stored" || flow.pending == "client" || flow.pending == "add" || flow.pending == "host-submit" || flow.pending == "endpoint-key" ? flow.field : "", plan: held != "" ? flow.field : flow.pending == "client" ? guide.clientId : flow.way }
+  const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.pending == "slot" ? flow.way : flow.name, key: held != "" ? held : flow.pending == "key" || flow.pending == "stored" || flow.pending == "client" || flow.pending == "add" || flow.pending == "host-submit" || flow.pending == "endpoint-key" ? flow.field : "", plan: held != "" ? flow.field : flow.pending == "client" ? guide.clientId : flow.way }
   if (flow.pending == "key") {
     anthropicHeld = ""
   }
@@ -558,21 +550,16 @@ door function ended(status: int, accounts: Map<string, AccountView>): string {
   return next
 }
 
-door function slotEnded(accounts: Map<string, AccountView>): string {
+door function slotEnded(accounts: Map<string, AccountView>) {
   const done = slotCard.current().done
   flow = { ...flow, running: false, cancel: false, status: -1, accounts, field: "", leg: 0 }
   if (done == null || done.stopped) {
     if (flow.level == "slot") {
-      flow.level = "idle"
+      flow.level = armsOf(flow.name).length > 0 ? "legs" : "idle"
     }
-    return ""
+    return
   }
-  if (done.ok) {
-    flow = { ...flow, level: "receipt", receipt: done.receipt, changed: done.receipt }
-    return ""
-  }
-  flow.level = "idle"
-  return done.receipt
+  flow = { ...flow, level: "receipt", receipt: done.receipt, status: done.ok ? 0 : 1, changed: done.ok ? done.receipt : flow.changed }
 }
 
 door function changed(): string {
@@ -583,7 +570,7 @@ door function shot(): Shot {
   const masked = flow.level == "key" || (flow.level == "card" && (flow.id == "anthropic" || flow.id == "gemini"))
   return {
     opened: flow.opened, receipt: flow.receipt, level: flow.level, name: flow.name, id: flow.id, filter: flow.filter, searching: flow.searching, cursor: flow.cursor, offset: flow.offset, leg: flow.leg, way: flow.way,
-    lines: [...flow.lines], offered: flow.offered, typed: masked && anthropicHeld == "" ? maskLine(flow.field) : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, account: flow.accounts.get(flow.name), regionLine: flow.regionLine, arms: legRows.get(flow.name) ?? armsOf(flow.name), held: anthropicHeld.length
+    lines: [...flow.lines], offered: flow.offered, typed: masked && anthropicHeld == "" ? maskLine(flow.field) : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, account: flow.accounts.get(flow.name), regionLine: flow.regionLine, arms: armsOf(flow.name), held: anthropicHeld.length
   }
 }
 
@@ -728,7 +715,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
           flow = { ...flow, name: row.value, id: row.id, leg: 0, way: "", field: "", note: "", armed: "", level: "add", page: "", opened: "" }
           return { position: 0 }
         }
-        const slot = row.value.startsWith("compat/") && signInList.signInOf(row.value.slice(7)) != null
+        const slot = loginFamilyRows.offeredSignIn(row.value) != null
         const compat = row.value.startsWith("compat/") && !slot ? row.value.slice(7) : ""
         if (compat != "" && compatCardWords.compatCardHostOf(compat) != null) {
           flow = { ...flow, name: row.value, id: row.id, leg: 0, way: "", field: "", note: "", armed: "", level: "host", page: "", opened: "", pending: "host-start" }
@@ -743,7 +730,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
         const level = flow.accounts.get(row.value) != null ? "account" : armsOf(row.value).length > 0 ? "legs" : slot ? "slot" : "key"
         const page = level == "key" ? keyPageOf(row.value) : ""
         const begins = level == "slot"
-        flow = { ...flow, name: row.value, id: row.id, leg: 0, way: begins ? "slot" : "", field: "", note: "", armed: "", level, page, opened: "", pending: begins ? "slot" : flow.pending }
+        flow = { ...flow, name: row.value, id: row.id, leg: 0, way: begins ? row.value : "", field: "", note: "", armed: "", level, page, opened: "", pending: begins ? "slot" : flow.pending }
         return begins ? { position: 0, run: START_LINE } : pageRun(page)
       }
       return { position: 0 }
@@ -786,7 +773,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
     return { position: 0 }
   }
   if (flow.level == "legs") {
-    const arms = legRows.get(flow.name) ?? armsOf(flow.name)
+    const arms = armsOf(flow.name)
     if (key.name == "escape" && flow.name == "zai") {
       flow = { ...flow, note: "", changed: ZAI_CANCELLED }
       return { position: 0, close: true, run: CLOSE_LINE }
@@ -838,6 +825,10 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
       if (flow.running) {
         flow.note = BUSY
         return { position: 0 }
+      }
+      if (loginFamilyRows.offeredSignIn(way) != null) {
+        flow = { ...flow, level: "slot", pending: "slot", way, leg: 0, field: "", note: "" }
+        return { position: 0, run: START_LINE }
       }
       if (flow.name == "gemini" && way == "plan") {
         const presses = geminiConnectGuide.pressGeminiPlanGate(guide.gateAt, guide.gatePresses, now)
@@ -1047,7 +1038,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
       if (live) {
         slotCard.stopNow()
       }
-      flow = { ...flow, level: "idle", note: "", field: "", leg: 0 }
+      flow = { ...flow, level: home, note: "", field: "", leg: 0 }
       return { position: 0 }
     }
     if (!live) {
@@ -1088,6 +1079,10 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
     return { position: 0 }
   }
   if (flow.level == "receipt") {
+    if ((key.name == "enter" || key.name == "escape") && flow.way == "slot" && flow.status == 1) {
+      flow = { ...flow, level: home, receipt: "", status: -1 }
+      return { position: 0 }
+    }
     if (key.name == "enter" || key.name == "escape") {
       return { position: 0, close: true, run: CLOSE_LINE }
     }

@@ -121,8 +121,16 @@ function endpointRun(name: string, key: string, removing: bool): int uses files,
   return outcome.ok ? 0 : 1
 }
 
-door function bootSlotRun(id: string): int uses files, shell, screen, network, random, clock, secrets {
-  return jobs.kept(spawn slotRun.cardRun(id))
+door function bootSlotRun(signIn: signInList.SignIn): int uses files, shell, screen, network, random, clock, secrets {
+  return jobs.kept(spawn bootSlot(signIn))
+}
+
+function bootSlot(signIn: signInList.SignIn): int uses files, shell, screen, network, random, clock, secrets {
+  const status = slotRun.cardRun(signIn)
+  if (status == 0) {
+    slotRun.readModels(signIn)
+  }
+  return status
 }
 
 door function addingRun(next: string): int uses files, shell, screen, network, random, clock, secrets {
@@ -146,22 +154,18 @@ function adding(first: string): int uses files, shell, screen, network, random, 
   }
 }
 
-door function readSignedIn(id: string) uses files, shell, network, clock, random, screen, secrets {
-  jobs.kept(spawn compatCatalogue.refreshCompatCatalogues(false, id, clock.now()))
+door function readSignedIn(signIn: signInList.SignIn) uses files, shell, network, clock, random, screen, secrets {
+  jobs.kept(spawn slotRun.readModels(signIn))
 }
 
 function signingIn(id: string, name: string, first: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
-  if (first == "slot") {
-    const id = name.startsWith("compat/") ? name.slice(7) : name.startsWith("sign-in/") ? name.slice(8) : name
-    const status = slotRun.cardRun(id)
+  const signIn = first == "slot" ? loginFamilyRows.offeredSignIn(name) : null
+  if (signIn != null) {
+    const status = slotRun.cardRun(signIn)
     if (status == 0) {
-      readSignedIn(id)
+      readSignedIn(signIn)
     }
-    const receipt = SignInFlow.slotEnded(accounts())
-    if (receipt != "") {
-      chat.unpop("logins")
-      chat.note(receipt)
-    }
+    SignInFlow.slotEnded(accounts())
     legs()
     chat.repaint(clock.now())
     return status

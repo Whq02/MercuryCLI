@@ -86,34 +86,27 @@ function bound(redirect: slotSignIn.Loopback): Waiting uses network, random {
 }
 
 function pastedQuery(text: string): string | null {
+  const query = text.slice(text.indexOf("?") + 1).split("#")[0]
   if (text.includes("://")) {
-    return null
+    return text.includes("?") ? query : ""
   }
-  const bare = text.startsWith("?") ? text.slice(1) : text
-  for (const pair of bare.split("&")) {
-    if (pair.startsWith("code=") || pair.startsWith("error=")) {
-      return bare
-    }
-  }
-  return null
+  return query.split("&").some(pair => pair.startsWith("code=") || pair.startsWith("error=")) ? query : null
 }
 
 function codeOf(pasted: string, state: string, label: string, pkce: bool): string fails slotSignIn.Failed {
   const text = pasted.trim()
-  const bare = pastedQuery(text)
-  const url = bare != null ? webUrl.parse(`https://pasted.invalid/?${bare}`) : text.includes("://") || text.includes("?") ? webUrl.parse(text) : null
-  const nothing: Map<string, string> = new Map()
-  const asked = url == null ? nothing : authCodeListener.query(url.search.startsWith("?") ? url.search.slice(1) : url.search)
+  const query = pastedQuery(text)
+  const asked = authCodeListener.query(query ?? "")
   const refused = asked.get("error") ?? ""
   if (refused != "") {
     fail slotSignIn.Failed { message: `${label} refused the sign-in in the browser (${refused}); start it again.` }
   }
-  if (url == null && !pkce && !text.includes("#")) {
+  if (query == null && !pkce && !text.includes("#")) {
     fail slotSignIn.Failed { message: `Paste the whole address the browser ended on: a code alone does not say which sign-in it belongs to. Start the ${label} sign-in again.` }
   }
   const halves = text.split("#")
-  const code = url == null ? halves[0] : asked.get("code") ?? ""
-  const echoed = url == null ? (halves.length > 1 ? halves[1] : state) : asked.get("state")
+  const code = query == null ? halves[0] : asked.get("code") ?? ""
+  const echoed = query == null ? (halves.length > 1 ? halves[1] : state) : asked.get("state")
   if (code == "") {
     fail slotSignIn.Failed { message: `No code was found in what was pasted; start the ${label} sign-in again.` }
   }
@@ -145,10 +138,18 @@ function arrived(run: slotSignIn.Run, fd: int, path: string, state: string): str
   return code
 }
 
-function caught(run: slotSignIn.Run, listener: Waiting, path: string, state: string, pkce: bool): string uses files, shell, network, clock fails slotSignIn.Failed | slotSignIn.Stopped {
+function caught(run: slotSignIn.Run, listener: Waiting, path: string, state: string, pkce: bool): string uses files, shell, network, clock, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+  let typing = slotCard.atTerminal()
   while (true) {
     slotIo.sleep(run, 0)
-    const typed = slotCard.take()
+    const line = typing && screen.ready()
+    const typed = line ? screen.readLine() : slotCard.take()
+    if (line && typed == null) {
+      typing = false
+      if (listener.fd < 0) {
+        fail slotSignIn.Stopped
+      }
+    }
     if (typed != null && typed.trim() != "") {
       slotScrub.hold(typed.trim())
       return codeOf(typed, state, run.label, pkce)
@@ -181,7 +182,11 @@ function closedOut(listener: Waiting) uses network {
 }
 
 function awaited(run: slotSignIn.Run, listener: Waiting, path: string, state: string, pkce: bool): string uses network, clock, screen, files, shell fails slotSignIn.Failed | slotSignIn.Stopped {
-  slotCard.asking({ label: listener.fd < 0 ? "Paste the address the browser ended on, or its code" : "If the browser cannot return here, paste the address it ended on", hint: "", masked: true, optional: listener.fd >= 0, choices: [] }, true)
+  const label = listener.fd < 0 ? "Paste the address the browser ended on, or its code" : "If the browser cannot return here, paste the address it ended on"
+  if (slotCard.atTerminal()) {
+    screen.writeError(`${label}: `)
+  }
+  slotCard.asking({ label, hint: "", masked: true, optional: listener.fd >= 0, choices: [] }, true)
   slotRun.repaint()
   try {
     const got = caught(run, listener, path, state, pkce)

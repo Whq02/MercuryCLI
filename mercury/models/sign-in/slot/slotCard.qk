@@ -8,20 +8,26 @@ type View = { id: string, title: string, note: string, said: string[], page: Pag
 
 let view: View = { id: "", title: "", note: "", said: [], page: null, asking: null, done: null }
 let live = false
+let terminal = false
 let stop = false
 let waiting = false
 let orBrowser = false
 let taken: string | null = null
 let saidBeforeAsking = 0
 
-door function begin(signIn: signInList.SignIn) {
+door function begin(signIn: signInList.SignIn, inTerminal: bool = false) {
   const note = signIn.note
   view = { id: signIn.id, title: `${signIn.label} \u{2014} ${signIn.how}`, note: note == null ? "" : `${signIn.label} \u{2014} ${note}`, said: [], page: null, asking: null, done: null }
   live = true
+  terminal = inTerminal
   stop = false
   waiting = false
   taken = null
   saidBeforeAsking = 0
+}
+
+door function atTerminal(): bool {
+  return terminal
 }
 
 door function said(words: string) {

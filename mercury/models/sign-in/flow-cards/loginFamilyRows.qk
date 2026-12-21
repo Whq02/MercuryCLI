@@ -115,13 +115,27 @@ function hostRows(replaced: LoginFamilyRow[]): LoginFamilyRow[] {
   return rows.sorted((a, b) => localeOrder(a.label, b.label))
 }
 
+function signInRow(signIn: signInList.SignIn): LoginFamilyRow {
+  const value = `${signIn.into == null ? "compat" : "sign-in"}/${signIn.id}`
+  return { label: `${signIn.label} \u{2014} ${signIn.how}`, value, id: route.login(value) ?? "" }
+}
+
 function signInRows(): LoginFamilyRow[] {
-  let rows: LoginFamilyRow[] = []
-  for (const signIn of signInList.signIns()) {
-    if (signIn.into != null || slotRoster.flowsOf(signIn.id).start == null) continue
-    rows.push({ label: `${signIn.label} \u{2014} ${signIn.how}`, value: `compat/${signIn.id}`, id: route.login(`compat/${signIn.id}`) ?? "" })
+  return signInList.signIns().filter(signIn => signIn.into == null && !heldEndpoints().named.includes(signIn.id)).map(signIn => signInRow(signIn)).sorted((a, b) => localeOrder(a.label, b.label))
+}
+
+function signInRowsInto(family: string = ""): LoginFamilyRow[] {
+  return signInList.signIns().filter(signIn => signIn.into != null && (family == "" || signIn.into == family)).map(signIn => signInRow(signIn)).sorted((a, b) => localeOrder(a.label, b.label))
+}
+
+function offeredSignIn(value: string): signInList.SignIn | null {
+  if (value.startsWith("sign-in/")) {
+    const kept = signInList.signInOf(value.slice(8))
+    return kept?.into != null ? kept : null
   }
-  return rows.sorted((a, b) => localeOrder(a.label, b.label))
+  const name = value.startsWith("compat/") ? value.slice(7) : ""
+  const own = heldEndpoints().named.includes(name) ? null : signInList.signInOf(name)
+  return own?.into == null ? own : null
 }
 
 function loginRowMatches(row: LoginFamilyRow, find: string): bool {

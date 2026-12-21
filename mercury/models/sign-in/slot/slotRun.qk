@@ -21,8 +21,38 @@ function ownEndpointRefusal(signIn: signInList.SignIn): string | null uses files
   }
 }
 
-function asked(field: slotSignIn.SignInField, browser: bool): string uses clock, screen, files, shell fails slotSignIn.Stopped {
-  slotCard.asking({ label: field.label, hint: field.hint ?? "", masked: field.secret == "masked", optional: field.optional ?? false, choices: field.choices ?? [] }, browser)
+function typedAnswer(field: slotSignIn.SignInField): string uses screen fails slotSignIn.Stopped {
+  const choices = field.choices ?? []
+  const hint = field.hint ?? ""
+  if (hint != "") {
+    screen.error(hint)
+  }
+  const unasked = field.unasked
+  if (unasked != null && !screen.canAsk()) {
+    screen.error(`${field.label}: ${choices.find(choice => choice[0] == unasked)?.at(1) ?? unasked} \u{2014} no terminal to ask on`)
+    return unasked
+  }
+  for (let i = 0; i < choices.length; i += 1) {
+    screen.error(`  ${i + 1}. ${choices[i][1]}`)
+  }
+  screen.writeError(`${field.label}${choices.length > 0 ? ` (1-${choices.length})` : ""}: `)
+  const hidden = field.secret == "masked" && screen.canAsk()
+  const line = hidden ? screen.readHidden() : screen.readLine()
+  if (hidden) {
+    screen.error("")
+  }
+  if (line == null) {
+    fail slotSignIn.Stopped
+  }
+  const picked = parseInt(line.trim(), 10) ?? 0
+  return picked >= 1 && picked <= choices.length ? choices[picked - 1][0] : line
+}
+
+function asked(field: slotSignIn.SignInField): string uses clock, screen, files, shell fails slotSignIn.Stopped {
+  if (slotCard.atTerminal()) {
+    return typedAnswer(field)
+  }
+  slotCard.asking({ label: field.label, hint: field.hint ?? "", masked: field.secret == "masked", optional: field.optional ?? false, choices: field.choices ?? [] }, false)
   repaint()
   while (true) {
     if (slotCard.stopping()) {
@@ -38,7 +68,7 @@ function asked(field: slotSignIn.SignInField, browser: bool): string uses clock,
 }
 
 function ask(run: slotSignIn.Run, field: slotSignIn.SignInField): string uses clock, screen, files, shell fails slotSignIn.Failed | slotSignIn.Stopped {
-  const answer = asked(field, false).trim()
+  const answer = asked(field).trim()
   if (answer == "" && !(field.optional ?? false)) {
     fail slotSignIn.Failed { message: `${field.label}: nothing was given, so ${run.label} was not signed in.` }
   }
@@ -63,13 +93,20 @@ function open(run: slotSignIn.Run, url: string, code: string) uses files, shell,
   if (code != "") {
     slotScrub.hold(code)
   }
+  if (slotCard.atTerminal()) {
+    screen.print(`Visit ${url}${code == "" ? "" : ` and enter code ${code}`}`)
+  }
   slotCard.opened(url, code)
   repaint()
   authCodeListener.openBrowser(url)
 }
 
 function say(words: string) uses clock, screen, files, shell {
-  slotCard.said(slotScrub.clean(words))
+  const clean = slotScrub.clean(words)
+  if (slotCard.atTerminal()) {
+    screen.print(clean)
+  }
+  slotCard.said(clean)
   repaint()
 }
 
@@ -124,11 +161,16 @@ function runSignIn(signIn: signInList.SignIn): Outcome uses files, shell, networ
   }
 }
 
-function cardRun(id: string): int uses files, shell, network, clock, random, screen, secrets {
-  const signIn = signInList.signInOf(id)
-  if (signIn == null) {
-    return 2
+function readModels(signIn: signInList.SignIn) uses files, shell, network, clock, random, screen, secrets {
+  const family = signIn.into
+  if (family != null) {
+    catalogueOnDemand.readCatalogueIfPending(family, true)
+    return
   }
+  compatCatalogue.refreshCompatCatalogues(false, signIn.id, clock.now())
+}
+
+function cardRun(signIn: signInList.SignIn): int uses files, shell, network, clock, random, screen, secrets {
   slotCard.begin(signIn)
   repaint()
   const outcome = runSignIn(signIn)
