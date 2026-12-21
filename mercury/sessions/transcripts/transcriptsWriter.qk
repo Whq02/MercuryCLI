@@ -268,9 +268,8 @@ function appended(record: string, rows: string[], trackTail: bool): AppendReceip
   if (all.length == 0) {
     return { fault: "", at: trackTail ? standing(record) : "" }
   }
-  diskFlush.note(record, all.join("\n")) catch {
-    files.NotFound => return queued(record, all, "no such file or directory")
-    files.Denied => return queued(record, all, "permission denied")
+  diskFlush.note(record, all.join("\n")) catch (e) {
+    return queued(record, all, diskRoom.words(e.kind == "Denied" ? e.code : "ENOENT"))
   }
   if (waiting.length > 0) {
     landedRows(record)

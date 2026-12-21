@@ -65,25 +65,20 @@ function settleWritableHome(shared: bool): string | null uses files, shell, rand
   } else {
     try {
       protect(named)
-      if (probeHome(named)) {
+      if (diskRoom.refusal(named) == "") {
         return null
       }
     } catch {
     }
   }
   const temporary = paths.join(style, filesPath.tmpdir(), `${TEMPORARY_PREFIX}${shell.self()}-${durablePublish.hex8()}`)
-  const refused = `Mercury cannot write in ${named} or open a private temporary folder at ${temporary}.`
   try {
     files.mkdir(temporary)
     files.privateDir(temporary)
+    files.write(paths.join(style, temporary, MADE_HERE), identityOf(files.lstat(temporary)))
   } catch {
-    return refused
-  }
-  const made = files.lstat(temporary) catch {
-    return refused
-  }
-  files.write(paths.join(style, temporary, MADE_HERE), identityOf(made)) catch {
-    return refused
+    folders.remove(temporary) catch {}
+    return diskRoom.full(diskRoom.refusal(named)) ? `The disk is full: Mercury can write neither in ${named} nor in ${paths.dirname(style, temporary)}. Make room on it, then start again.` : `Mercury cannot write in ${named} or open a private temporary folder at ${temporary}.`
   }
   let left = [MIRROR_ENTRIES]
   mirror(named, temporary, true, left)
@@ -121,18 +116,7 @@ function writable(home: string): bool uses files, shell {
   folders.make(home) catch {
     return false
   }
-  return probeHome(home)
-}
-
-function probeHome(home: string): bool uses files, shell {
-  try {
-    const probe = paths.join(filesPath.style(), home, `.write-probe-${shell.self()}`)
-    files.write(probe, "")
-    files.remove(probe)
-    return true
-  } catch {
-    return false
-  }
+  return diskRoom.refusal(home) == ""
 }
 
 function mirror(from: string, to: string, top: bool, mut left: int[]) uses files {
@@ -170,5 +154,7 @@ function unsavedHomeLine(): string | null uses files, shell {
   if (settings.writesHome() == null) {
     return null
   }
-  return `The home ${settings.namedHome() ?? ""} cannot be written, so this session is not saved: it goes on from memory, and what it changes lasts until Mercury closes.`
+  const named = settings.namedHome() ?? ""
+  const why = diskRoom.full(diskRoom.refusal(named)) ? `The disk that holds ${named} is full` : `The home ${named} cannot be written`
+  return `${why}, so this session is not saved: it goes on from memory, and what it changes lasts until Mercury closes.`
 }

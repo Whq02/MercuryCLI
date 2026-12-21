@@ -30,7 +30,7 @@ function writerLock(transcriptPath: string): string uses files fails storeHealth
   const directory = paths.dirname(style, transcriptPath)
   ledger.ensured(directory)
   const real = files.realpath(directory) catch (e) {
-    fail storeHealth.StoreUnwritable { words: storeHealth.describeTranscriptStoreFailure(transcriptPath, `${e}`) }
+    fail storeHealth.StoreUnwritable { words: storeHealth.describeTranscriptStoreFailure(transcriptPath, diskRoom.words(e.kind == "Denied" ? e.code : "ENOENT")) }
   }
   return paths.join(style, real, `${paths.basename(style, transcriptPath)}.writer.lock`)
 }
@@ -42,7 +42,7 @@ function tryRecoveryWriter<D>(transcriptPath: string, act: () => bool uses D): b
   }
   const marker = `${path}.recovering`
   files.write(marker, "") catch (e) {
-    fail storeHealth.StoreUnwritable { words: storeHealth.describeTranscriptStoreFailure(transcriptPath, `${e}`) }
+    fail storeHealth.StoreUnwritable { words: storeHealth.describeTranscriptStoreFailure(transcriptPath, diskRoom.words(e.kind == "Denied" ? e.code : "ENOENT")) }
   }
   const lock = files.lock(path) catch {
     files.remove(marker) catch {}

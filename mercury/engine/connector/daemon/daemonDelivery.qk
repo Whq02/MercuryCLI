@@ -92,6 +92,9 @@ function deliver(id: string, input: operatorInput.Input, opts: Options, now: int
   const meta = opts.meta != null
   const begun = daemonConnector.sendBegun(id, draftKey, opts.named, prepared, input, pastes, meta, boardSeam.uuid(), now)
   const answering: string | null = meta || opts.named != null || begun.clientMessageId != begun.provisionalId ? null : openQuestion(id)
+  if (diskRoom.full(diskRoom.refusal(settings.home() ?? ""))) {
+    return settle(id, begun, draftKey, "failed", `${diskRoom.FULL}, so the session cannot be saved \u{2014} make room on it, then \u{21b5} again retries`, opts.notes, clock.now())
+  }
   while (daemonConnector.admitting(id)) {
     clock.sleep(ADMISSION_POLL_MS)
   }
