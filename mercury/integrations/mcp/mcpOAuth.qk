@@ -36,7 +36,6 @@ door function keepSignIn(name: string, token: int) {
   signIns.set(name, token)
 }
 
-const DEFAULT_TOKEN_LIFETIME_S = 3600
 const REFRESH_LEAD_S = 300
 const REFRESH_ATTEMPTS = 3
 const LOCK_ATTEMPTS = 5
@@ -281,7 +280,8 @@ function saveTokens(p: Provider, tokens: mcpOAuthSdk.Tokens, now: int): bool use
   entry.stepUpScope = null
   entry.accessToken = tokens.access_token
   entry.refreshToken = tokens.refresh_token
-  entry.expiresAt = now + (tokens.expires_in ?? DEFAULT_TOKEN_LIFETIME_S) * 1000
+  const stated = tokens.expires_in
+  entry.expiresAt = stated == null ? 0 : now + stated * 1000
   entry.scope = tokens.scope
   entry.tokenIssuer = tokens.issuer
   return writeEntry(p.serverKey, entry)
@@ -391,16 +391,20 @@ function discoverMetadata(serverUrl: string, config: mcpServerRecords.ServerConf
   return null
 }
 
-function freshStoredToken(p: Provider, now: int): string | null uses secrets, files, shell {
+function due(entry: StoredOAuthEntry, now: int): bool {
+  return entry.expiresAt != 0 && entry.expiresAt - now < REFRESH_LEAD_S * 1000
+}
+
+function freshStoredToken(p: Provider, now: int, refused: string): string | null uses secrets, files, shell {
   const entry = readEntry(p.serverKey)
-  if (entry != null && entry.accessToken != "" && entry.expiresAt - now > REFRESH_LEAD_S * 1000) {
+  if (entry != null && entry.accessToken != "" && entry.accessToken != refused && !due(entry, now)) {
     return entry.accessToken
   }
   return null
 }
 
-function refreshUnderLock(p: Provider, refreshToken: string): string | null uses files, shell, network, clock, random, secrets {
-  const fresh = freshStoredToken(p, clock.now())
+function refreshUnderLock(p: Provider, refreshToken: string, refused: string): string | null uses files, shell, network, clock, random, secrets {
+  const fresh = freshStoredToken(p, clock.now(), refused)
   if (fresh != null) {
     return fresh
   }
@@ -432,7 +436,7 @@ function refreshUnderLock(p: Provider, refreshToken: string): string | null uses
       return tokens.access_token
     } catch (e: mcpOAuthSdk.OAuthError) {
       if (e.code == "invalid_grant") {
-        const winner = freshStoredToken(p, clock.now())
+        const winner = freshStoredToken(p, clock.now(), refused)
         if (winner == null) {
           invalidateCredentials(p, "tokens")
         }
@@ -450,27 +454,27 @@ function refreshUnderLock(p: Provider, refreshToken: string): string | null uses
   return null
 }
 
-function refreshAuthorization(p: Provider, refreshToken: string): string | null uses files, shell, network, clock, random, secrets {
+function refreshAuthorization(p: Provider, refreshToken: string, refused: string): string | null uses files, shell, network, clock, random, secrets {
   const home = envUtils.getMercuryHome()
   if (home == null) {
-    return refreshUnderLock(p, refreshToken)
+    return refreshUnderLock(p, refreshToken, refused)
   }
   const lockPath = paths.join(filesPath.style(), home, `mcp-refresh-${regex.replace(NOT_ALNUM, p.serverKey, "_")}.lock`)
   let held = false
   for (let attempt = 0; attempt < LOCK_ATTEMPTS; attempt += 1) {
     try {
       const lock = files.lock(lockPath)
-      const refreshed = refreshUnderLock(p, refreshToken)
+      const refreshed = refreshUnderLock(p, refreshToken, refused)
       files.unlock(lock)
       return refreshed
     } catch (e: files.Locked) {
       held = true
       clock.sleep(1000 + (random.bytes(2)[0] * 256 + random.bytes(2)[1]) % 1000)
     } catch (e: NotFound | Denied) {
-      return refreshUnderLock(p, refreshToken)
+      return refreshUnderLock(p, refreshToken, refused)
     }
   }
-  return held ? freshStoredToken(p, clock.now()) : null
+  return held ? freshStoredToken(p, clock.now(), refused) : null
 }
 
 door function stored(serverName: string, config: mcpServerRecords.ServerConfig): bool uses secrets, files, shell {
@@ -485,17 +489,33 @@ door function authorization(serverName: string, config: mcpServerRecords.ServerC
     return ""
   }
   const refreshToken = entry.refreshToken
-  const remainingS = (entry.expiresAt - clock.now()) / 1000
-  if (remainingS <= 0 && (refreshToken == null || refreshToken == "")) {
-    return ""
-  }
-  if (remainingS < REFRESH_LEAD_S && refreshToken != null && refreshToken != "" && !stepUpPending(entry)) {
-    const refreshed = refreshAuthorization({ serverName, config, serverKey: key, redirectUri: "", state: "", fetcher: fetcherFor(serverName, config) }, refreshToken)
+  if (due(entry, clock.now()) && refreshToken != null && refreshToken != "" && !stepUpPending(entry)) {
+    const refreshed = refreshAuthorization({ serverName, config, serverKey: key, redirectUri: "", state: "", fetcher: fetcherFor(serverName, config) }, refreshToken, "")
     if (refreshed != null) {
       return `Bearer ${refreshed}`
     }
   }
   return entry.accessToken == "" ? "" : `Bearer ${entry.accessToken}`
+}
+
+door function renewed(serverName: string, config: mcpServerRecords.ServerConfig, sent: string): string uses files, shell, network, clock, random, secrets {
+  const key = getServerKey(serverName, config)
+  const entry = readEntry(key)
+  if (entry == null) {
+    return ""
+  }
+  const refused = sent.startsWith("Bearer ") ? sent.slice(7) : sent
+  const p: Provider = { serverName, config, serverKey: key, redirectUri: "", state: "", fetcher: fetcherFor(serverName, config) }
+  const other = freshStoredToken(p, clock.now(), refused)
+  if (other != null) {
+    return `Bearer ${other}`
+  }
+  const refreshToken = entry.refreshToken
+  if (refreshToken == null || refreshToken == "" || stepUpPending(entry)) {
+    return ""
+  }
+  const refreshed = refreshAuthorization(p, refreshToken, refused)
+  return refreshed == null ? "" : `Bearer ${refreshed}`
 }
 
 function prepared(p: Provider, port: int, stepUpScope: string | null, resourceMetadataUrl: string | null): Pending uses network, random, secrets, shell, files fails mcpOAuthSdk.AuthFailed | mcpOAuthSdk.OAuthError {
