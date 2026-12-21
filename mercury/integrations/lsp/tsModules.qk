@@ -1,0 +1,114 @@
+const TYPED = [".ts", ".tsx", ".mts", ".cts"]
+const PLAIN = [".js", ".jsx", ".mjs", ".cjs"]
+const FIXED = [".mts", ".cts", ".mjs", ".cjs"]
+const NODE_RESOLUTIONS = [3, 99]
+const NODE_MODULES = [100, 101, 102, 199]
+const JSX_PRESERVE = 1
+
+type Rule = { node: bool, typescript: bool, verbatim: bool, preserve: bool, configured: bool }
+
+function enabled(options: json.Value, name: string): bool {
+  const value = wirecore.at(options, name)
+  return value != null && value.kind == "bool" && value.bool
+}
+
+function rule(mut session: tsNative.Session, path: string): Rule uses shell, network, clock fails lspServerManager.LspError {
+  const file = json.stringify(path)
+  const snapshot = wirecore.number(tsNative.request(session, "createSnapshot", `{"openFiles":[${file}]}`), "snapshot")
+  const project = tsNative.request(session, "getDefaultProjectForFile", `{"snapshot":${snapshot},"file":${file}}`)
+  tsNative.request(session, "release", `{"snapshot":${snapshot}}`)
+  const options = wirecore.at(wirecore.at(project, "parsedCommandLine"), "options")
+  const resolution = wirecore.number(options, "moduleResolution")
+  return {
+    node: resolution < 0 ? NODE_MODULES.includes(wirecore.number(options, "module")) : NODE_RESOLUTIONS.includes(resolution),
+    typescript: enabled(options, "allowImportingTsExtensions") || enabled(options, "rewriteRelativeImportExtensions"),
+    verbatim: enabled(options, "verbatimModuleSyntax"),
+    preserve: wirecore.number(options, "jsx") == JSX_PRESERVE,
+    configured: wirecore.text(project, "configFileName") != ""
+  }
+}
+
+function esm(path: string): bool uses files {
+  const ext = tsFacility.extname(path)
+  if (FIXED.includes(ext)) return ext.startsWith(".m")
+  const style = filesPath.style()
+  let folder = paths.dirname(style, path)
+  for (;;) {
+    const manifest = files.read(paths.join(style, folder, "package.json")) catch {
+      ""
+    }
+    if (manifest != "") return wirecore.text(wirecore.parse(manifest), "type") == "module"
+    const up = paths.dirname(style, folder)
+    if (up == folder) return false
+    folder = up
+  }
+}
+
+function endingOf(spec: string): string {
+  const ext = tsFacility.extname(spec)
+  return TYPED.includes(ext) ? ".ts" : PLAIN.includes(ext) ? ".js" : ""
+}
+
+function endingUsed(path: string, specifiers: string[]): string | null uses files {
+  const style = filesPath.style()
+  let found: string | null = null
+  for (const spec of specifiers) {
+    const ext = tsFacility.extname(spec)
+    const ending = endingOf(spec)
+    if (!spec.startsWith(".") || FIXED.includes(ext) || ending == "" && ext != "" && folders.exists(paths.join(style, paths.dirname(style, path), spec))) continue
+    if (ending == ".ts") return ending
+    if (found == null || ending == ".js") found = ending
+  }
+  return found
+}
+
+function ending(path: string, rule: Rule, seen: string | null): string uses files {
+  const script = tsEdits.js(path)
+  if (rule.node && esm(path)) return script || !rule.typescript || seen == ".js" ? ".js" : ".ts"
+  return seen ?? (script && !rule.configured && esm(path) ? ".js" : "")
+}
+
+function output(ext: string, preserve: bool): string {
+  return match (ext) {
+    ".ts" => ".js",
+    ".tsx" => preserve ? ".jsx" : ".js",
+    ".mts" => ".mjs",
+    ".cts" => ".cjs",
+    _ => ext
+  }
+}
+
+function pathTo(from: string, dest: string, ending: string, preserve: bool): string uses files {
+  const style = filesPath.style()
+  const ext = paths.extname(style, dest)
+  const relative = (paths.relative(style, paths.dirname(style, from), dest) ?? dest).split("\\").join("/")
+  const tail = ending == ".ts" ? ext : ending == "" && !FIXED.includes(ext) ? "" : output(ext, preserve)
+  const path = `${relative.slice(0, relative.length - ext.length)}${tail}`
+  return path.startsWith("../") ? path : `./${path}`
+}
+
+function rebase(from: string, dest: string, spec: string): string uses files {
+  if (!spec.startsWith(".")) return spec
+  const style = filesPath.style()
+  const source = paths.join(style, paths.dirname(style, from), spec)
+  const relative = (paths.relative(style, paths.dirname(style, dest), source) ?? source).split("\\").join("/")
+  return relative.startsWith("../") ? relative : `./${relative}`
+}
+
+function loads(t: tsNative.Source, literal: int): bool {
+  const up = t.nodes[literal].parent
+  if (t.nodes[up].kind == "LiteralType") return t.nodes[t.nodes[up].parent].kind == "ImportType"
+  return t.nodes[up].kind == "CallExpression" && ["require", "require.resolve", "import"].includes(tsNative.code(t, tsNative.child(t, up, "expression")))
+}
+
+function relocations(t: tsNative.Source, i: int, dest: string): tsEdits.Edit[] uses files {
+  let edits: tsEdits.Edit[] = []
+  for (let j = i; j < t.nodes[i].after; j += 1) {
+    if (t.nodes[j].kind != "StringLiteral" || !loads(t, j)) continue
+    const written = tsNative.code(t, j)
+    const spec = tsFacility.cooked(written)
+    const path = rebase(t.path, dest, spec)
+    if (path != rebase(t.path, t.path, spec)) edits.push(tsEdits.replace(t, j, `${written[0]}${path}${written[0]}`))
+  }
+  return edits
+}

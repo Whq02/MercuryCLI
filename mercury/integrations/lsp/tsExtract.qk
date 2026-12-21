@@ -102,8 +102,11 @@ function scoped(t: tsNative.Source, scope: int, c: Capture): bool {
 }
 
 function writesBinding(t: tsNative.Source, i: int): bool {
-  const n = t.nodes[i]
+  let at = i
+  while (["ArrayLiteralExpression", "ObjectLiteralExpression", "PropertyAssignment", "ShorthandPropertyAssignment", "SpreadElement", "SpreadAssignment", "ParenthesizedExpression"].includes(t.nodes[t.nodes[at].parent].kind)) at = t.nodes[at].parent
+  const n = t.nodes[at]
   const parent = t.nodes[n.parent]
+  if (["ForOfStatement", "ForInStatement"].includes(parent.kind)) return n.field == "initializer"
   if (parent.kind == "PostfixUnaryExpression") return true
   if (parent.kind == "PrefixUnaryExpression") return ["++", "--"].includes(t.text.slice(parent.start, parent.start + 2))
   if (parent.kind != "BinaryExpression" || n.field != "left") return false
