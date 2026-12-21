@@ -22,9 +22,9 @@ function given(input: json.Value, key: string): bool {
   return wirecore.at(input, key) != null
 }
 
-function numberWords(input: json.Value, key: string): string {
+function numberWords(input: json.Value, key: string, absent: string = "undefined"): string {
   const value = wirecore.at(input, key)
-  return value == null ? "undefined" : json.stringify(value)
+  return value == null ? absent : json.stringify(value)
 }
 
 function startWords(input: json.Value): string {
@@ -63,7 +63,7 @@ function renderToolUseMessage(raw: json.Value): string | null {
     case "drag":
       parts.push(`${startWords(input)} \u{2192} ${given(input, "toTarget") ? metaComputer.targetWords(targetOf(wirecore.at(input, "toTarget"))) : `(${numberWords(input, "toX")}, ${numberWords(input, "toY")})`}${modifiers}`)
     case "scroll":
-      parts.push(`${scrollsAtCentre(input) ? "the centre of the last screenshot" : startWords(input)} by ${wirecore.number(input, "dx")}, ${wirecore.number(input, "dy")}${modifiers}`)
+      parts.push(`${scrollsAtCentre(input) ? "the centre of the last screenshot" : startWords(input)} by ${numberWords(input, "dx", "0")}, ${numberWords(input, "dy", "0")}${modifiers}`)
     case "type": {
       const text = wirecore.at(input, "text")
       if (text != null && text.kind == "string") {
@@ -74,9 +74,9 @@ function renderToolUseMessage(raw: json.Value): string | null {
     case "key":
       parts.push(wirecore.text(input, "key"))
     case "hold":
-      parts.push(`${wirecore.text(input, "key")} ${wirecore.number(input, "durationMs")}ms`)
+      parts.push(`${wirecore.text(input, "key")} ${numberWords(input, "durationMs")}ms`)
     case "wait":
-      parts.push(given(input, "until") ? `until ${metaComputer.waitConditionWords(conditionOf(wirecore.at(input, "until")))}` : `${given(input, "durationMs") ? wirecore.number(input, "durationMs") : 1000}ms`)
+      parts.push(given(input, "until") ? `until ${metaComputer.waitConditionWords(conditionOf(wirecore.at(input, "until")))}` : `${numberWords(input, "durationMs", "1000")}ms`)
     case "focusApp":
       parts.push(wirecore.text(wirecore.at(input, "focusApp"), "name"))
     case "read": {
