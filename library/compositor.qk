@@ -205,6 +205,10 @@ function penAfter(base: Pen, params: string): Pen {
       return UNKNOWN_PEN
     } else if (PEN_ATTRS.includes(part)) {
       pen = pen.attrs.includes(part) ? pen : { ...pen, attrs: [...pen.attrs, part].sort() }
+    } else if (n == 22) {
+      pen = { ...pen, attrs: pen.attrs.filter(attr => attr != "1" && attr != "2") }
+    } else if (n == 23 || n == 24 || n == 25 || n == 27 || n == 28 || n == 29) {
+      pen = { ...pen, attrs: pen.attrs.filter(attr => attr != `${n - 20}`) }
     } else if ((n >= 30 && n <= 37) || (n >= 90 && n <= 97)) {
       pen = { ...pen, fg: part }
     } else if (n == 39) {
@@ -443,6 +447,9 @@ function compose(previous: Frame, next: Frame, measured: Measured | null = null)
     if (whole || previous.rows[i] != next.rows[i]) {
       const change = whole ? null : rowChange(previous.rows[i], next.rows[i], i, next.width, probe, pen)
       if (change == null) {
+        if (pen.known) {
+          body.push(penMove(pen, CLEAN_PEN))
+        }
         body.push(`\x1b[${i + 1};1H`)
         body.push(anchored(leanColours(next.rows[i]), next.width, probe))
         pen = UNKNOWN_PEN
