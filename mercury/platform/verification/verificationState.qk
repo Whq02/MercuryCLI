@@ -18,7 +18,7 @@ type TreeScanRecord = {
   fileCount: int,
   aboveCeiling: bool,
   scans: int,
-  lastScanAt: int,
+  lastScanAt: clock.Awake | null,
   lastScanMs: int,
   minIntervalMs: int,
   measured: bool,
@@ -30,7 +30,7 @@ type TreeScanRecord = {
 
 type Known = { rec: TreeScanRecord | null }
 
-type ScanEnd = { at: int, ms: int, digest: string | null, fault: TreeScanFault | null, road: "exclude" | "reset", busy: bool }
+type ScanEnd = { ms: int, digest: string | null, fault: TreeScanFault | null, road: "exclude" | "reset", busy: bool }
 
 type Cached = { digest: string | null }
 
@@ -69,7 +69,7 @@ door function scanEnded(cwd: string, end: ScanEnd): string | null {
   rec.road = end.road
   let said: string | null = null
   if (!end.busy) {
-    rec.lastScanAt = end.at
+    rec.lastScanAt = clock.awake()
     rec.lastDigest = end.digest
     rec.measured = true
     rec.fault = end.fault
@@ -212,7 +212,7 @@ function scanRecord(cwd: string): TreeScanRecord | null uses files, shell {
         fileCount: files,
         aboveCeiling: files > ceiling,
         scans: 0,
-        lastScanAt: 0,
+        lastScanAt: null,
         lastScanMs: 0,
         minIntervalMs: 0,
         measured: false,
@@ -286,8 +286,9 @@ function told(said: string | null) uses files, shell, clock, random, screen {
   debugLog.logForDebugging(`[verify] ${said}`, "warn")
 }
 
-function withinBudget(rec: TreeScanRecord, now: int): bool {
-  return rec.minIntervalMs > 0 && rec.measured && now - rec.lastScanAt < rec.minIntervalMs
+function withinBudget(rec: TreeScanRecord): bool uses clock {
+  const last = rec.lastScanAt
+  return last != null && rec.measured && clock.awake() - last < rec.minIntervalMs
 }
 
 function nextInterval(rec: TreeScanRecord): int {
@@ -316,17 +317,17 @@ function computeWorkingTreeDigest(cwd: string, fresh: bool): string | null uses 
     keepDigest(cwd, null)
     return null
   }
-  if (!fresh && withinBudget(rec, clock.now())) {
+  if (!fresh && withinBudget(rec)) {
     return rec.lastDigest
   }
   const t0 = clock.now()
   let digest: string | null = null
   try {
     digest = scanTree(cwd, rec)
-    told(scanEnded(cwd, { at: clock.now(), ms: clock.now() - t0, digest, fault: null, road: rec.road, busy: false }))
+    told(scanEnded(cwd, { ms: clock.now() - t0, digest, fault: null, road: rec.road, busy: false }))
   } catch (e: GitStep) {
     if (isIndexBusy(e)) {
-      scanEnded(cwd, { at: clock.now(), ms: 0, digest: null, fault: null, road: rec.road, busy: true })
+      scanEnded(cwd, { ms: 0, digest: null, fault: null, road: rec.road, busy: true })
       return rec.lastDigest
     }
     const words = e.stderr.trim()
@@ -337,7 +338,7 @@ function computeWorkingTreeDigest(cwd: string, fresh: bool): string | null uses 
       } catch (e: NotFound | Denied) {
       }
     }
-    told(scanEnded(cwd, { at: clock.now(), ms: 0, digest: null, fault: { kind: e.timedOut ? "timeout" : "error", detail, at: clock.now() }, road: rec.road, busy: false }))
+    told(scanEnded(cwd, { ms: 0, digest: null, fault: { kind: e.timedOut ? "timeout" : "error", detail, at: clock.now() }, road: rec.road, busy: false }))
   }
   keepDigest(cwd, digest)
   return digest
@@ -441,7 +442,7 @@ type OwnerVerification = { pendingReads: Map<string, ReadCoverage>, mutationSeq:
 
 type SavedEvidence = { schema: int, records: EvidenceRecord[], progress?: CheckProgress }
 
-type Verifiable = { verdict: bool, at: int }
+type Verifiable = { verdict: bool, at: clock.Awake }
 
 type ShellSegment = { text: string, opBefore: "start" | "&&" | "pipe" | "or" | "break" }
 
@@ -778,7 +779,7 @@ function workspaceVerifiable(cwd: string, owner: string | null): bool uses files
     }
   }
   const held = verifiable(cwd)
-  if (held != null && clock.now() - held.at < (held.verdict ? VERIFIABLE_TTL_MS : VERIFIABLE_NEGATIVE_TTL_MS)) {
+  if (held != null && clock.awake() - held.at < (held.verdict ? VERIFIABLE_TTL_MS : VERIFIABLE_NEGATIVE_TTL_MS)) {
     return held.verdict
   }
   let verdict = false
@@ -802,7 +803,7 @@ function workspaceVerifiable(cwd: string, owner: string | null): bool uses files
       verdict = verdict || has(cwd, rel)
     }
   }
-  keepVerifiable(cwd, { verdict, at: clock.now() })
+  keepVerifiable(cwd, { verdict, at: clock.awake() })
   return verdict
 }
 
