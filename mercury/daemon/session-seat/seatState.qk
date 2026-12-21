@@ -10,6 +10,8 @@ type SeatState = {
   lastFactsAtMs: int,
   sessionId: string | null,
   tail: string | null,
+  tailPieces: string[],
+  tailSize: int,
   tailMessageId: string | null,
   tailBlock: int | null,
   tailBlockAt: int,
@@ -50,7 +52,7 @@ let nextClaim = 0
 let factsClaims: Map<string, int> = new Map()
 
 function freshSeat(short: string, generation: int): SeatState {
-  return { short, lastAnswer: null, generation, lastBusy: false, lastFactsAtMs: 0, sessionId: null, tail: null, tailMessageId: null, tailBlock: null, tailBlockAt: 0, tailPhase: null, tailWithdrawn: null, tailDue: 0, tailDirty: false, streamedThisTurn: false, turnChars: 0, turnOutputTokens: null, messageOutputTokens: 0, turnThinkingChars: 0, turnThinkingBlocks: 0, firstByteAtMs: null, stateWord: null, waitingOnAgents: 0, fold: null, wait: null, progress: new Map(), started: new Map(), calls: new Map(), progressDue: 0, progressDirty: false, lastModelSettle: null, lastEffortSettle: null, heldModel: null, heldEffort: null, lastEventAtMs: null, streamBlock: null, blockSinceMs: null, livenessDue: 0, livenessDirty: false }
+  return { short, lastAnswer: null, generation, lastBusy: false, lastFactsAtMs: 0, sessionId: null, tail: null, tailPieces: [], tailSize: 0, tailMessageId: null, tailBlock: null, tailBlockAt: 0, tailPhase: null, tailWithdrawn: null, tailDue: 0, tailDirty: false, streamedThisTurn: false, turnChars: 0, turnOutputTokens: null, messageOutputTokens: 0, turnThinkingChars: 0, turnThinkingBlocks: 0, firstByteAtMs: null, stateWord: null, waitingOnAgents: 0, fold: null, wait: null, progress: new Map(), started: new Map(), calls: new Map(), progressDue: 0, progressDirty: false, lastModelSettle: null, lastEffortSettle: null, heldModel: null, heldEffort: null, lastEventAtMs: null, streamBlock: null, blockSinceMs: null, livenessDue: 0, livenessDirty: false }
 }
 
 door function seatOf(short: string): SeatState {
@@ -68,12 +70,10 @@ door function sessionKnown(short: string): bool {
 }
 
 door function rowApplied(short: string, row: json.Value, now: int): seatRows.After uses files, shell, clock, random, screen {
-  let seat = seats.get(short) ?? freshSeat(short, 0)
-  const after = seatRows.applied(seat, row, now)
-  if (after.wrote || !seats.has(short)) {
-    seats.set(short, seat)
+  if (!seats.has(short)) {
+    seats.set(short, freshSeat(short, 0))
   }
-  return after
+  return seatRows.applied(seats[short], row, now)
 }
 
 door function seatRespawned(short: string, sessionId: string | null, now: int) uses files, shell, clock, random, screen {
