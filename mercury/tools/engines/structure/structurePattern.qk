@@ -26,6 +26,8 @@ const PASSED_OVER = regex.compile("[()\\[\\]{},;\"'`\\s]+", "")
 const WHITESPACE = regex.compile("\\s+", "")
 const DART_STATEMENT = regex.compile("^(?:if|for|while|switch|catch)\\b", "")
 const STAND_IN_TRIES = 32
+const TOKENS = "token_tree"
+const ARGUMENT_ENDS = [",", ";", "=>"]
 const COMMENT_TYPES = ["comment", "line_comment", "block_comment", "doc_comment"]
 
 type MetavarInfo = { kind: string, name: string }
@@ -631,12 +633,14 @@ function compilePatternRoot(tree: treesitter.Tree, node: int, tagMetavars: bool,
 
 function significantChildren(tree: treesitter.Tree, node: int): int[] {
   let out: int[] = []
-  for (const child of tree.nodes[node].children) {
+  const tokens = tree.nodes[node].type == TOKENS
+  const kids = tree.nodes[node].children
+  for (const child of tokens ? kids.slice(1, kids.length - 1) : kids) {
     const c = tree.nodes[child]
     if (COMMENT_TYPES.includes(c.type)) {
       continue
     }
-    if (c.named || c.field != "") {
+    if (tokens || c.named || c.field != "") {
       out.push(child)
     }
   }
@@ -653,6 +657,7 @@ function bindCapture(mut state: MatchState, key: string, start: int, end: int, t
 }
 
 function writtenTokens(tree: treesitter.Tree, node: int): Map<int, string[]> | null {
+  if (tree.nodes[node].type == TOKENS) return null
   let gaps: Map<int, string[]> | null = null
   let gap = 0
   for (const child of tree.nodes[node].children) {
@@ -714,6 +719,14 @@ function spanText(ct: treesitter.Tree, codes: int[], start: int, count: int): st
   return texts.join(texts.length > 1 ? ", " : "")
 }
 
+function argumentEnd(ct: treesitter.Tree, codes: int[], from: int): int {
+  const ends = (at: int): bool => at >= codes.length || ARGUMENT_ENDS.includes(ct.nodes[codes[at]].type)
+  let last = from
+  if (ct.nodes[ct.nodes[codes[from]].parent].type != TOKENS || ends(from)) return last
+  while (!ends(last + 1)) last += 1
+  return last
+}
+
 function step(pt: treesitter.Tree, pats: int[], ct: treesitter.Tree, codes: int[], mut state: MatchState, written: Map<int, string[]> | null, present: Map<int, string[]> | null, pi: int, ci: int, at: int): bool {
   const from = placed(written, present, pi, ci, at)
   if (from < 0) {
@@ -741,6 +754,14 @@ function step(pt: treesitter.Tree, pats: int[], ct: treesitter.Tree, codes: int[
   }
   if (ci >= codes.length) {
     return false
+  }
+  if (mv != null) {
+    const last = argumentEnd(ct, codes, ci)
+    if (last > ci) {
+      const start = ct.nodes[codes[ci]].start
+      const end = ct.nodes[codes[last]].end
+      return (mv.name == "" || bindCapture(state, `$${mv.name}`, start, end, ct.text.slice(start, end))) && step(pt, pats, ct, codes, state, written, present, pi + 1, last + 1, 0)
+    }
   }
   const snapshot = state.captures
   if (matchNodePair(pt, pats[pi], ct, codes[ci], state) && step(pt, pats, ct, codes, state, written, present, pi + 1, ci + 1, 0)) {
