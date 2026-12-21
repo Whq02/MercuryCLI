@@ -286,7 +286,7 @@ function asked(tree: Tree, texts: Span[], host: schema.Target): Answer uses file
     for (const part of span.text.split("…")) {
       longest = part.length > longest.length ? part.trim() : longest
     }
-    ask.texts.push(longest)
+    ask.texts.push(longest.toLowerCase())
   }
   let all: string[] = []
   for (const folder of ["compiler", "editor", "library", "mercury", "quicksilver", "secure"]) {
@@ -333,13 +333,19 @@ function answered(ask: Ask, chunk: Chunk): Answer {
       }
     }
     const tree = lexed(chunk.paths[f], text, ask.host)
+    const refusing = chunk.paths[f].startsWith("compiler/")
     let early: string[] = []
     let late: string[] = []
+    let row: string[] = []
     let line = 0
     let end = text.indexOf("\n")
     for (let i = 0; i < tree.ready; i += 1) {
       const kind = (tree.tokens[i] >> 24) & 7
       while (end >= 0 && (tree.tokens[i] >> 27) > end) {
+        if (refusing) {
+          ordered(ask.texts, row, found.given)
+        }
+        row = []
         line += 1
         end = text.indexOf("\n", end + 1)
         if (line % WINDOW == 0) {
@@ -349,12 +355,43 @@ function answered(ask: Ask, chunk: Chunk): Answer {
         }
       }
       if (kind == tokenkind.STRING || kind == tokenkind.HEAD || kind == tokenkind.MIDDLE || kind == tokenkind.TAIL) {
-        late.push(syntax.at(tree, i).trim())
+        const piece = syntax.at(tree, i).toLowerCase()
+        late.push(piece.trim())
+        row.push(piece)
       }
+    }
+    if (refusing) {
+      ordered(ask.texts, row, found.given)
     }
     covered(ask.texts, early.concat(late), found.given)
   }
   return found
+}
+
+function ordered(texts: string[], pieces: string[], mut given: int[]) {
+  if (pieces.length < 2) {
+    return
+  }
+  for (let t = 0; t < texts.length; t += 1) {
+    const text = texts[t]
+    if (given.includes(t)) {
+      continue
+    }
+    let at = 0
+    let matched = 0
+    let total = 0
+    for (const piece of pieces) {
+      const next = piece.length < 3 ? -1 : text.indexOf(piece, at)
+      if (next >= 0) {
+        at = next + piece.length
+        matched += 1
+        total += piece.length
+      }
+    }
+    if (matched >= 2 && total >= 8 && total * 5 >= text.length) {
+      given.push(t)
+    }
+  }
 }
 
 function covered(texts: string[], pieces: string[], mut given: int[]) {
@@ -505,7 +542,7 @@ function examples(pages: Page[], host: schema.Target, mut texts: Span[], mut fou
 }
 
 function shaped(span: string, host: schema.Target): bool {
-  const text = span.split("{ ... }").join("{ }").split("{ … }").join("{ }").split("…").join("elided").split("(mut ").join("(").split(", mut ").join(", ")
+  const text = span.split("{ ... }").join("{ }").split("{ … }").join("{ }").split("; …)").join("; ;)").split("…").join("elided").split("(mut ").join("(").split(", mut ").join(", ")
   const inside = [text, `${text} { }`, `${text}\nreturn`, `x = ${text}`, `x = ${text} { }`, `for (;;) {\n${text}\n}`, `switch (x) {\n${text}\n}`, `try { } ${text}`, `try { } ${text} { }`]
   let forms = [text, `${text} { }`, `type P = ${text}`, `function p(${text}) { }`, `function p() ${text} { }`, `function p()\n${text}\n{\n}`]
   for (const body of inside) {
