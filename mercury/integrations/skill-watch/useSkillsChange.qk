@@ -4,7 +4,7 @@ function refreshed(state: AppStateStore.AppState, list: commands.Command[]): App
 
 function watch(cwd: string, generation: int): int uses files, shell, clock, screen {
   let detector = skillChangeDetector.open(cwd)
-  let commandList = commands.getCommands(cwd)
+  let commandList = commands.menuCommands(cwd)
   let dynamic = loadSkillsDir.getDynamicSkills()
   while (chat.alive() && chat.generation() == generation) {
     if (!chat.setAppState(state => refreshed(state, commandList))) {
@@ -16,7 +16,7 @@ function watch(cwd: string, generation: int): int uses files, shell, clock, scre
       if (ticket != 0) clock.wait(ticket, skillChangeDetector.waitFor(detector, clock.now()))
       if (skillChangeDetector.changed(detector) || dynamic != loadSkillsDir.getDynamicSkills()) {
         dynamic = loadSkillsDir.getDynamicSkills()
-        commandList = commands.getCommands(cwd)
+        commandList = commands.menuCommands(cwd)
         break
       }
     }

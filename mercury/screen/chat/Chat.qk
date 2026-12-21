@@ -136,7 +136,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   if (landing) {
     main.armInteractiveWindow()
     registerInteractiveWindow()
-    const commandsNow = commands.getCommands(filesCwd.getOriginalCwd())
+    const commandsNow = commands.menuCommands(filesCwd.getOriginalCwd())
     const statusNoticesNow = StatusNotices.read(chatting.selector)
     const faultFactsNow = AssistantTextMessage.readFacts()
     const turnEndPingNow = useTurnEndPing.pingBytes()
@@ -822,7 +822,7 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
     state.effort = useDisplayedSessionModel.focusedEffortLabelOf(facts, chatting.effort)
   }
   if (!landing) {
-    state.commands = commands.getCommands(filesCwd.getOriginalCwd())
+    state.commands = commands.menuCommands(filesCwd.getOriginalCwd())
   }
   messagesMarkdown.detect()
   CliHighlightedCode.detect()

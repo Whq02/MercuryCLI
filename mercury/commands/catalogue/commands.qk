@@ -152,6 +152,10 @@ function getCommands(cwd: string): Command[] uses files, shell {
   return base.slice(0, firstBuiltin).concat(survivors, base.slice(firstBuiltin))
 }
 
+function menuCommands(cwd: string): Command[] uses files, shell, screen {
+  return getCommands(cwd).map(command => keysetupCommand.shownHere(command))
+}
+
 function answersHeadless(command: Command, args: string): bool {
   return command.type == "prompt" || (command.runsHeadless ?? false) || (command.headlessVerbs ?? []).includes(args.trim().split(" ")[0]) || runsPromptWithArgs(command, args)
 }
