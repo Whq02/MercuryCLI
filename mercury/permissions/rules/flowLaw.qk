@@ -6,7 +6,7 @@ type ForgeForm = { commands: string[], form: string, why: string }
 
 type GitForm = { form: string, why: string }
 
-type Scan = { cwd: string | null, asks: flowAsk.FlowAsk[], depth: int, rules: permissions.ToolPermissionContext | null, aliases: Map<string, string[]> | null, seat: string }
+type Scan = { cwd: string | null, asks: flowAsk.FlowAsk[], depth: int, rules: permissions.ToolPermissionContext | null, aliases: Map<string, string[]> | null, seat: string, bash: bool }
 
 type Peeled = { name: string, args: string[], fromStdin: bool }
 
@@ -434,6 +434,10 @@ function tildePath(path: string): string uses files, shell {
   return same && (tail == "" || regex.test(LEADING_SEPARATOR, tail)) ? `~${tail}` : path
 }
 
+function placed(path: string, scan: Scan): string uses files {
+  return scan.bash ? hostPaths.msysDrivePathToNative(path, true) : path
+}
+
 function outsidePath(operand: string, scan: Scan): string | null uses files, shell, random {
   const expanded = expandKnown(operand, scan.cwd)
   if (expanded == null || expanded == "" || expanded == "-") {
@@ -443,12 +447,13 @@ function outsidePath(operand: string, scan: Scan): string | null uses files, she
   if (prefix == null) {
     return null
   }
-  const target = prefix.target
+  const target = placed(prefix.target, scan)
   const fromRoot = rooted(target) || target.startsWith("\\\\")
-  const cwd = scan.cwd
-  if (!fromRoot && cwd == null) {
+  const folder = scan.cwd
+  if (!fromRoot && folder == null) {
     return null
   }
+  const cwd = folder == null ? null : placed(folder, scan)
   if (target.startsWith("/dev/")) {
     return PSEUDO_DEVICES.includes(target) || target.startsWith("/dev/fd/") ? null : expanded
   }
@@ -1433,7 +1438,7 @@ function scanReading(command: string, cwd: string | null, mut scan: Scan, nested
 }
 
 function flowShellAsk(command: string, cwd: string, powershell: bool, rules: permissions.ToolPermissionContext | null, seat: string): flowAsk.FlowAsk | null uses files, shell, random {
-  let scan: Scan = { cwd, asks: [], depth: 0, rules, aliases: null, seat }
+  let scan: Scan = { cwd, asks: [], depth: 0, rules, aliases: null, seat, bash: !powershell }
   if (powershell) {
     scanTokens(command, scan)
   } else {
