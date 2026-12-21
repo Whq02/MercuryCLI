@@ -23,7 +23,9 @@ type Stage =
 
 const BAR_CELLS = 30
 const BYTES_IN_MB = 1_000_000
-const ANSWERS_AFTER_MS = 1000
+const FIRST_SECOND_MS = 1000
+
+type Guard = 'early' | 'sure' | 'open'
 
 function sentence(words: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1)
@@ -66,30 +68,34 @@ function MovingLines({ step, line, download }: { step: string; line: string; dow
   )
 }
 
-function useAnswers(asked: boolean): boolean {
-  const [answers, setAnswers] = React.useState(false)
-  const [keys, setKeys] = React.useState(0)
-  useInput(() => setKeys(count => count + 1), { isActive: asked && !answers })
+function useGuard(asked: boolean): Guard {
+  const [guard, setGuard] = React.useState<Guard>('early')
+  useInput(
+    (_input, key) => {
+      if (key.return) setGuard('sure')
+    },
+    { isActive: asked && guard === 'early' },
+  )
   React.useEffect(() => {
-    if (!asked) return
+    if (!asked || guard !== 'early') return
     let turn: NodeJS.Immediate | undefined
-    const quiet = startTimeout(() => {
+    const second = startTimeout(() => {
       turn = startImmediate(() => {
-        turn = startImmediate(() => setAnswers(true))
+        turn = startImmediate(() => setGuard(now => (now === 'early' ? 'open' : now)))
       })
-    }, ANSWERS_AFTER_MS)
+    }, FIRST_SECOND_MS)
     return () => {
-      stopTimeout(quiet)
+      stopTimeout(second)
       stopImmediate(turn)
     }
-  }, [asked, keys])
-  return answers
+  }, [asked, guard])
+  return guard
 }
 
 export function PortOverDialog({ onDone }: { onDone: (moved: string | null) => void }): React.ReactNode {
   const tone = useFirstRunCardsCentred() ? 'cardBrown' : 'warning'
   const [stage, setStage] = React.useState<Stage>({ kind: 'looking' })
-  const answers = useAnswers(stage.kind === 'asking')
+  const guard = useGuard(stage.kind === 'asking')
 
   React.useEffect(() => {
     newMercuryAtStart().then(
@@ -156,11 +162,11 @@ export function PortOverDialog({ onDone }: { onDone: (moved: string | null) => v
         <Select<Choice>
           options={[
             { label: 'Yes', value: 'yes', description: `Download Mercury ${stage.version} and install it. This window then closes.` },
-            { label: 'Later', value: 'later', description: 'Ask again at the next start.' },
+            { label: 'Later', value: 'later', description: guard === 'sure' ? 'Ask again at the next start.\nAre you sure?' : 'Ask again at the next start.', dimDescription: guard !== 'sure' },
             { label: 'No (the next mercury update moves you over)', value: 'no', description: `Stay on Mercury ${MACRO.VERSION}. This question does not come again.` },
           ]}
           defaultFocusValue="later"
-          isDisabled={!answers}
+          keysHeld={guard === 'early'}
           onChange={choose}
           onCancel={() => choose('later')}
           scrollMovesFocus={false}

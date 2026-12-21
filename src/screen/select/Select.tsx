@@ -25,6 +25,7 @@ export type { OptionWithDescription } from './optionMap.js'
 
 type SelectProps<T = string> = {
   isDisabled?: boolean
+  keysHeld?: boolean
   disableSelection?: boolean | 'numeric'
   hideIndexes?: boolean
   visibleOptionCount?: number
@@ -189,6 +190,7 @@ function renderTwoColumnList<T>({
 
 export function Select<T = string>({
   isDisabled = false,
+  keysHeld = false,
   disableSelection = false,
   hideIndexes = false,
   visibleOptionCount = 5,
@@ -340,7 +342,7 @@ export function Select<T = string>({
 
   useSelectInput({
     state,
-    isDisabled,
+    isDisabled: isDisabled || keysHeld,
     disableSelection: effectiveDisableSelection,
     isMultiSelect: false,
     onCancel,
