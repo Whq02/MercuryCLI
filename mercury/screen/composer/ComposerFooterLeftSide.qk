@@ -70,7 +70,7 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
     parts,
     noticeStands,
     hintsShow: !vimInsert && !noticeStands && parts.length > 0,
-    idleHintShows: parts.length == 0 && tasksPill == "" && prBadge == "" && !noticeStands,
+    idleHintShows: parts.length == 0 && tasksPill == "" && prBadge == "" && !noticeStands && c.input.text == "",
     rowHasContent: searchField != "" || vimInsert || tasksPill != "" || prBadge != "",
     searchField,
     vimInsert,
