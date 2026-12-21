@@ -41,6 +41,13 @@ function adoptShot(mut call: Call, line: resultText.Pair, imagePath: string, inl
   call.shotLines.push(line)
 }
 
+function rememberApproval(owner: string, checked: desktopSession.DesktopCheckedAct | null, app: desktopSession.DesktopJudgedApp) uses files, shell, clock, random, screen {
+  if (checked != null && checked.viaGrant || computerGrant.readComputerGrant(processState.getSessionId()) != null) {
+    return
+  }
+  desktopSession.approveApp(owner, app)
+}
+
 function wholeDisplay(value: float | null): int | null {
   return value == null ? null : Math.trunc(value)
 }
@@ -106,8 +113,7 @@ function computerAnswer(given: json.Value, use: tool.Use, inSequence: bool, fron
     const challengeAnswered = peeked != null && peeked.action == computerPlan.challengeAction(input.action)
     const checked = desktopSession.consumeCheckedAct(owner, challengeAnswered ? computerPlan.challengeAction(input.action) : input.action)
     const judged = checked == null ? null : checked.app
-    const viaGrant = checked != null && checked.viaGrant
-    return actRoad(call, driver, planned.plan, challengeAnswered, checked, judged, viaGrant, inSequence, front)
+    return actRoad(call, driver, planned.plan, challengeAnswered, checked, judged, inSequence, front)
   }
   const turnFront = driver.frontmostApplication()
   if (turnFront.state == "ok") {
@@ -238,9 +244,7 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
         call.run.outcome = "failed"
         return
       }
-      if (checked == null || !checked.viaGrant) {
-        desktopSession.approveApp(call.owner, { identity: app.identity, name: app.name })
-      }
+      rememberApproval(call.owner, checked, { identity: app.identity, name: app.name })
       lastTree = tree.value
       lastSize = tree.value.elements.length
       lastFront = { state: "ok", value: after.value }
@@ -447,9 +451,7 @@ function readRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: 
     call.run.result = computerResultWords.READ_EMPTY
     return
   }
-  if (checked == null || !checked.viaGrant) {
-    desktopSession.approveApp(owner, { identity: app.identity, name: app.name })
-  }
+  rememberApproval(owner, checked, { identity: app.identity, name: app.name })
   const label = json.stringify(text.title ?? element.title ?? text.role)
   call.run.result = computerResult.join([computerWords.readWords(label, text.text, text.truncated == true), back != null ? `\n${back.returned}` : "", computerPlan.captchaLine(tree.value, app)])
   call.run.outcome = "succeeded"
@@ -480,9 +482,7 @@ function treeRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: 
     call.run.outcome = "failed"
     return
   }
-  if (checked == null || !checked.viaGrant) {
-    desktopSession.approveApp(owner, judged ?? { identity: app.identity, name: app.name })
-  }
+  rememberApproval(owner, checked, judged ?? { identity: app.identity, name: app.name })
   const keptDepth = computerWords.wholeOf(input.depth, computerSchema.TREE_DEPTH_DEFAULT)
   const keptCount = computerWords.wholeOf(input.limit, computerSchema.TREE_LIMIT_DEFAULT)
   let root: desktopDriver.DesktopTreeElement | null = null
@@ -626,9 +626,7 @@ function focusAppRoad(mut call: Call, driver: desktopDriver.DesktopDriver, check
     }
     focused = after.value
   }
-  if (checked == null || !checked.viaGrant) {
-    desktopSession.approveApp(call.owner, { identity: target.value.identity, name: target.value.name })
-  }
+  rememberApproval(call.owner, checked, { identity: target.value.identity, name: target.value.name })
   call.run.result = `focusApp: ${computerWords.applicationWords(focused)}`
   if (input.capture == true) {
     const settled = fastRoad.quiet(watch, budget)
@@ -658,7 +656,7 @@ function sameBounds(a: desktopDriver.DesktopApplication, b: desktopDriver.Deskto
   return a.identity == b.identity && a.windowId == b.windowId && a.bounds == b.bounds
 }
 
-function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: computerPlan.ActPlan, challengeAnswered: bool, checked: desktopSession.DesktopCheckedAct | null, judged: desktopSession.DesktopJudgedApp | null, viaGrant: bool, inSequence: bool, known: desktopDriver.DesktopApplication | null): ComputerAnswer uses files, shell, screen, network, clock, random, secrets {
+function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: computerPlan.ActPlan, challengeAnswered: bool, checked: desktopSession.DesktopCheckedAct | null, judged: desktopSession.DesktopJudgedApp | null, inSequence: bool, known: desktopDriver.DesktopApplication | null): ComputerAnswer uses files, shell, screen, network, clock, random, secrets {
   const input = call.input
   const owner = call.owner
   let front: desktopDriver.DesktopApplication = known ?? { identity: "", name: "", pid: null, title: null, bounds: null }
@@ -749,9 +747,7 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
     driver.releaseAll()
     return refused(call, act.aborted ? computerResult.interrupted(input.action) : act.text)
   }
-  if (!viaGrant) {
-    desktopSession.approveApp(owner, judged ?? live)
-  }
+  rememberApproval(owner, checked, judged ?? live)
   call.run.outcome = "succeeded"
   const label = input.label
   if (label != null && label != "") {
