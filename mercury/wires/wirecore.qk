@@ -61,6 +61,12 @@ function quote(text: string): string {
   return json.stringify({ kind: "string", string: parts.join("") })
 }
 
+const OUTPUT_LIMIT = "max_tokens"
+
+function stopWord(own: string, limit: string): string {
+  return own == limit ? OUTPUT_LIMIT : own
+}
+
 function unknown(): dialog.Usage {
   return { fresh: -1, output: -1, cached: -1, reasoning: -1, total: -1, written: -1 }
 }
