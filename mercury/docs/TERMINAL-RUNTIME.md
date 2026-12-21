@@ -29,7 +29,7 @@ Files stay, and also the programs that a command started in the background.
 
 ## How long a command can run
 
-A command can run for two minutes. Then it does not stop: it continues in the background, and the agent goes on. When it ends, the agent gets the result, and the chat shows a row `[Background]`.
+A command can run for two minutes. Then it continues in the background, and the agent goes on. Only a command that starts with `sleep` stops at that time. When it ends, the agent gets the result, and the chat shows a row `[Background]`.
 
 - `/runs` shows the commands in the background. To stop one, select it and press `x`.
 - While a command runs, `shift+b` puts it in the background immediately.

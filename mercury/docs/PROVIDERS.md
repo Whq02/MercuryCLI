@@ -15,7 +15,7 @@ A provider runs the model. You sign in with a subscription or with an API key. Y
 
 Mercury then shows the result, for example `Signed in as you@example.com.` Press Enter to close the card. To open one provider at once, write its word: `/logins openai`. `/login` is the same command.
 
-If you opened a chat before your first sign-in, that chat has no model. Type `/model` and select one, or start a new session.
+Did you open a chat before your first sign-in? After a sign-in to Claude or ChatGPT, that chat gets a model by itself. After a different sign-in, it can still say `choose a model`. Then type `/model` and select one.
 
 The first start of Mercury shows 24 providers in the step `Sign in`. To sign in later, press `s`. That step does not show GitHub Copilot and the other accounts. Use `/logins` for them.
 
@@ -121,7 +121,7 @@ A new session starts on the latest model of your last sign-in. `/defaultprovider
 
 A model that you select with `/model` has priority. Mercury saves it as `engine.model`. For more, read [Models](MODELS.md).
 
-To hide a provider in `/model`, add its word to `engine.disabledProviders` in your settings: `{"engine": {"disabledProviders": ["openai"]}}`. The sign-in stays.
+To hide a provider in `/model`, add its word to `engine.disabledProviders` in your settings: `{"engine": {"disabledProviders": ["openai"]}}`. `mercury run` then refuses the models of that provider. The sign-in stays.
 
 ## See what is left
 
@@ -164,6 +164,7 @@ Mercury puts your prompt in the composer again. After a new sign-in, Mercury sen
 | `Not logged in   Run /logins` | Type `/logins` and sign in. |
 | `choose a model   /model` | Type `/model` and select a model. If the list has no model, sign in first. |
 | `no model to run` in `mercury run` | Use `mercury auth login`, or name a model with `--model`. |
+| `cannot run: no anthropic sign-in is saved` | Sign in to that provider, or name a model of a different provider with `--model`. |
 | `Anthropic sign-in expired` | Type `/logins claude` and sign in again. |
 | `Invalid API key   Fix ANTHROPIC_API_KEY` | Correct the variable in your shell, or remove it. |
 | `OpenAI rejected the ChatGPT plus subscription credential` | Type `/logins chatgpt` and sign in again. |

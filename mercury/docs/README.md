@@ -30,19 +30,28 @@ For one question without a screen, type `mercury run "your question"`.
 | decide what the agent can do without a question | [Trust and permissions](docs/TRUST.md) |
 | edit a setting | [Settings](docs/SETTINGS.md), [every setting](docs/SETTINGS-REFERENCE.md) |
 | let more than one agent work | [The crew](docs/CREW.md) |
+| let a second model give advice | [Advisor](docs/ADVISOR.md) |
 | add MCP servers or skills | [MCP servers, extensions and skills](docs/KIT.md) |
 | make or install an extension | [Extensions](docs/EXTENSIONS.md) |
 | run your own command at an event | [Hooks](docs/HOOKS.md) |
 | let Mercury keep facts of a project | [Memory](docs/MNEME.md) |
 | start work at a time or again and again | [Schedules](docs/SATURN.md) |
 | use Mercury in a script, in CI or in an editor | [Automation](docs/AUTOMATION.md) |
+| let a different agent use Mercury | [Mercury as an MCP server](docs/MCP-SERVER.md) |
 | run a model on your computer | [Local models](docs/LOCAL-SETUP.md) |
 | run a model on a GPU in a data centre, or connect a model server | [Model hosts](docs/LLM-HOST.md) |
 | run CI or an agent on a different machine | [Cloud runners](docs/CLOUD-RUNNERS.md) |
+| edit a file on a different machine | [Files on another machine](docs/REMOTE-FILES.md) |
 | let it use your screen or a browser | [Computer use](docs/COMPUTER-USE.md), [Browser](docs/BROWSER.md) |
 | use your phone | [Phone](docs/PHONE.md) |
 | use your voice, not the keyboard | [Voice](docs/VOICE.md) |
 | make images or video | [Images and video](docs/MEDIA.md) |
+| read or make a PDF, a Word file or a spreadsheet | [Documents](docs/DOCUMENTS.md) |
+| see a report or a design as a page | [Samples](docs/SAMPLES.md) |
+| debug a program or run its tests | [Debugger and tests](docs/DEBUGGER.md) |
+| rename or find code in the full project | [Code intelligence](docs/LANGUAGE-SERVICE.md) |
+| change the colours, the sound or the motion | [Your terminal](docs/TERMINAL-PROFILE.md) |
+| know which shell runs the commands | [The shell](docs/TERMINAL-RUNTIME.md) |
 | find why something does not work | [Health](docs/HEALTH-CERTIFICATE.md) |
 
 Mercury writes three lists itself: [slash commands](docs/COMMANDS.md), [the command line](docs/COMMAND-LINE.md) and [keys](docs/KEYS.md).
