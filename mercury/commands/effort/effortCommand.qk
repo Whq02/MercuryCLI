@@ -105,7 +105,7 @@ function saved(): string uses files, shell {
 }
 
 function session(): string uses files, shell {
-  return modelEffort.sessionEffort(saved(), modelEffort.describeEffortEnvOverride())
+  return modelEffort.sessionEffort(bootBirthFacts.bootBirthFacts().effort ?? saved(), modelEffort.describeEffortEnvOverride())
 }
 
 function opened(chatting: chat.Chatting): bool uses files, shell, screen, secrets, clock, network, random {
@@ -156,7 +156,28 @@ function seated(session: string, level: string, result: EffortCommandResult, mod
   if (!modelEffort.modelSupportsEffort(target)) {
     return { text: `${model} takes no effort setting \u{2014} ${level} is kept for the next model that takes one.${SAVED_FOR_LATER}`, seat: true }
   }
-  return { text: `Effort set to ${level} for this session \u{2014} its next request runs it.${SAVED_FOR_LATER}`, seat: true }
+  const runs = modelEffort.resolveStampedEffortTruth(target, level, {}).label
+  const words = runs == level ? "its next request runs it" : `${model} has no ${level}, so its next request runs ${runs}`
+  return { text: `Effort set to ${level} for this session \u{2014} ${words}.${SAVED_FOR_LATER}`, seat: true }
+}
+
+function landingLabel(target: route.Target): string uses files, shell {
+  const asked = session()
+  const truth = modelEffort.resolveEffortTruth(target, asked == "" ? modelEffort.FIRST_PARTY_DEFAULT_LEVEL : asked)
+  return truth.supportsEffort ? truth.label : ""
+}
+
+function adjustedWords(facts: connectorTypes.ModelFactsV1, runs: string): string uses files, shell {
+  const asked = effortLadder.requestedLevel(facts.effort ?? "") ?? ""
+  const typed = bootBirthFacts.bootBirthFacts().effort
+  if (asked == "" || asked == runs || (asked != typed && asked != saved())) {
+    return ""
+  }
+  const name = engineModel.renderModelName(facts.effective)
+  if (runs == "") {
+    return asked == typed && facts.effectiveSource == "live" ? modelEffort.effortAdjustedReceiptLine({ model: facts.effective, name, asked }) : ""
+  }
+  return effortLadder.isEffortLevel(runs) || runs == "none" ? modelEffort.effortAdjustedReceiptLine({ model: facts.effective, name, asked, sent: runs }) : ""
 }
 
 function applied(result: EffortCommandResult, mut chatting: chat.Chatting) uses files, shell, screen, secrets, clock, random {

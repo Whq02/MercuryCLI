@@ -170,6 +170,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
   let prepared = ""
   let presented: string[] = []
   let chosen = chat.shownPermissionMode()
+  let adjusted = ""
   let boardStamp = ""
   let boardFor = ""
   let seat = NO_SEAT_VIEW
@@ -215,7 +216,13 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
     if (version != shown) {
       shown = version
       const facts = daemonConnector.modelFacts(id)
-      const seatedMode = chat.seated(facts.effective, useDisplayedSessionModel.pendingWords(facts.pendingSwitch), useDisplayedSessionModel.focusedEffortLabelOf(facts, effortCommand.session()), daemonConnector.permissionMode(id), chosen, awaitingEffort)
+      const effort = useDisplayedSessionModel.focusedEffortLabelOf(facts, effortCommand.session())
+      const words = effortCommand.adjustedWords(facts, effort)
+      if (words != "" && words != adjusted) {
+        chat.note(words)
+      }
+      adjusted = words == "" ? adjusted : words
+      const seatedMode = chat.seated(facts.effective, useDisplayedSessionModel.pendingWords(facts.pendingSwitch), effort, daemonConnector.permissionMode(id), chosen, awaitingEffort)
       if (facts.effectiveSource == "live") {
         awaitingEffort = false
       }
