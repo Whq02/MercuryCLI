@@ -1,6 +1,7 @@
 type LateName = { id: int, text: string }
 
 const MIN_BUCKETS = 4096
+const AHEAD = 3
 
 function begin(mut t: schema.Tree, unit: int) {
   t.mended = []
@@ -51,7 +52,7 @@ function ensure(mut t: schema.Tree, through: int) {
   t.error = ""
   inside(t, through + 64)
   if (t.resume < 0) {
-    push(t, tokenkind.EOF, 0, t.start + t.pos)
+    ends(t, t.start + t.pos)
     if (t.lateNames.length > 0) {
       for (const node of t.lateNames) {
         const id = intern(t, node.text)
@@ -62,6 +63,12 @@ function ensure(mut t: schema.Tree, through: int) {
   }
   if (t.error == "") {
     t.error = error
+  }
+}
+
+function ends(mut t: schema.Tree, at: int) {
+  for (let i = 0; i <= AHEAD; i += 1) {
+    push(t, tokenkind.EOF, 0, at)
   }
 }
 
