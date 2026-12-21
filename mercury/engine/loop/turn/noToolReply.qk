@@ -75,7 +75,7 @@ function recovery(words: resultText.Pair): dialog.Part {
   return { kind: "text", id: "", text: words.today, modelText: words.text, meta: true }
 }
 
-function noted(mut request: dialog.Request, session: chat.Session, level: "info" | "warning" | "suggestion", words: string) uses files, clock {
+function noted(mut request: dialog.Request, session: chat.Session, level: "info" | "warning" | "suggestion" | "recovery", words: string) uses files, clock {
   pushed(request, session, [{ kind: "text", id: "", text: words, meta: true, virtual: true, level }])
   if (level == "warning") {
     runnerRows.noticed("warning", words, "", clock.now())
@@ -132,7 +132,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     if (decision.kind == "continue") {
       const fewerWords = capped && decision.attempt == judgements.REASONING_CUT_RECOVERY_LIMIT
       const action = !capped ? "asked it once to say its reply or call the tool it meant" : fewerWords ? "continuing, asking for fewer words" : "continuing"
-      noted(request, session, "warning", apiErrorRows.reasoningOnlyNoticeLine(limitWords, decision.attempt > 1, action))
+      noted(request, session, "recovery", apiErrorRows.reasoningOnlyNoticeLine(limitWords, decision.attempt > 1, action))
       pushed(request, session, [recovery(apiErrorRows.reasoningOnlyRecoveryNudge(fewerWords))])
       state.reasoningOnlyRecoveryCount = recoveryCount + 1
       state.stopHookActive = false

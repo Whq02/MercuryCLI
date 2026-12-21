@@ -81,7 +81,7 @@ function cutToolCallRecovered(target: route.Target, mut request: dialog.Request,
   if (decision.kind != "retry") {
     return false
   }
-  noToolReply.noted(request, session, "warning", `the reply was cut at ${prompts.grouped(cut.cutAt)} output tokens inside a tool call (${cut.name}) \u{2014} re-asking with room for ${prompts.grouped(decision.outputTokens)} (${decision.attempt} of ${judgements.CUT_TOOL_CALL_RECOVERY_LIMIT}); nothing ran`)
+  noToolReply.noted(request, session, "recovery", `the reply was cut at ${prompts.grouped(cut.cutAt)} output tokens inside a tool call (${cut.name}) \u{2014} re-asking with room for ${prompts.grouped(decision.outputTokens)} (${decision.attempt} of ${judgements.CUT_TOOL_CALL_RECOVERY_LIMIT}); nothing ran`)
   state.maxOutputTokensOverride = decision.outputTokens
   state.cutToolCallRecoveryCount = decision.attempt
   state.stopHookActive = false
