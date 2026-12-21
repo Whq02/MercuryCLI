@@ -293,7 +293,7 @@ function evaluateLocalFit(machine: localFitMachine.LocalMachine, load: LocalFitL
         } else {
           cacheHeadroom = availableRam != null ? Math.min(ramUsableLeft, availableRam - hostBytes) : ramUsableLeft
         }
-        const promptCacheMib = sizedCache(load, cacheHeadroom)
+        const promptCacheMib = gpu.kind == "discrete" && optionalCache && (load.promptCacheMaxMib ?? 0) > 0 ? localFitPromptCache.conversationCacheMib(cacheHeadroom) : sizedCache(load, cacheHeadroom)
         const promptCacheBytes = promptCacheMib * MIB
         const baseMemoryBytes = gpu.kind == "unified" ? baseUnifiedBytes : deviceAllocatedBytes
         const totalMemoryBytes = gpu.kind == "unified" ? baseUnifiedBytes + promptCacheBytes : deviceAllocatedBytes

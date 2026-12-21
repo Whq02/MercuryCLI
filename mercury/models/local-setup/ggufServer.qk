@@ -165,7 +165,7 @@ function ggufServerPlan(model: ggufModels.GgufModel, folder: string, seam: GgufS
   }
   const freeRoom = engine.discreteCard ? freeBytes : freeBytes - plan.takesBytes
   const hardwareRoom = limitBytes == null ? freeRoom : engine.discreteCard ? limitBytes : limitBytes - plan.needBytes
-  const promptCacheMib = localFitPromptCache.sizedPromptCacheMib(Math.min(freeRoom, hardwareRoom), localFitPromptCache.PROMPT_CACHE_MAX_MIB)
+  const promptCacheMib = localFitPromptCache.conversationCacheMib(Math.min(freeRoom, hardwareRoom))
   const project = filesCwd.getCwd("")
   const directory = model.folder ?? hostBank.bankModelPath(folder, model.recipe)
   return {
