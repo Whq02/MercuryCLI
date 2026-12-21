@@ -417,7 +417,7 @@ door function writeSeatMeta(name: string, running: bool, status: string) uses fi
     meta.schemaMode = agent.schemaMode
   }
   const seat = roster.get(name)
-  if (seat != null && (meta.status == "completed" || meta.status == "failed")) {
+  if (seat != null && !meta.running && seat.state != "running") {
     if (seat.ended > 0) meta.endedAt = seat.ended
     if (seat.tokens > 0) meta.contextTokens = seat.tokens
   }
