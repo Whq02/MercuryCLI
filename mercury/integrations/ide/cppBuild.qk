@@ -29,7 +29,7 @@ door function keepCmake(probe: CmakeProbe) {
 }
 
 function probeCmake(): string | null uses files, shell, clock {
-  const key = shell.env("PATH") ?? ""
+  const key = hostEnv.windowVar("PATH") ?? ""
   const held = cachedCmake(key, clock.now())
   if (held != null) {
     return held.path

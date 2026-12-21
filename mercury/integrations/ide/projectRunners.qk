@@ -128,7 +128,7 @@ function pathExtensionsForName(name: string, platform: string): string[] uses sh
 function resolveRunnerBinary(bin: string): string | null uses files, shell {
   const platform = files.system()
   const explicit = paths.isAbsolute(filesPath.style(), bin) || bin.includes("/") || bin.includes("\\")
-  const dirs = explicit ? [paths.dirname(filesPath.style(), bin)] : (shell.env("PATH") ?? "").split(programs.pathDelimiter(platform))
+  const dirs = explicit ? [paths.dirname(filesPath.style(), bin)] : (hostEnv.windowVar("PATH") ?? "").split(programs.pathDelimiter(platform))
   const name = explicit ? paths.basename(filesPath.style(), bin) : bin
   const exts = pathExtensionsForName(name, platform)
   for (const p of dirs) {

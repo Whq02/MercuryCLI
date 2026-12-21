@@ -94,7 +94,7 @@ function pythonCandidates(cwd: string): string[] uses files, shell {
   if (explicit != "") {
     candidates.push(explicit)
   }
-  const active = (shell.env("VIRTUAL_ENV") ?? "").trim()
+  const active = (hostEnv.windowVar("VIRTUAL_ENV") ?? "").trim()
   for (const dir of [active, paths.join(filesPath.style(), cwd, ".venv")]) {
     if (dir != "") {
       const bin = pythonProject.venvPythonPath(dir)
@@ -160,7 +160,7 @@ function choice(language: string, cwd: string, settle: bool): Availability uses 
       candidates.push(path)
     }
   }
-  const key = [cwd, shell.env("PATH") ?? "", pack?.entry ?? "", ...candidates].join("\x00")
+  const key = [cwd, hostEnv.windowVar("PATH") ?? "", pack?.entry ?? "", ...candidates].join("\x00")
   const fallback = pack == null ? unavailable(language, "no python3 found on PATH") : { ...available(language, pack.entry, `Python ${pack.version}`), carried: true }
   return probed(key, candidates, fallback, settle)
 }

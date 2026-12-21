@@ -331,7 +331,7 @@ function spawnCollecting(argv: string[], cwd: string, env: Map<string, string>, 
 
 function pluginEnv(scratch: string): Map<string, string> uses files, shell {
   let env = subprocessEnv.subprocessEnv("window", false)
-  env.set("PYTHONPATH", `${scratch}${programs.pathDelimiter(files.system())}${shell.env("PYTHONPATH") ?? ""}`)
+  env.set("PYTHONPATH", `${scratch}${programs.pathDelimiter(files.system())}${hostEnv.windowVar("PYTHONPATH") ?? ""}`)
   return env
 }
 
