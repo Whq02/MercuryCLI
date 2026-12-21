@@ -427,6 +427,25 @@ function mkdir(h: block, path: block): int {
   return linux(retry(136, path, 0x1ff, 0))
 }
 
+function privateDir(h: block, path: block): int {
+  const made = retry(136, path, 0x1c0, 0)
+  if (made != -17) {
+    return linux(made)
+  }
+  const fd = retry(5, path, rt_safeopen.MAC_FOLDER, 0)
+  if (fd < 0) {
+    return linux(fd)
+  }
+  const facts = stackBytes(144)
+  const seen = retry(339, fd, facts, 0)
+  let done = seen < 0 ? linux(seen) : (load(facts + 16) & 0xffffffff) != syscall(rt_safeopen.MAC_USER, 0, 0, 0, 0, 0, 0) ? -1 : 0
+  if (done == 0 && (load(facts + 4) & 0x3f) != 0) {
+    done = linux(retry(124, fd, 0x1c0, 0))
+  }
+  close(fd)
+  return done
+}
+
 function entry(path: block, state: block): int {
   if (load(state) == 0) {
     const opened = retry(5, path, 0x1100000, 0)

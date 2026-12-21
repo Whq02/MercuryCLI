@@ -2015,6 +2015,42 @@ function mkdir(h: block, path: block): int {
   return name == 0 ? -2 : answered(syscall(CREATE_DIRECTORY, name, 0, 0, 0, 0, 0))
 }
 
+function privateDir(h: block, path: block): int {
+  const name = pathName(h, path)
+  const owner = rt_winstore.user(h)
+  if (name == 0 || owner == 0) {
+    return name == 0 ? -2 : -13
+  }
+  const guard = rt_winstore.descriptor(h, owner, 3)
+  if ((syscall(CREATE_DIRECTORY, name, rt_winstore.attributes(h, guard), 0, 0, 0, 0) & 0xffffffff) != 0) {
+    return 0
+  }
+  const error = syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
+  if (error != 183) {
+    return linux(error)
+  }
+  const both = moved(syscall(CREATE_WIDE_FILE, name, 0x60000, 7, 0, 3, 0x2200000, 0))
+  const fd = both < 0 ? moved(syscall(CREATE_WIDE_FILE, name, 0x20000, 7, 0, 3, 0x2200000, 0)) : both
+  if (fd < 0) {
+    return fd
+  }
+  const info = stackBytes(56)
+  const marks = (syscall(GET_FILE_INFORMATION, fd, info, 0, 0, 0, 0) & 0xffffffff) == 0 ? 0xffffffff : load(info) & 0xffffffff
+  let done = marks == 0xffffffff ? -13 : (marks & 0x400) != 0 ? -40 : (marks & 0x10) == 0 ? -20 : 0
+  if (done == 0 && !rt_ospath.listless(h, fd) && rt_winstore.private(h, fd) != fd) {
+    done = !ownedBy(h, fd, owner) ? -1 : both < 0 ? both : (syscall(rt_ospath.WRITE_ACL, fd, 4, guard, 0, 0, 0) & 0xffffffff) >= 0x80000000 ? -13 : 0
+  }
+  close(fd)
+  return done
+}
+
+function ownedBy(h: block, fd: handle, owner: block): bool {
+  const sd = rt_heap.scratch(h, 264)
+  const read = syscall(READ_SECURITY, fd, 1, sd, 256, sd + 256, 0) & 0xffffffff
+  const at = load(sd + 4) & 0xffffffff
+  return read == 0 && at != 0 && rt_winstore.same(sd + at, owner)
+}
+
 function entry(path: block, state: block): int {
   const found = state + 16
   if (load(state) == 0) {
