@@ -335,7 +335,7 @@ function attributes(h: block, sd: int): block {
 function sole(sd: block, owner: int): bool {
   const at = load(sd + 4) & 0xffffffff
   const list = load(sd + 16) & 0xffffffff
-  if ((load(sd) >> 16 & 0x1004) != 0x1004 || at == 0 || list == 0 || !same(sd + at, owner)) {
+  if ((load(sd) >> 16 & 4) == 0 || at == 0 || list == 0 || !same(sd + at, owner)) {
     return false
   }
   const count = load(sd + list + 4) & 0xffff
