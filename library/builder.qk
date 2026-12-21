@@ -39,7 +39,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     if (watch) { return 75 }
     if (deploy) { again += " deploy" }
     if (checking) { again += " check" }
-    return said(shell.run(again))
+    return shell.run(again, { inherit: true }).code
   }
   if (compiler) { return 0 }
   if (checking) { return checked(runtime, host, watch) }
