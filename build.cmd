@@ -10,6 +10,7 @@ if exist .mercury\quick.exe if exist .mercury\quick.src\main.qk (
 )
 if "!quick!"=="quick.exe" if not exist quick.exe (
     where quick.exe >nul 2>nul || (
+        >&2 echo the build makes the compiler
         call seed\build.cmd || goto :failed
         set quick=.mercury\seed\quick.exe
     )

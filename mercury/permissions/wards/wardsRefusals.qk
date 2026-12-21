@@ -499,9 +499,10 @@ function windowsOtherUser(path: string, world: RefusalWorld): bool {
   }
   for (const home of candidates.concat(world.homes)) {
     const spelled = windowsPath(home, world)
-    if (spelled != null) {
-      own.push(spelled)
+    if (spelled == null) {
+      continue
     }
+    own.push(spelled)
   }
   if (own.some(home => home.slice(0, 2) == path.slice(0, 2) && underOwnHome(parts.segments, windowsSegments(home).segments, world))) {
     return false
@@ -833,9 +834,10 @@ function linkReachedBy(word: string, kind: string, followLast: bool, base: strin
     const wild = wildcardIn(step, kind)
     for (const name of wild ? wildcardNames(here, step, kind) : [step]) {
       const next = realOf(paths.join(style, here, name), world)
-      if (next != null && withinFolder(here, worktree, world) && !withinFolder(next, worktree, world)) {
-        return { link: paths.join(style, here, name), source: next }
+      if (next == null || !withinFolder(here, worktree, world) || withinFolder(next, worktree, world)) {
+        continue
       }
+      return { link: paths.join(style, here, name), source: next }
     }
     if (wild) {
       return null
@@ -1553,16 +1555,17 @@ function brokeredStartWard(layer: reading.Layer): bool uses files {
 function mention(text: string): Mention | null {
   for (let i = 0; i < MENTION_PATTERNS.length; i += 1) {
     const found = regex.find(MENTION_PATTERNS[i], text, 0)
-    if (found != null) {
-      let word = text.slice(found.start, found.end)
-      for (let g = 1; 2 * g + 1 < found.groups.length; g += 1) {
-        if (found.groups[2 * g] >= 0) {
-          word = text.slice(found.groups[2 * g], found.groups[2 * g + 1])
-          break
-        }
-      }
-      return { ward: MENTION_WARDS[i], word }
+    if (found == null) {
+      continue
     }
+    let word = text.slice(found.start, found.end)
+    for (let g = 1; 2 * g + 1 < found.groups.length; g += 1) {
+      if (found.groups[2 * g] >= 0) {
+        word = text.slice(found.groups[2 * g], found.groups[2 * g + 1])
+        break
+      }
+    }
+    return { ward: MENTION_WARDS[i], word }
   }
   return null
 }
@@ -1588,10 +1591,11 @@ function forkBomb(read: reading.ShellRead): int {
   let order: string[] = []
   for (const command of read.commands) {
     const body = command.body
-    if (body != null && !calls.has(body)) {
-      calls.set(body, [])
-      order.push(body)
+    if (body == null || calls.has(body)) {
+      continue
     }
+    calls.set(body, [])
+    order.push(body)
   }
   for (let at = 0; at < read.commands.length; at += 1) {
     const command = read.commands[at]
@@ -1675,9 +1679,10 @@ function linked(mut hits: Hit[], mut linking: Linking, read: reading.ShellRead, 
   const command = read.commands[at]
   const base = standingOf(world, at) ?? command.cwd ?? world.read.cwd ?? world.folder
   const reach = linkReachedBy(word, kind, followLast, base, worktree, world)
-  if (reach != null) {
-    hits.push({ ward: "no-linked-folder-delete", at, excerpt: excerptOf(command.text), line: command.line, unread: null, said: linkedSaid(reach, kind, base, world) })
+  if (reach == null) {
+    return
   }
+  hits.push({ ward: "no-linked-folder-delete", at, excerpt: excerptOf(command.text), line: command.line, unread: null, said: linkedSaid(reach, kind, base, world) })
 }
 
 function textReadingOf(pending: wards.PendingToolCall, text: string): wards.WardVerdict uses files, shell {
@@ -1738,9 +1743,10 @@ function judgeShellRead(read: reading.ShellRead, world: RefusalWorld, pending: w
       let swept: string | null = null
       if (words.some(word => recursiveLong(word) || recurseParameter(word) || rmRecursive(word))) {
         for (const word of words) {
-          if (swept == null && !word.startsWith("-") && rootNamed(word, command, at, world, false) != null) {
-            swept = word
+          if (swept != null || word.startsWith("-") || rootNamed(word, command, at, world, false) == null) {
+            continue
           }
+          swept = word
         }
       }
       let theirs: string | null = null
@@ -1767,9 +1773,10 @@ function judgeShellRead(read: reading.ShellRead, world: RefusalWorld, pending: w
         continue
       }
       const ward = wardOfWrite(redirect.target, command, world)
-      if (ward != null) {
-        hitAt(hits, read, ward, at, null)
+      if (ward == null) {
+        continue
       }
+      hitAt(hits, read, ward, at, null)
     }
     let narrowed = false
     for (let layerAt = 0; layerAt < layerList.length; layerAt += 1) {
@@ -1833,16 +1840,18 @@ function judgeShellRead(read: reading.ShellRead, world: RefusalWorld, pending: w
       if (program == "dd") {
         for (const target of argv.filter(word => word.startsWith("of="))) {
           const path = posixPath(target.slice(3), command.cwd, world)
-          if (path != null && path.startsWith("/dev/") && !regex.test(SAFE_NODE, path)) {
-            hitAt(hits, read, "no-device-write", at, null)
+          if (path == null || !path.startsWith("/dev/") || regex.test(SAFE_NODE, path)) {
+            continue
           }
+          hitAt(hits, read, "no-device-write", at, null)
         }
       }
       for (const target of writtenBy(layer)) {
         const ward = wardOfWrite(target, command, world)
-        if (ward != null) {
-          hitAt(hits, read, ward, at, null)
+        if (ward == null) {
+          continue
         }
+        hitAt(hits, read, ward, at, null)
       }
       if (program == "find") {
         narrowed = argv.some(word => FIND_NARROWING.includes(word))
@@ -2012,9 +2021,10 @@ function worldOf(pending: wards.PendingToolCall, cwd: string): RefusalWorld uses
 }
 
 function addPlace(mut places: string[], folder: string | null) {
-  if (folder != null && !places.includes(folder) && places.length < 8) {
-    places.push(folder)
+  if (folder == null || places.includes(folder) || !(places.length < 8)) {
+    return
   }
+  places.push(folder)
 }
 
 function deletesAnywhere(read: reading.ShellRead): bool {

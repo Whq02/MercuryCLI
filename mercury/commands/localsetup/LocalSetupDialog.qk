@@ -216,9 +216,10 @@ door function cursorMoved(delta: int, focus: int | null) {
     return
   }
   const cursor = focus != null ? max(0, min(rows.length - 1, focus)) : moveCursor(rows, current.cursor, delta)
-  if (cursor != null) {
-    dialog.steps[index].cursor = cursor
+  if (cursor == null) {
+    return
   }
+  dialog.steps[index].cursor = cursor
 }
 
 door function consented(answer: setupTypes.SetupConsent): bool {

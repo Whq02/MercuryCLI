@@ -12,7 +12,7 @@ function assistantError(target: route.Target, fault: dialog.Fault): string {
 function modelFailure(target: route.Target, fault: dialog.Fault, typed: string): json.Value uses files, shell, secrets {
   let message = fault.message == "" ? "The model call failed" : fault.message
   if (message == apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE || message == chooseAModel.CHOOSE_A_MODEL_DOOR) {
-    message = `${message}, ${localAccounts.localRoadBesideSignIn()}`
+    message = processState.getIsSessionOneShotHeadless() ? `no model to run: \`${product.binaryName()} auth login\` signs in, or --model local/<name> runs a local model` : `${message}, ${localAccounts.localRoadBesideSignIn()}`
   }
   const wire = fault.wire
   let detail: string[] = []

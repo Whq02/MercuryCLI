@@ -53,10 +53,11 @@ function recordHiddenCharacters(source: HiddenCharacterSource, path: string, tex
 door function forgetHiddenCharacters(source: HiddenCharacterSource, path: string | null, group: string | null) {
   for (const key of scanned.keys()) {
     const scan = scanned.get(key)
-    if (scan != null && scan.source == source && (path == null || scan.path == path) && (group == null || scan.group == group)) {
-      scanned.delete(key)
-      records.delete(key)
+    if (scan == null || scan.source != source || !(path == null || scan.path == path) || !(group == null || scan.group == group)) {
+      continue
     }
+    scanned.delete(key)
+    records.delete(key)
   }
 }
 

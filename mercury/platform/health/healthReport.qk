@@ -71,7 +71,7 @@ function flagAsSet(env: flagNames.Flag): string uses shell {
 }
 
 function gitOut(dir: string, args: string[]): string[] | null uses files, shell {
-  const run = git.execGit(dir, [gitExe.gitExe(), ...args], subprocessEnv.subprocessEnv(false), git.PROBE_TIMEOUT_MS)
+  const run = git.execGit(dir, [gitExe.gitExe(), ...args], subprocessEnv.subprocessEnv("own", false), git.PROBE_TIMEOUT_MS)
   return run.fault != null || run.status != 0 ? null : run.stdout.split("\n").filter(line => line != "")
 }
 
@@ -271,9 +271,10 @@ function runHealthReport(depth: string, report: bool, turn: int = 0): healthCert
     let checks: healthCertCore.HealthCheck[] = []
     for (const spec of lists[i]) {
       const found = results.get(spec.id)
-      if (found != null) {
-        checks.push(found)
+      if (found == null) {
+        continue
       }
+      checks.push(found)
     }
     if (checks.length > 0) {
       sections.push({ id: specs[i].id, title: specs[i].title, checks })
@@ -312,9 +313,10 @@ function runAndRecordHealthReport(depth: string, report: bool, turn: int = 0): h
   let body: Map<string, json.Value> = new Map()
   if (stored != null && stored.kind == "map") {
     for (const [key, value] of stored.map) {
-      if (value != null) {
-        body.set(key, value)
+      if (value == null) {
+        continue
       }
+      body.set(key, value)
     }
   }
   body.set("_v", 1)

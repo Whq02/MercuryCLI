@@ -113,9 +113,10 @@ function data(given: json.Value): json.Value {
   fields.set("answers", wirecore.at(given, "answers") ?? { kind: "map", map: new Map() })
   for (const key of ["annotations", "outcome"]) {
     const value = wirecore.at(given, key)
-    if (value != null) {
-      fields.set(key, value)
+    if (value == null) {
+      continue
     }
+    fields.set(key, value)
   }
   return { kind: "map", map: fields }
 }

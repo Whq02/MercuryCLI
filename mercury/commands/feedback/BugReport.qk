@@ -107,7 +107,7 @@ function osType(): string uses files {
 
 function osRelease(): string uses files, shell {
   if (files.system() == "windows") {
-    const said = shell.run(["cmd", "/c", "ver"]) catch {
+    const said = shell.run(["cmd", "/c", "ver"], { env: shell.environ() }) catch {
       return "unknown"
     }
     const at = said.stdout.indexOf("Version ")
@@ -117,7 +117,7 @@ function osRelease(): string uses files, shell {
     const parts = said.stdout.slice(at + 8).split("]")[0].trim().split(".")
     return parts.slice(0, 3).join(".")
   }
-  const said = shell.run(["uname", "-r"]) catch {
+  const said = shell.run(["uname", "-r"], { env: shell.environ() }) catch {
     return "unknown"
   }
   return said.stdout.trim()
@@ -134,7 +134,7 @@ function platformLine(): string uses files, shell, screen {
 function installLine(): string uses files, shell {
   const p = installProvenance.resolveInstallProvenance()
   const home = envUtils.getMercuryHome() ?? ""
-  const option = p.kind == "development" ? "Built from source (node dist/mercury.mjs)" : p.kind == "managed" ? "A release archive (mercury install)" : home != "" && p.invokedPath.startsWith(paths.join(filesPath.style(), home, "runtime")) ? "The mercury launcher over a deployed runtime" : "Unrecognized install shape"
+  const option = p.kind == "development" ? "Built from source (node dist/mercury.mjs)" : p.kind == "managed" ? `A release archive (${product.binaryName()} install)` : home != "" && p.invokedPath.startsWith(paths.join(filesPath.style(), home, "runtime")) ? "The mercury launcher over a deployed runtime" : "Unrecognized install shape"
   return `${option} \u{2014} ${installProvenance.provenanceLine(p)}`
 }
 
@@ -511,11 +511,12 @@ door function typedNow(next: input.Input) {
 
 door function chose(next: Select.State, kind: issueForms.IssueKind | null) {
   kinds = next
-  if (kind != null) {
-    form = issueForms.ISSUE_FORMS[kind]
-    askIndex = 0
-    step = "ask"
+  if (kind == null) {
+    return
   }
+  form = issueForms.ISSUE_FORMS[kind]
+  askIndex = 0
+  step = "ask"
 }
 
 door function scrolled(next: int) {
@@ -557,9 +558,10 @@ function working() uses files, shell, screen, network, clock, random, secrets {
       note = `${note ?? ""}\n${action.url} could not be opened (could not open browser) \u{2014} open it yourself`
     }
   }
-  if (note != null) {
-    chat.note(note)
+  if (note == null) {
+    return
   }
+  chat.note(note)
 }
 
 function done(request: settingsPopup.SettingsPopupRequest, message: string): settingsPopup.Pressed {

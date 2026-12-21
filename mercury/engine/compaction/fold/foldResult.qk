@@ -120,7 +120,8 @@ function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note)
   if (asked != null) {
     past.fold = { ...past.fold, asked }
   }
-  if (retired != null) {
-    past.fold = { ...past.fold, memory: retired }
+  if (retired == null) {
+    return
   }
+  past.fold = { ...past.fold, memory: retired }
 }

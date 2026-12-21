@@ -103,10 +103,11 @@ door function callAborted(id: int, call: int): string {
 
 door function callClosed(id: int, call: int) {
   const found = bridges.get(id)
-  if (found != null) {
-    found.calls.delete(call)
-    bridges.set(id, found)
+  if (found == null) {
+    return
   }
+  found.calls.delete(call)
+  bridges.set(id, found)
 }
 
 door function invoked(seat: string, part: dialog.Part, turn: AgyBridgeTurn): int uses files, shell, screen, network, clock, random, secrets {
@@ -261,7 +262,10 @@ function unlend(bridge: AgyBridge, serial: int) {
 
 function close(bridge: AgyBridge) uses network {
   const listener = takeListener(bridge.id)
-  if (listener != null) network.close(listener)
+  if (listener == null) {
+    return
+  }
+  network.close(listener)
 }
 
 door function accepted(id: int, listening: int) uses files, shell, screen, network, clock, random, secrets {

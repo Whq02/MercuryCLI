@@ -38,7 +38,7 @@ function resolveTerminalProfile(): TerminalProfileResolution uses files, shell, 
   const windows = system == "windows"
   const isTTY = screen.isTerminal()
   let checks: ProfileCheckResult[] = []
-  checks.push({ id: "interactive-tty", label: "interactive terminal", requirement: "required", ok: isTTY, evidence: `stdout.isTTY=${isTTY}`, remediation: "Run Mercury in an interactive terminal; piped/scripted use goes through mercury run." })
+  checks.push({ id: "interactive-tty", label: "interactive terminal", requirement: "required", ok: isTTY, evidence: `stdout.isTTY=${isTTY}`, remediation: `Run Mercury in an interactive terminal; piped/scripted use goes through ${product.binaryName()} run.` })
   const term = shell.env("TERM")
   checks.push({ id: "term-vocabulary", label: "cursor-addressable terminal", requirement: "required", ok: windows ? true : term != "dumb", evidence: `TERM=${term ?? "(unset)"} platform=${platform}`, remediation: "Use a VT-capable terminal (TERM=dumb has no cursor addressing)." })
   const release = windows ? files.release() : ""

@@ -112,16 +112,14 @@ function enhanceSystemPromptWithEnvDetails(existing: string[], model: string, en
   return [...(short ? shortSeat(filtered) : filtered), notesBlock, computeEnvInfo(model, agentId)]
 }
 
-cache(64) let localStartTasks: Map<string, string> = new Map()
+cache(64) let localStartTasks: Map<string, string | null> = new Map()
 
-door function localStartTask(task: string): string uses shell, random {
+door function localStartTask(task: string | null): string | null uses shell, random {
   const session = processState.getSessionId()
-  const known = localStartTasks.get(session)
-  if (known != null) {
-    return known
+  if (!localStartTasks.has(session)) {
+    localStartTasks.set(session, task)
   }
-  localStartTasks.set(session, task)
-  return task
+  return localStartTasks.get(session) ?? null
 }
 
 function headingBody(textIn: string, heading: string): string {
@@ -183,8 +181,8 @@ function memorySwitchKey(): string uses files, shell {
   return mnemePaths.isMnemeEnabled() ? "page" : "off"
 }
 
-function memoryAtStartSpec(task: string): systemPromptSections.SystemPromptSection {
-  return systemPromptSections.keyedSystemPromptSection("memory_at_start", () => entryKnapsack.memoryAtStartKey(task), () => entryKnapsack.memoryAtStartForSession(task), "session")
+function memoryAtStartSpec(task: string | null): systemPromptSections.SystemPromptSection {
+  return systemPromptSections.keyedSystemPromptSection("memory_at_start", () => entryKnapsack.memoryAtStartKey(task), () => entryKnapsack.memoryAtStartForSession(task, true), "session")
 }
 
 function entryPageSpec(entryPage: string | null): systemPromptSections.SystemPromptSection {
@@ -267,7 +265,7 @@ door function prepareRunnerSections(model: string) uses files, shell, clock, ran
   jobs.kept(spawn prepareForRunner(model))
 }
 
-function getSystemPrompt(toolNames: string[], model: string, entryPage: string | null, task: string): string[] uses files, clock, shell, screen, random {
+function getSystemPrompt(toolNames: string[], model: string, entryPage: string | null, task: string | null): string[] uses files, clock, shell, screen, random {
   const recorded = recordedComposition.recordedComposition(model)
   if (recorded != null) {
     lineage.noteSessionEngine(model, clock.now())

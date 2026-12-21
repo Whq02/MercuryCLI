@@ -216,23 +216,25 @@ function checkNumber(node: json.Value, value: json.Value, path: string[], mut is
   for (const [name, inclusive] of [["minimum", true], ["exclusiveMinimum", false]]) {
     const bound = field(node, name)
     const limit = numberOf(bound)
-    if (limit != null && (inclusive ? number < limit : number <= limit)) {
-      let small = issue("too_small", path, `Too small: expected number to be ${inclusive ? ">=" : ">"}${numberText(bound)}`)
-      small.bound = numberText(bound)
-      issues.push(small)
-      return
+    if (limit == null || !(inclusive ? number < limit : number <= limit)) {
+      continue
     }
+    let small = issue("too_small", path, `Too small: expected number to be ${inclusive ? ">=" : ">"}${numberText(bound)}`)
+    small.bound = numberText(bound)
+    issues.push(small)
+    return
   }
   for (const [name, inclusive] of [["maximum", true], ["exclusiveMaximum", false]]) {
     const bound = field(node, name)
     const limit = numberOf(bound)
-    if (limit != null && (inclusive ? number > limit : number >= limit)) {
-      const said = word(node, "x-message")
-      let big = issue("too_big", path, said != "" ? said : `Too big: expected number to be ${inclusive ? "<=" : "<"}${numberText(bound)}`)
-      big.bound = numberText(bound)
-      issues.push(big)
-      return
+    if (limit == null || !(inclusive ? number > limit : number >= limit)) {
+      continue
     }
+    const said = word(node, "x-message")
+    let big = issue("too_big", path, said != "" ? said : `Too big: expected number to be ${inclusive ? "<=" : "<"}${numberText(bound)}`)
+    big.bound = numberText(bound)
+    issues.push(big)
+    return
   }
 }
 
@@ -293,11 +295,12 @@ function checkObject(node: json.Value, entries: Map<string, json.Value>, path: s
     }
   }
   const strict = field(node, "x-strict")
-  if (unknown.length > 0 && strict != null && strict.kind == "bool" && strict.bool) {
-    let keys = issue("unrecognized_keys", path, `Unrecognized key${unknown.length == 1 ? "" : "s"}: ${unknown.map(name => `"${name}"`).join(", ")}`)
-    keys.keys = unknown
-    issues.push(keys)
+  if (!(unknown.length > 0) || strict == null || strict.kind != "bool" || !strict.bool) {
+    return
   }
+  let keys = issue("unrecognized_keys", path, `Unrecognized key${unknown.length == 1 ? "" : "s"}: ${unknown.map(name => `"${name}"`).join(", ")}`)
+  keys.keys = unknown
+  issues.push(keys)
 }
 
 function inQuotes(values: json.Value[]): string {

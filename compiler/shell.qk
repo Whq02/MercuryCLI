@@ -1,9 +1,9 @@
 function spawned(command: string): Output uses shell fails NotStarted {
-  return shell.run(command)
+  return shell.run(command, { env: shell.environ() })
 }
 
 function spawnedWithin(command: string, ms: int): Output uses shell fails TimedOut | NotStarted {
-  return shell.run(command, { timeout: ms })
+  return shell.run(command, { timeout: ms, env: shell.environ() })
 }
 
 function spawnedFor(ms: int, command: string): Output uses shell fails TimedOut | NotStarted {

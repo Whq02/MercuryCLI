@@ -8,7 +8,7 @@ const LINUX_CLOCK_TICKS_PER_SECOND = 100
 const TREE_ROW = regex.compile("^\\s*(\\d+)\\s+(\\d+)\\s+(\\d+)(?:\\s+(\\S.*?))?\\s*$", "")
 const DIGITS = regex.compile("^\\d+$", "")
 
-function parseProcessTreeRows(text: string): ProcessTreeRow[] uses files, shell {
+function parseProcessTreeRows(text: string): ProcessTreeRow[] {
   let rows: ProcessTreeRow[] = []
   for (const line of text.split("\n")) {
     const m = regex.find(TREE_ROW, line, 0)
@@ -22,8 +22,8 @@ function parseProcessTreeRows(text: string): ProcessTreeRow[] uses files, shell 
       continue
     }
     const token = regex.group(m, line, 4)
-    const bornAt = token == null ? null : processSweep.parseProcessStartToken(token)
-    rows.push({ pid, ppid, pgid, birth: bornAt == null ? null : token, bornSecond: bornAt == null ? null : Math.floor(bornAt / 1000) })
+    const bornAt = token == null ? null : processSweep.parseProcessStartToken(token, localtime.utc())
+    rows.push({ pid, ppid, pgid, birth: bornAt == null ? null : dates.iso(bornAt), bornSecond: bornAt == null ? null : Math.floor(bornAt / 1000) })
   }
   return rows
 }
@@ -65,9 +65,10 @@ function readLinuxProcessTree(): LinuxTable | null uses files {
       continue
     }
     const row = parseLinuxProcessStat(stat)
-    if (row != null) {
-      rows.push(row)
+    if (row == null) {
+      continue
     }
+    rows.push(row)
   }
   return { rows, notedSecond: Math.floor(seconds) }
 }
@@ -120,9 +121,10 @@ function processTreeMembers(rows: ProcessTreeRow[], rootPid: int, notedSecond: i
     const row = rows.find(each => each.pid == pid)
     const birth = row?.birth ?? null
     const born = row?.bornSecond ?? null
-    if (birth != null && born != null && born < notedSecond) {
-      members.push({ pid, birth })
+    if (birth == null || born == null || !(born < notedSecond)) {
+      continue
     }
+    members.push({ pid, birth })
   }
   return members
 }
@@ -143,7 +145,7 @@ function readProcessTreeUnder(rootPid: int): ProcessTreeMember[] | null uses fil
   const notedSecond = Math.floor(clock.now() / 1000)
   let rows: ProcessTreeRow[] = []
   try {
-    const listed = shell.run("LC_ALL=C ps -A -o pid=,ppid=,pgid=,lstart=", 3000)
+    const listed = shell.run("LC_ALL=C TZ=UTC ps -A -o pid=,ppid=,pgid=,lstart=", { timeout: 3000, env: shell.environ() })
     if (listed.code == 0) {
       rows = parseProcessTreeRows(listed.stdout)
     }

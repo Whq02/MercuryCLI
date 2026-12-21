@@ -102,9 +102,10 @@ function localProbeTargets(): ProbeTarget[] uses shell {
       const cut = entry.indexOf("=")
       const kind = kindOf((cut < 0 ? entry : entry.slice(0, cut)).trim().toLowerCase())
       const root = cut < 0 ? "" : untrailed(entry.slice(cut + 1).trim())
-      if (kind != null && root != "") {
-        targets.push({ kind, root })
+      if (kind == null || root == "") {
+        continue
       }
+      targets.push({ kind, root })
     }
   }
   const override = (flagRegistry.flagEnv("MERCURY_LOCAL_BASE_URL") ?? "").trim()
@@ -254,9 +255,10 @@ function ollamaServedMap(psBody: json.Value): Map<string, OllamaServed> {
   for (const loaded of wirecore.list(psBody, "models")) {
     const name = named(loaded, "model", "name")
     const ctx = num(loaded, "context_length")
-    if (name != null && ctx != null) {
-      served.set(name, { tokens: ctx, bytes: sized(loaded, "size", "size_vram") })
+    if (name == null || ctx == null) {
+      continue
     }
+    served.set(name, { tokens: ctx, bytes: sized(loaded, "size", "size_vram") })
   }
   return served
 }
@@ -317,9 +319,10 @@ function probeOllama(root: string, tags: json.Value): LocalServerRecord | null u
   let ids: string[] = []
   for (const m of listed) {
     const id = named(m, "model", "name")
-    if (id != null) {
-      ids.push(id)
+    if (id == null) {
+      continue
     }
+    ids.push(id)
   }
   let shown: string[] = []
   for (const id of [...ids.filter(id => served.has(id)), ...ids]) {
@@ -666,9 +669,10 @@ function probeOpenaiCompatible(root: string): LocalServerRecord | null uses netw
   let models: LocalModelRecord[] = []
   for (const m of list) {
     const id = field(m, "id")
-    if (id != null) {
-      models.push({ id, server: "openai-compatible", baseUrl })
+    if (id == null) {
+      continue
     }
+    models.push({ id, server: "openai-compatible", baseUrl })
   }
   return { kind: "openai-compatible", root, baseUrl, label: "OpenAI-compatible server", models }
 }
@@ -745,9 +749,10 @@ function discoverOver(targets: ProbeTarget[], pinned: bool, now: int): LocalDisc
       debugLog.logForDebugging(`localDiscovery: a probe failed: ${e.what} at ${e.at}`, "warn")
       null
     }
-    if (found != null) {
-      servers.push(found)
+    if (found == null) {
+      continue
     }
+    servers.push(found)
   }
   return { servers, probedAtMs: now, targetCount }
 }
@@ -884,9 +889,10 @@ door function lmStudioOwnOf(key: string): LmStudioOwn | null {
 
 door function lmStudioOwnRefused(key: string, numCtx: int | null) {
   const now = lmStudioOwn.get(key)
-  if (now != null) {
-    lmStudioOwn.set(key, { ...now, refused: true, refusedAt: numCtx })
+  if (now == null) {
+    return
   }
+  lmStudioOwn.set(key, { ...now, refused: true, refusedAt: numCtx })
 }
 
 door function keepLmStudioOwn(key: string, own: LmStudioOwn | null) {

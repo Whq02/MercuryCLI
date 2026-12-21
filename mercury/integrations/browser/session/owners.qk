@@ -741,9 +741,10 @@ function cwdOf(w: sessionShapes.World): string uses files, shell {
 function attachedBrowser(w: sessionShapes.World): sessionShapes.AttachedBrowser | null {
   for (const hold of w.holds) {
     const attached = hold.attached
-    if (attached != null && hold.connected) {
-      return attached
+    if (attached == null || !hold.connected) {
+      continue
     }
+    return attached
   }
   return null
 }

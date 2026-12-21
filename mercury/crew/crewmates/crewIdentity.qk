@@ -247,10 +247,11 @@ function linkAgentRoleLocked(agentId: string, role: AgentRole, ownerRef: string)
     let toDrop = roles.length - MAX_ROLES
     let dropped: int[] = []
     for (let i = 0; i < roles.length && toDrop > 0; i += 1) {
-      if (roles[i].activeUntil != null) {
-        dropped.push(i)
-        toDrop -= 1
+      if (roles[i].activeUntil == null) {
+        continue
       }
+      dropped.push(i)
+      toDrop -= 1
     }
     for (let i = 0; i < roles.length && toDrop > 0; i += 1) {
       if (!dropped.includes(i)) {
@@ -318,10 +319,11 @@ function registerAgentSessionLocked(args: SessionArgs): AgentSessionV1 uses file
     let toDrop = byAge.length - MAX_SESSIONS
     let dropped: string[] = []
     for (const s of byAge) {
-      if (toDrop > 0 && s.endedAt != null) {
-        dropped.push(s.sessionId)
-        toDrop -= 1
+      if (!(toDrop > 0) || s.endedAt == null) {
+        continue
       }
+      dropped.push(s.sessionId)
+      toDrop -= 1
     }
     for (const s of byAge) {
       if (toDrop > 0 && !dropped.includes(s.sessionId)) {

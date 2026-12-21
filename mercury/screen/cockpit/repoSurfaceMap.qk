@@ -210,19 +210,20 @@ function scanRepoSurface(root: string): RepoSurfaceFacts | null uses files, shel
   let langs: LangCount[] = []
   for (const ext of state.extCounts.keys()) {
     const lang = LANG_BY_EXT.get(ext)
-    if (lang != null) {
-      const n = state.extCounts.get(ext) ?? 0
-      let at = -1
-      for (let i = 0; i < langs.length; i += 1) {
-        if (langs[i].lang == lang) {
-          at = i
-        }
+    if (lang == null) {
+      continue
+    }
+    const n = state.extCounts.get(ext) ?? 0
+    let at = -1
+    for (let i = 0; i < langs.length; i += 1) {
+      if (langs[i].lang == lang) {
+        at = i
       }
-      if (at < 0) {
-        langs.push({ lang, count: n })
-      } else {
-        langs[at].count += n
-      }
+    }
+    if (at < 0) {
+      langs.push({ lang, count: n })
+    } else {
+      langs[at].count += n
     }
   }
   const markers = MARKERS.filter(marker => folders.exists(join(root, marker[0])))

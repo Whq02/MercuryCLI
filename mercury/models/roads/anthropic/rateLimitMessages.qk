@@ -178,9 +178,10 @@ function composeAnthropicWallRemedies(carry: string | null): string uses files, 
   const carried: string | null = carry == null || carry == "" ? null : carry
   let lines: string[] = []
   for (const line of [carried, slotRemedy, upsell]) {
-    if (line != null) {
-      lines.push(line)
+    if (line == null) {
+      continue
     }
+    lines.push(line)
   }
   return lines.length == 0 ? "" : `\n${lines.join("\n")}`
 }

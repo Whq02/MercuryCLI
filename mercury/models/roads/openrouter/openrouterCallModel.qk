@@ -56,9 +56,10 @@ function openrouterAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot |
       continue
     }
     const found = hit(candidate)
-    if (found != null) {
-      return { refusal: "", kind: "", model: found }
+    if (found == null) {
+      continue
     }
+    return { refusal: "", kind: "", model: found }
   }
   return { refusal: "", kind: "", model: asked }
 }

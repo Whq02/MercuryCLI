@@ -60,14 +60,14 @@ function resolveOcrEngine(deadline: int = 0): OcrEngine uses files, shell {
   if (known.length > 0) {
     return { kind: "native", name: textreader.name(), languages: known, message: "" }
   }
-  const version = shell.run(["tesseract", "--version"], { timeout: left(deadline, PROBE_MS) }) catch {
+  const version = shell.run(["tesseract", "--version"], { timeout: left(deadline, PROBE_MS), env: shell.environ() }) catch {
     return { kind: "unavailable", name: "", languages: [], message: ocrInstallHint(platform), modelMessage: ocrInstallHint(platform, true) }
   }
   if (version.code != 0) {
     return { kind: "unavailable", name: "", languages: [], message: ocrInstallHint(platform), modelMessage: ocrInstallHint(platform, true) }
   }
   let languages: string[] = []
-  const listed = shell.run(["tesseract", "--list-langs"], { timeout: left(deadline, PROBE_MS) }) catch {
+  const listed = shell.run(["tesseract", "--list-langs"], { timeout: left(deadline, PROBE_MS), env: shell.environ() }) catch {
     return { kind: "unavailable", name: "", languages: [], message: readResultWords.OCR_NO_LANGUAGES.today, modelMessage: readResultWords.OCR_NO_LANGUAGES.text }
   }
   if (listed.code == 0) {
@@ -89,7 +89,7 @@ function failed(message: string, modelMessage?: string): OcrResult {
 }
 
 function tesseract(bytes: string, languages: string[], deadline: int = 0): string uses shell fails OcrFailed {
-  const child = shell.start(["tesseract", "stdin", "stdout", "-l", languages.join("+")]) catch {
+  const child = shell.start(["tesseract", "stdin", "stdout", "-l", languages.join("+")], { env: shell.environ() }) catch {
     fail OcrFailed { message: readResultWords.TESSERACT_FAILED.today, modelMessage: readResultWords.TESSERACT_FAILED.text }
   }
   try {

@@ -55,10 +55,11 @@ function ggufSamplingArgs(model: ggufModels.GgufModel, flags: string[]): string[
   for (let i = 0; i < GGUF_SAMPLING_KEYS.length; i += 1) {
     const value = ggufHeader.kvNumber(header, `general.sampling.${GGUF_SAMPLING_KEYS[i]}`)
     const flag = GGUF_SAMPLING_FLAGS[i]
-    if (value != null && !isNaN(value) && value != math.infinity() && value != -math.infinity() && flags.includes(flag)) {
-      args.push(flag)
-      args.push(flagNumber(value))
+    if (value == null || isNaN(value) || value == math.infinity() || value == -math.infinity() || !flags.includes(flag)) {
+      continue
     }
+    args.push(flag)
+    args.push(flagNumber(value))
   }
   return args
 }

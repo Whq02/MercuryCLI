@@ -118,7 +118,7 @@ function open(url: string): string uses files, shell {
   const command = system == "macos" ? "IFS= read -r target; open \"$target\"" :
     system == "windows" ? `powershell -NoProfile -NonInteractive -Command "${START_PROCESS_SCRIPT}"` : "IFS= read -r target; xdg-open \"$target\" >/dev/null 2>&1"
   try {
-    const child = shell.start(command)
+    const child = shell.start(command, { env: shell.environ() })
     shell.write(child, `${target}\n`)
     const done = shell.wait(child, OPEN_TIMEOUT_MS)
     return done.code == 0 ? "" : failed(target, done.stderr.trim() != "" ? done.stderr.trim() : `exit code ${done.code}`)

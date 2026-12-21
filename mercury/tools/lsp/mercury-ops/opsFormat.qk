@@ -12,9 +12,10 @@ function advertisesWant(capabilities: json.Value, want: string): bool {
     return false
   }
   for (const kind of wirecore.list(provider, "codeActionKinds")) {
-    if (kind != null && kind.kind == "string" && (kind == "source.organizeImports" || kind.startsWith("source.organizeImports."))) {
-      return true
+    if (kind == null || kind.kind != "string" || !(kind == "source.organizeImports" || kind.startsWith("source.organizeImports."))) {
+      continue
     }
+    return true
   }
   return false
 }
@@ -76,9 +77,10 @@ function organizeImportsEdit(mut w: lspServerManager.World, req: opsPrepare.Edit
     for (const candidate of actions) {
       const title = wirecore.at(candidate, "title")
       const kind = wirecore.text(candidate, "kind")
-      if (action == null && candidate != null && candidate.kind == "map" && title != null && title.kind == "string" && (kind == "source.organizeImports" || kind.startsWith("source.organizeImports"))) {
-        action = candidate
+      if (action != null || candidate == null || candidate.kind != "map" || title == null || title.kind != "string" || !(kind == "source.organizeImports" || kind.startsWith("source.organizeImports"))) {
+        continue
       }
+      action = candidate
     }
   }
   const empty = json.parse("{\"changes\":{}}") catch {

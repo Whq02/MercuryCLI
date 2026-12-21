@@ -115,9 +115,10 @@ door function readStore(): Map<string, LocalPaceRecord> uses files, shell {
     if (listed != null && listed.kind == "map") {
       for (const [id, raw] of listed.map) {
         const record = paceOf(raw)
-        if (record != null) {
-          models.set(id, record)
+        if (record == null) {
+          continue
         }
+        models.set(id, record)
       }
     }
   }
@@ -261,9 +262,10 @@ function localSizeGbFromTags(body: json.Value, wireModel: string): float | null 
       continue
     }
     const bytes = numberOf(wirecore.at(row, "size"))
-    if (bytes != null && bytes > 0) {
-      return tenths(bytes / 1000000000)
+    if (bytes == null || !(bytes > 0)) {
+      continue
     }
+    return tenths(bytes / 1000000000)
   }
   return null
 }

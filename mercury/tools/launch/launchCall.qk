@@ -275,9 +275,10 @@ function routeLine(p: launchProfiles.LaunchProfile, route: Route, replaced: bool
   }
   const next = route.tool == "Debug" || debugging ? "Debug" : "Test"
   for (const t of tools.records(use.offered, use.seat)) {
-    if (t.name == next && schemaNotSentHint.buildSchemaNotSentHint(t, use.history, use.offered, use.model) != null) {
-      line += `; load ${next} first: ToolSearch "select:${next}"`
+    if (t.name != next || schemaNotSentHint.buildSchemaNotSentHint(t, use.history, use.offered, use.model) == null) {
+      continue
     }
+    line += `; load ${next} first: ToolSearch "select:${next}"`
   }
   return line
 }

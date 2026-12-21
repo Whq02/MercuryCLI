@@ -42,7 +42,7 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
   if (!transcriptsWriter.keep(kept.record, opening.join("\n"))) {
     return null
   }
-  return pick(target, selector, allowed, kept, found.text, begun, line)
+  return pick(target, selector, allowed, kept, found.end, begun, line)
 }
 
 function ridingParts(now: int): dialog.Part[] uses clock {
@@ -56,8 +56,8 @@ function ridingParts(now: int): dialog.Part[] uses clock {
   return riding
 }
 
-door function keptTurn(target: route.Target, selector: string, allowed: bool, record: string, before: string, begun: string): int uses files, shell, screen, network, clock, random, secrets {
-  return jobs.kept(spawn useChatSession.turn(target, selector, allowed, record, before, begun))
+door function keptTurn(target: route.Target, selector: string, allowed: bool, record: string, recordEnd: int, begun: string): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn useChatSession.turn(target, selector, allowed, record, recordEnd, begun))
 }
 
 door function turned(token: int): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
@@ -68,11 +68,11 @@ door function turned(token: int): string uses files, shell, screen, network, clo
   return await job
 }
 
-function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, before: string, begun: string, line: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
+function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, recordEnd: int, begun: string, line: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   try {
     const began: Begin = json.parse(begun)
     try {
-      const ended = turned(keptTurn(target, selector, allowed, kept.record, before, begun))
+      const ended = turned(keptTurn(target, selector, allowed, kept.record, recordEnd, begun))
       const note: transcriptEntries.Note = json.parse(ended.slice(ended.lastIndexOf("\n") + 1))
       if (note.kind != "end" || !transcriptsWriter.keep(kept.record, ended)) {
         return null

@@ -64,9 +64,10 @@ function scopeDirs(facts: Facts): string[] {
   let dirs: string[] = []
   for (const group of facts.groups) {
     for (const slot of group.slots) {
-      if (slot.scope != null && !(slot.scope?.foreignHarness ?? false)) {
-        dirs.push(slot.id)
+      if (slot.scope == null || (slot.scope?.foreignHarness ?? false)) {
+        continue
       }
+      dirs.push(slot.id)
     }
   }
   return dirs

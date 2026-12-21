@@ -218,9 +218,10 @@ function settleWritesAwaitingReport(mut w: lspServerManager.World, seat: string,
   for (const path of paths) {
     const fileKey = hostPaths.documentPath(path)
     const entry = w.awaiting.get(fileKey) ?? null
-    if (entry != null && entry.owner == lane) {
-      w.awaiting.delete(fileKey)
+    if (entry == null || entry.owner != lane) {
+      continue
     }
+    w.awaiting.delete(fileKey)
   }
 }
 
@@ -420,9 +421,10 @@ function introducedSinceWrite(w: lspServerManager.World, serverName: string, fil
   let priorKeys: string[] = []
   for (const prior of baseline.prior) {
     const remapped = remapThroughWrites(prior, baseline.steps)
-    if (remapped != null) {
-      priorKeys.push(diagnosticKey(remapped))
+    if (remapped == null) {
+      continue
     }
+    priorKeys.push(diagnosticKey(remapped))
   }
   let kept: diagnosticTracking.Diagnostic[] = []
   for (const d of file.diagnostics) {

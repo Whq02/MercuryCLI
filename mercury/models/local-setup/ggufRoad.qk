@@ -478,7 +478,8 @@ function runGgufChecklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.Gg
     }
   }
   const started = held.started
-  if (started != null && !held.kept) {
-    ggufServer.stopStarted(started) catch {}
+  if (started == null || held.kept) {
+    return
   }
+  ggufServer.stopStarted(started) catch {}
 }

@@ -203,16 +203,16 @@ function isCI(): bool uses shell {
 }
 
 function getPackageManagers(): string[] uses files, shell {
-  return ["npm", "yarn", "pnpm"].filter(name => which.whichSync(name) != null)
+  return ["npm", "yarn", "pnpm"].filter(name => which.whichSync(name, "window") != null)
 }
 
 function getRuntimes(): string[] uses files, shell {
-  return ["bun", "deno", "node"].filter(name => which.whichSync(name) != null)
+  return ["bun", "deno", "node"].filter(name => which.whichSync(name, "window") != null)
 }
 
 function isNpmFromWindowsPath(): bool uses files, shell {
   if (!isWslEnvironment()) {
     return false
   }
-  return (which.whichSync("npm") ?? "").startsWith("/mnt/c/")
+  return (which.whichSync("npm", "window") ?? "").startsWith("/mnt/c/")
 }

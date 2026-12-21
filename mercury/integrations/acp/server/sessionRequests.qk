@@ -167,7 +167,9 @@ function sessionLoad(params: json.Value): json.Value uses files, shell, screen, 
   let transcript: string | null = null
   try {
     transcript = files.read(transcriptPath)
-  } catch (e: FileError) {
+  } catch (e: files.Denied) {
+    fail internal(`session '${requested}' cannot be loaded: cannot open the record ${transcriptPath}: permission denied`)
+  } catch (e: files.NotFound) {
   }
   if (transcript == null && savedMode == null) {
     fail internal(`unknown session '${requested}' — no transcript or saved mode exists for it here`)
@@ -180,9 +182,10 @@ function sessionLoad(params: json.Value): json.Value uses files, shell, screen, 
   if (modeId == null) {
     for (const row of read.rows) {
       const mode = row.get("permissionMode")
-      if (rowGraph.typeOf(row) == "user" && !entryCodec.yes(row.get("isSidechain") ?? null) && !entryCodec.yes(row.get("isMeta") ?? null) && mode != null && mode.kind == "string") {
-        modeId = mode.string
+      if (rowGraph.typeOf(row) != "user" || entryCodec.yes(row.get("isSidechain") ?? null) || entryCodec.yes(row.get("isMeta") ?? null) || mode == null || mode.kind != "string") {
+        continue
       }
+      modeId = mode.string
     }
   }
   let chosen = modeId ?? "default"
@@ -373,7 +376,8 @@ function sessionCancel(params: json.Value) uses files, shell, screen, network, c
 
 function editorContextNoted(params: json.Value) {
   const wire = editorContext.editorContextOf(params)
-  if (wire != null) {
-    state.setEditorContext(wire.sessionId, wire)
+  if (wire == null) {
+    return
   }
+  state.setEditorContext(wire.sessionId, wire)
 }

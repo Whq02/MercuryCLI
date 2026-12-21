@@ -133,9 +133,10 @@ function sortWritesNothing(args: (string | null)[]): bool {
     if (arg == "--") {
       return true
     }
-    if (arg != null && (arg.startsWith("--output") || arg.startsWith("--compress-program") || (!arg.startsWith("--") && arg.startsWith("-") && arg.includes("o")))) {
-      return false
+    if (arg == null || !(arg.startsWith("--output") || arg.startsWith("--compress-program") || (!arg.startsWith("--") && arg.startsWith("-") && arg.includes("o")))) {
+      continue
     }
+    return false
   }
   return true
 }
@@ -520,7 +521,7 @@ function actionOf(command: string): string {
 }
 
 function home(): string uses files, shell {
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("window")
   const own = env.get("HOME") ?? ""
   return own != "" ? own : (env.get("USERPROFILE") ?? "")
 }
@@ -1292,9 +1293,10 @@ function runPathChecker(command: string, override: pathValidation.FileOperationT
     for (const source of operands.slice(0, operands.length - 1)) {
       const sourceCheck = pathValidation.validatePath(source, cwd, context, "read")
       const reason = sourceCheck.decisionReason
-      if (!sourceCheck.allowed && reason != null && reason.type == "rule") {
-        return operandRefusal(command, sourceCheck, context, "read", sourceCheck.resolvedPath)
+      if (sourceCheck.allowed || reason == null || reason.type != "rule") {
+        continue
       }
+      return operandRefusal(command, sourceCheck, context, "read", sourceCheck.resolvedPath)
     }
   }
   let allowedPaths: string[] = []
@@ -1435,9 +1437,10 @@ function envFileBeneath(command: string, args: string[], roots: string[], contex
         continue
       }
       const ask = filesystem.envFileReadAsk(full, context, filesystem.getResolvedWorkingDirPaths(full))
-      if (ask != null) {
-        return { behavior: "ask", message: ask.message, decisionReason: ask.decisionReason }
+      if (ask == null) {
+        continue
       }
+      return { behavior: "ask", message: ask.message, decisionReason: ask.decisionReason }
     }
   }
   return null
@@ -1669,9 +1672,10 @@ function validateInputRedirections(targets: string[], cwd: string, context: perm
       return blockedAsk(readAskMessage(check), check, suggestionsFor(check.resolvedPath, "read"))
     }
     const envAsk = filesystem.envFileReadAsk(check.resolvedPath, context, filesystem.getResolvedWorkingDirPaths(check.resolvedPath))
-    if (envAsk != null) {
-      return { behavior: "ask", message: envAsk.message, decisionReason: envAsk.decisionReason }
+    if (envAsk == null) {
+      continue
     }
+    return { behavior: "ask", message: envAsk.message, decisionReason: envAsk.decisionReason }
   }
   return { behavior: "passthrough", message: "All input redirect targets are readable." }
 }

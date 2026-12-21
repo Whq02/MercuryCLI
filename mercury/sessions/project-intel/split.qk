@@ -29,11 +29,12 @@ function suggestWorkSplit(workspace: string, tasks: string[]): WorkSplitSuggesti
     let tests: string[] = []
     for (const f of files.slice(0, 6)) {
       const reach = impact.projectImpact(workspace, f)
-      if (reach != null) {
-        for (const t of reach.established.tests) {
-          if (!tests.includes(t)) {
-            tests.push(t)
-          }
+      if (reach == null) {
+        continue
+      }
+      for (const t of reach.established.tests) {
+        if (!tests.includes(t)) {
+          tests.push(t)
         }
       }
     }

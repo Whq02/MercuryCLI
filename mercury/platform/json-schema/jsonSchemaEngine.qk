@@ -96,15 +96,17 @@ function metaCheck(schema: json.Value, path: string, mut out: string[]) {
   }
   for (const key of COUNTS) {
     const count = schema.map.get(key)
-    if (count != null && (count.kind != "int" || count.int < 0)) {
-      out.push(count.kind == "int" ? `data${path}/${key} must be >= 0` : `data${path}/${key} must be integer`)
+    if (count == null || !(count.kind != "int" || count.int < 0)) {
+      continue
     }
+    out.push(count.kind == "int" ? `data${path}/${key} must be >= 0` : `data${path}/${key} must be integer`)
   }
   for (const key of NUMBERS) {
     const n = schema.map.get(key)
-    if (n != null && n.kind != "int" && n.kind != "decimal") {
-      out.push(`data${path}/${key} must be number`)
+    if (n == null || n.kind == "int" || n.kind == "decimal") {
+      continue
     }
+    out.push(`data${path}/${key} must be number`)
   }
   const pattern = schema.map.get("pattern")
   if (pattern != null && pattern.kind != "string") {
@@ -112,43 +114,47 @@ function metaCheck(schema: json.Value, path: string, mut out: string[]) {
   }
   for (const key of SCHEMA_MAPS) {
     const kids = schema.map.get(key)
-    if (kids != null) {
-      if (kids.kind != "map") {
-        out.push(`data${path}/${key} must be object`)
-      } else {
-        for (const [name, kid] of kids.map) {
-          metaCheck(kid, `${path}/${key}/${pointerWord(name)}`, out)
-        }
+    if (kids == null) {
+      continue
+    }
+    if (kids.kind != "map") {
+      out.push(`data${path}/${key} must be object`)
+    } else {
+      for (const [name, kid] of kids.map) {
+        metaCheck(kid, `${path}/${key}/${pointerWord(name)}`, out)
       }
     }
   }
   for (const key of SCHEMA_ONES) {
     const kid = schema.map.get(key)
-    if (kid != null) {
-      metaCheck(kid, `${path}/${key}`, out)
+    if (kid == null) {
+      continue
     }
+    metaCheck(kid, `${path}/${key}`, out)
   }
   for (const key of SCHEMA_LISTS) {
     const kids = schema.map.get(key)
-    if (kids != null) {
-      if (kids.kind != "list") {
-        out.push(`data${path}/${key} must be array`)
-      } else {
-        for (let i = 0; i < kids.list.length; i += 1) {
-          metaCheck(kids.list[i], `${path}/${key}/${i}`, out)
-        }
+    if (kids == null) {
+      continue
+    }
+    if (kids.kind != "list") {
+      out.push(`data${path}/${key} must be array`)
+    } else {
+      for (let i = 0; i < kids.list.length; i += 1) {
+        metaCheck(kids.list[i], `${path}/${key}/${i}`, out)
       }
     }
   }
   const items = schema.map.get("items")
-  if (items != null) {
-    if (items.kind == "list") {
-      for (let i = 0; i < items.list.length; i += 1) {
-        metaCheck(items.list[i], `${path}/items/${i}`, out)
-      }
-    } else {
-      metaCheck(items, `${path}/items`, out)
+  if (items == null) {
+    return
+  }
+  if (items.kind == "list") {
+    for (let i = 0; i < items.list.length; i += 1) {
+      metaCheck(items.list[i], `${path}/items/${i}`, out)
     }
+  } else {
+    metaCheck(items, `${path}/items`, out)
   }
 }
 
@@ -167,32 +173,35 @@ function strictCheck(schema: json.Value, at: string): string {
   }
   for (const key of SCHEMA_MAPS) {
     const kids = schema.map.get(key)
-    if (kids != null && kids.kind == "map") {
-      for (const [name, kid] of kids.map) {
-        const found = strictCheck(kid, `${at}/${key}/${pointerWord(name)}`)
-        if (found != "") {
-          return found
-        }
-      }
+    if (kids == null || kids.kind != "map") {
+      continue
     }
-  }
-  for (const key of SCHEMA_ONES) {
-    const kid = schema.map.get(key)
-    if (kid != null) {
-      const found = strictCheck(kid, `${at}/${key}`)
+    for (const [name, kid] of kids.map) {
+      const found = strictCheck(kid, `${at}/${key}/${pointerWord(name)}`)
       if (found != "") {
         return found
       }
     }
   }
+  for (const key of SCHEMA_ONES) {
+    const kid = schema.map.get(key)
+    if (kid == null) {
+      continue
+    }
+    const found = strictCheck(kid, `${at}/${key}`)
+    if (found != "") {
+      return found
+    }
+  }
   for (const key of SCHEMA_LISTS) {
     const kids = schema.map.get(key)
-    if (kids != null && kids.kind == "list") {
-      for (let i = 0; i < kids.list.length; i += 1) {
-        const found = strictCheck(kids.list[i], `${at}/${key}/${i}`)
-        if (found != "") {
-          return found
-        }
+    if (kids == null || kids.kind != "list") {
+      continue
+    }
+    for (let i = 0; i < kids.list.length; i += 1) {
+      const found = strictCheck(kids.list[i], `${at}/${key}/${i}`)
+      if (found != "") {
+        return found
       }
     }
   }
@@ -333,9 +342,10 @@ function walk(mut w: Walk, schema: json.Value, value: json.Value, path: string) 
       types.push(typed.string)
     } else if (typed.kind == "list") {
       for (const each of typed.list) {
-        if (each != null && each.kind == "string") {
-          types.push(each.string)
+        if (each == null || each.kind != "string") {
+          continue
         }
+        types.push(each.string)
       }
     }
     if (types.length > 0 && !types.some(t => matchesType(value, t))) {
@@ -417,16 +427,18 @@ function anyType(mut w: Walk, s: Map<string, json.Value>, value: json.Value, pat
     }
   }
   const when = s.get("if")
-  if (when != null) {
-    const holds = passes(w, when, value, path).issues.length == 0
-    const branch = holds ? s.get("then") : s.get("else")
-    if (branch != null) {
-      const tried = passes(w, branch, value, path)
-      if (tried.issues.length > 0) {
-        w.issues = w.issues.concat(tried.issues)
-        issue(w, path, "if", `must match "${holds ? "then" : "else"}" schema`)
-      }
-    }
+  if (when == null) {
+    return
+  }
+  const holds = passes(w, when, value, path).issues.length == 0
+  const branch = holds ? s.get("then") : s.get("else")
+  if (branch == null) {
+    return
+  }
+  const tried = passes(w, branch, value, path)
+  if (tried.issues.length > 0) {
+    w.issues = w.issues.concat(tried.issues)
+    issue(w, path, "if", `must match "${holds ? "then" : "else"}" schema`)
   }
 }
 
@@ -449,11 +461,12 @@ function numberKeywords(mut w: Walk, s: Map<string, json.Value>, value: json.Val
     issue(w, path, "exclusiveMinimum", `must be > ${numberWords(above)}`)
   }
   const multiple = s.get("multipleOf")
-  if (multiple != null) {
-    const ratio = n / asNumber(multiple)
-    if (ratio != Math.floor(ratio)) {
-      issue(w, path, "multipleOf", `must be multiple of ${numberWords(multiple)}`)
-    }
+  if (multiple == null) {
+    return
+  }
+  const ratio = n / asNumber(multiple)
+  if (ratio != Math.floor(ratio)) {
+    issue(w, path, "multipleOf", `must be multiple of ${numberWords(multiple)}`)
   }
 }
 
@@ -468,13 +481,14 @@ function stringKeywords(mut w: Walk, s: Map<string, json.Value>, text: string, p
     issue(w, path, "minLength", `must NOT have fewer than ${least.int} characters`)
   }
   const pattern = s.get("pattern")
-  if (pattern != null && pattern.kind == "string") {
-    const re = regex.compile(pattern.string, "u") catch {
-      return
-    }
-    if (!regex.test(re, text)) {
-      issue(w, path, "pattern", `must match pattern "${pattern.string}"`)
-    }
+  if (pattern == null || pattern.kind != "string") {
+    return
+  }
+  const re = regex.compile(pattern.string, "u") catch {
+    return
+  }
+  if (!regex.test(re, text)) {
+    issue(w, path, "pattern", `must match pattern "${pattern.string}"`)
   }
 }
 
@@ -520,9 +534,10 @@ function arrayKeywords(mut w: Walk, s: Map<string, json.Value>, list: json.Value
     }
   }
   const contains = s.get("contains")
-  if (contains != null && !list.some(each => passes(w, contains, each, path).issues.length == 0)) {
-    issue(w, path, "contains", "must contain at least 1 valid item(s)")
+  if (contains == null || list.some(each => passes(w, contains, each, path).issues.length == 0)) {
+    return
   }
+  issue(w, path, "contains", "must contain at least 1 valid item(s)")
 }
 
 function objectKeywords(mut w: Walk, s: Map<string, json.Value>, map: Map<string, json.Value>, path: string) {
@@ -537,9 +552,10 @@ function objectKeywords(mut w: Walk, s: Map<string, json.Value>, map: Map<string
   const required = s.get("required")
   if (required != null && required.kind == "list") {
     for (const name of required.list) {
-      if (name != null && name.kind == "string" && !map.has(name.string)) {
-        issue(w, path, "required", `must have required property '${name.string}'`)
+      if (name == null || name.kind != "string" || map.has(name.string)) {
+        continue
       }
+      issue(w, path, "required", `must have required property '${name.string}'`)
     }
   }
   const dependencies = s.get("dependencies")
@@ -551,9 +567,10 @@ function objectKeywords(mut w: Walk, s: Map<string, json.Value>, map: Map<string
       if (wanted != null && wanted.kind == "list") {
         let missing: string[] = []
         for (const need of wanted.list) {
-          if (need != null && need.kind == "string" && !map.has(need.string)) {
-            missing.push(need.string)
+          if (need == null || need.kind != "string" || map.has(need.string)) {
+            continue
           }
+          missing.push(need.string)
         }
         if (missing.length > 0) {
           issue(w, path, "dependencies", `must have ${missing.length == 1 ? "property" : "properties"} ${missing.join(", ")} when property ${name} is present`)
@@ -597,15 +614,16 @@ function objectKeywords(mut w: Walk, s: Map<string, json.Value>, map: Map<string
       }
     }
   }
-  if (patterns != null && patterns.kind == "map") {
-    for (const [pattern, kid] of patterns.map) {
-      const re = regex.compile(pattern, "u") catch {
-        continue
-      }
-      for (const key of map.keys()) {
-        if (regex.test(re, key)) {
-          walk(w, kid, map.get(key), `${path}/${pointerWord(key)}`)
-        }
+  if (patterns == null || patterns.kind != "map") {
+    return
+  }
+  for (const [pattern, kid] of patterns.map) {
+    const re = regex.compile(pattern, "u") catch {
+      continue
+    }
+    for (const key of map.keys()) {
+      if (regex.test(re, key)) {
+        walk(w, kid, map.get(key), `${path}/${pointerWord(key)}`)
       }
     }
   }

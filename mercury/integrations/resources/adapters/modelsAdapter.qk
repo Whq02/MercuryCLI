@@ -210,16 +210,18 @@ function liveModelsReference(current: string | null): LiveModelsReference uses f
       continue
     }
     const head = bareFamilyWords.headRow(entry) ?? bareFamilyWords.pinnedDefault(entry)
-    if (head != null) {
-      heads.set(head.id.toLowerCase(), entry.word)
+    if (head == null) {
+      continue
     }
+    heads.set(head.id.toLowerCase(), entry.word)
   }
   let byRoute: Map<string, modelOptions.ModelOption[]> = new Map()
   for (const option of options) {
     const routed = routeOfRow(option)
-    if (routed != null) {
-      byRoute.set(routed, (byRoute.get(routed) ?? []).concat([option]))
+    if (routed == null) {
+      continue
     }
+    byRoute.set(routed, (byRoute.get(routed) ?? []).concat([option]))
   }
   let providers: LiveProviderPage[] = []
   for (const presence of presences.filter(presence => providerUsage.presenceSignedIn(presence))) {

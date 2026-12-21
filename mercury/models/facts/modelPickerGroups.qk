@@ -113,9 +113,10 @@ function groupPickerRows(rows: modelPickerChoice.ModelChoice[]): PickerGroup[] {
     }
     out[at].rows.push(row)
     const door = row.door
-    if (door != null && !out[at].doors.includes(door)) {
-      out[at].doors.push(door)
+    if (door == null || out[at].doors.includes(door)) {
+      continue
     }
+    out[at].doors.push(door)
   }
   return out
 }
@@ -166,9 +167,10 @@ function orderPickerRows(rows: modelPickerChoice.ModelChoice[], opts: GroupOrder
       out.push(row)
     }
     const door = group.door
-    if (door != null) {
-      out.push(door)
+    if (door == null) {
+      continue
     }
+    out.push(door)
   }
   return out
 }
@@ -178,18 +180,19 @@ function initialPickerFolds(groups: PickerGroup[], top: string | null, currentKe
   for (const group of groups) {
     const isTop = top != null && group.group == top
     folds.set(group.group, folded.includes(group.group) ? "folded" : isTop || groupLiveSize(group) <= PICKER_FOLD_BOUND + 1 ? "top" : "folded")
-    if (currentKey != null) {
-      let index = -1
-      for (let i = 0; i < group.rows.length; i += 1) {
-        if (rowKey(group.rows[i]) == currentKey) {
-          index = i
-          break
-        }
+    if (currentKey == null) {
+      continue
+    }
+    let index = -1
+    for (let i = 0; i < group.rows.length; i += 1) {
+      if (rowKey(group.rows[i]) == currentKey) {
+        index = i
+        break
       }
-      if (index >= 0) {
-        const rest = group.rows[index].rest
-        folds.set(group.group, (rest ?? false) || (rest == null && index >= PICKER_TOP_ROWS) ? "full" : "top")
-      }
+    }
+    if (index >= 0) {
+      const rest = group.rows[index].rest
+      folds.set(group.group, (rest ?? false) || (rest == null && index >= PICKER_TOP_ROWS) ? "full" : "top")
     }
   }
   return folds

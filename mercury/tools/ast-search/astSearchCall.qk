@@ -71,19 +71,20 @@ function validateInput(input: Input, cwd: string) uses files, shell fails tools.
     fail ideResult.refusal(ideResultWords.AST_OFFSET_NEGATIVE)
   }
   const path = input.path
-  if (path != null) {
-    if (path.startsWith("\\\\") || path.startsWith("//")) {
-      return
-    }
-    const expanded = filesPath.expandPath(path, cwd)
-    try {
-      files.stat(expanded)
-    } catch (e: files.NotFound) {
-      const suggestion = filesFile.suggestPathUnderCwd(expanded, cwd)
-      fail tools.Refused { why: prompts.pathDoesNotExist(path, cwd, suggestion != "" ? suggestion : filesFile.findSimilarFile(expanded)) }
-    } catch (e: files.Denied) {
-      return
-    }
+  if (path == null) {
+    return
+  }
+  if (path.startsWith("\\\\") || path.startsWith("//")) {
+    return
+  }
+  const expanded = filesPath.expandPath(path, cwd)
+  try {
+    files.stat(expanded)
+  } catch (e: files.NotFound) {
+    const suggestion = filesFile.suggestPathUnderCwd(expanded, cwd)
+    fail tools.Refused { why: prompts.pathDoesNotExist(path, cwd, suggestion != "" ? suggestion : filesFile.findSimilarFile(expanded)) }
+  } catch (e: files.Denied) {
+    return
   }
 }
 
@@ -123,9 +124,10 @@ function holdShownRows(use: tool.Use, window: astPatternSearch.AstMatch[]) uses 
     for (let i = 0; i < math.min(m.endLine - m.startLine + 1, 4); i += 1) {
       const row = 1 + i < rows.length ? rows[1 + i].trim() : null
       const line = m.startLine - 1 + i < fileLines.length ? fileLines[m.startLine - 1 + i].trim() : null
-      if (row != null && row == line) {
-        shown.push({ row: 1 + i, line: m.startLine + i })
+      if (row == null || row != line) {
+        continue
       }
+      shown.push({ row: 1 + i, line: m.startLine + i })
     }
     if (shown.length > 0) {
       seenLines.holdShownRows({ toolUseId: use.id, calledByProgram: use.program != null }, use.seat, { path: m.abs, generation, rows, lines: shown })

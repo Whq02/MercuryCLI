@@ -21,9 +21,10 @@ function landedUserTexts(rows: dialog.Turn[]): string[] {
   let texts: string[] = []
   for (const row of rows) {
     const text = userRowText(row)
-    if (text != null) {
-      texts.push(text)
+    if (text == null) {
+      continue
     }
+    texts.push(text)
   }
   return texts
 }

@@ -46,9 +46,10 @@ function validTerminalAuthFamilies(): string[] uses files, shell {
     all.push(row.value)
   }
   for (const signIn of signInList.signIns()) {
-    if (signIn.into != null) {
-      all.push(`sign-in/${signIn.id}`)
+    if (signIn.into == null) {
+      continue
     }
+    all.push(`sign-in/${signIn.id}`)
   }
   let seen: string[] = []
   for (const each of all) {

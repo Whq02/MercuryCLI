@@ -53,6 +53,7 @@ const SESSION_VERBS: SessionVerbRow[] = [
   { key: "scheduleEdit", runner: { name: "schedule/edit", from: "runner", kind: "request", scope: "none", deadlineMs: 10000 }, codec: "scheduleEdit" },
   { key: "scheduleRoster", runner: { name: "schedule/roster", from: "host", kind: "request", scope: "session" }, codec: "scheduleRoster" },
   { key: "typing", daemon: { op: "sessionControl", action: "typing", caller: "operator" }, runner: { name: "session/typing", from: "host", kind: "notification", scope: "session" } },
+  { key: "windowEnvironment", daemon: { op: "sessionControl", action: "window-environment", caller: "operator" }, runner: { name: "session/window_environment", from: "host", kind: "notification", scope: "none" } },
   { key: "credentialsChanged", runner: { name: "credentials/changed", from: "host", kind: "notification", scope: "none" } },
   { key: "extensionsChanged", daemon: { op: "extensionsChanged", bornAt: 20, caller: "keyholder" }, runner: { name: "extensions/changed", from: "host", kind: "notification", scope: "none" } },
   { key: "cancelRequest", runner: { name: "$/cancel_request", from: "both", kind: "notification", scope: "none" } },
@@ -149,10 +150,11 @@ function daemonVerbBornAt(): Map<string, int> {
   let out: Map<string, int> = new Map()
   for (const row of born) {
     const face = row.daemon
-    if (face != null) {
-      const action = face.action
-      out.set(action != null ? `${face.op}/${action}` : face.op, face.bornAt ?? 0)
+    if (face == null) {
+      continue
     }
+    const action = face.action
+    out.set(action != null ? `${face.op}/${action}` : face.op, face.bornAt ?? 0)
   }
   return out
 }

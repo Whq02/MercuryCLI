@@ -305,7 +305,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     slotHeaders = turned.headers
   }
   const payload = target.wire == "connectwire" ? connectwire.frame(body, sender) : body
-  s.tally = streamCutForensics.opened(clock.now(), payload.bytes().length)
+  s.tally = streamCutForensics.opened(clock.now(), payload.length)
   s.dump = wireDumpReader.openReader(target, r, local ? target.path : at.path, body, clock.now())
   if (target.wire == "responses" && r.relayCall == null) {
     s.rejection = wireDumpReader.rejection(body, at, headers)
@@ -322,9 +322,10 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     let joined = headers
     for (const name of wired.keys()) {
       const value = wired.get(name)
-      if (value != null) {
-        joined.set(name, value)
+      if (value == null) {
+        continue
       }
+      joined.set(name, value)
     }
     for (const [name, value] of slotHeaders) {
       joined.set(name, value)
@@ -559,7 +560,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
           s.http.tls = null
           s.http.loop = null
           s.head = false
-          s.tally = streamCutForensics.opened(clock.now(), next.payload.bytes().length)
+          s.tally = streamCutForensics.opened(clock.now(), next.payload.length)
           post(s.http, replay.at, replay.headers, next.payload, replay.limitMs)
           return [{ kind: "retry", index: 1, id: "", name: "", text: "", usage: null, fault: { ...refused, message: next.words, said: next.words }, retry: { attempt: 1, total: 1, waitMs: 0 } }]
         }
@@ -867,11 +868,12 @@ function closeHttp(mut s: Http) uses network {
     s.tls = c
   }
   const loop = s.loop
-  if (loop != null) {
-    let c = loop
-    loophttp.close(c)
-    s.loop = c
+  if (loop == null) {
+    return
   }
+  let c = loop
+  loophttp.close(c)
+  s.loop = c
 }
 
 function pull(mut s: Stream, cap: int): Pull uses clock, network {
@@ -929,11 +931,12 @@ function silenceGlance(watch: Silence, cap: int): int uses clock {
 
 function stopProbe(mut watch: Silence) uses network {
   const pending = watch.probe
-  if (pending != null) {
-    let http = pending.http
-    closeHttp(http)
-    watch.probe = null
+  if (pending == null) {
+    return
   }
+  let http = pending.http
+  closeHttp(http)
+  watch.probe = null
 }
 
 function heardFromServer(mut watch: Silence, now: int, idleMs: int, fence: bool) uses network {
@@ -1106,11 +1109,12 @@ function quieten(mut s: Stream, given: int) {
     s.http.tls = c
   }
   const loop = s.http.loop
-  if (loop != null) {
-    let c = loop
-    c.idle = ms
-    s.http.loop = c
+  if (loop == null) {
+    return
   }
+  let c = loop
+  c.idle = ms
+  s.http.loop = c
 }
 
 function view(body: int[], messages: events.Event[], status: string, done: bool, fault: string, error: string, http: httpwire.Response, system: string): Pull {
@@ -1264,9 +1268,10 @@ function shut(mut s: Stream) uses clock, network, random {
     s.silence = null
   }
   const socket = s.socket
-  if (socket != null) {
-    let w = socket
-    websocket.close(w)
-    s.socket = w
+  if (socket == null) {
+    return
   }
+  let w = socket
+  websocket.close(w)
+  s.socket = w
 }

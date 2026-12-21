@@ -211,9 +211,10 @@ function daemonSignIns(): healthReport.CheckResult uses files, shell, network, c
     const daemon = theirs.families.find(f => f.family == gap.family)
     const clientAt = client?.catalogueReadAt
     const daemonAt = daemon?.catalogueReadAt
-    if (client != null && daemon != null && client.credentialed && daemon.credentialed && client.refused == null && daemon.refused == null && clientAt != null && daemonAt != null && daemonAt > 0 && clientAt <= now && daemonAt < clientAt) {
-      older.push(`${gap.family}: daemon list read ${healthCertCore.formatAge(now - daemonAt)}`)
+    if (client == null || daemon == null || !client.credentialed || !daemon.credentialed || client.refused != null || daemon.refused != null || clientAt == null || daemonAt == null || !(daemonAt > 0) || !(clientAt <= now) || !(daemonAt < clientAt)) {
+      continue
     }
+    older.push(`${gap.family}: daemon list read ${healthCertCore.formatAge(now - daemonAt)}`)
   }
   if (sameEstate && gaps.length > 0 && older.length == gaps.length) {
     return { status: "info", evidence: `daemon model lists are older \u{2014} ${older.join("; ")}${itemGap.GAP}${lists}${itemGap.GAP}${where}`, link: "/daemon" }
@@ -303,7 +304,7 @@ function configHome(): healthReport.CheckResult uses files, shell {
     problems.push(`crash dir ${crashDir} outside the resolved home \u{2014} forensics split`)
   }
   if (problems.length > 0) {
-    return { status: "fail", evidence: problems.join(itemGap.GAP), fix: "The config home resolved two ways \u{2014} report this with `mercury health --json`." }
+    return { status: "fail", evidence: problems.join(itemGap.GAP), fix: `The config home resolved two ways \u{2014} report this with \`${product.binaryName()} health --json\`.` }
   }
   return { status: "ok", evidence: `${home} via Mercury default home resolution${itemGap.GAP}global config + daemon plane inside the home` }
 }

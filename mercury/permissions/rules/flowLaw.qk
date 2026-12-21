@@ -113,6 +113,18 @@ const COPY_VALUED = ["-t", "--target-directory", "-S", "--suffix", "-e", "--rsh"
 const SED_VALUED = ["-e", "--expression", "-f", "--file", "-l", "--line-length"]
 const SCRIPT_VALUED = ["-e", "-E", "-M", "-m", "-I", "-x", "-F", "-l", "-0", "-C", "-r", "-W"]
 const TRUNCATE_VALUED = ["-s", "--size", "-r", "--reference"]
+const TOUCH_VALUED = ["-r", "--reference", "-t", "-d", "--date"]
+const MAKE_VALUED = ["-m", "--mode"]
+const MKTEMP_VALUED = ["-p", "-t", "--suffix"]
+const ZIP_VALUED = ["-b", "-n", "-t", "-tt", "-P", "-O", "--out", "-Z", "-s"]
+const PACK_VALUED = ["-o", "-S", "--suffix"]
+const CLONE_VALUED = ["-o", "--origin", "-b", "--branch", "-u", "--upload-pack", "--reference", "--reference-if-able", "--separate-git-dir", "--depth", "--shallow-since", "--shallow-exclude", "-c", "--config", "--template", "-j", "--jobs", "--filter", "--bundle-uri", "--server-option"]
+const INIT_VALUED = ["--template", "--separate-git-dir", "-b", "--initial-branch", "--object-format", "--ref-format"]
+const WORKTREE_ADD_VALUED = ["-b", "-B", "--reason"]
+const LINK_VERBS = ["ln", "link"]
+const MODE_VERBS = ["chmod", "chown", "chgrp", "chflags"]
+const MAKE_VERBS = ["mkdir", "mkfifo", "mknod"]
+const PACK_VERBS = ["gzip", "gunzip", "bzip2", "bunzip2", "xz", "unxz", "zstd", "unzstd", "lz4", "compress", "uncompress"]
 const PATCH_VALUED = ["-d", "--directory", "-i", "--input", "-o", "--output", "-p", "-r", "--reject-file", "-D", "-F", "-V", "-B", "-b", "-Y", "-z"]
 const WATCH_VALUED = ["-n", "--interval", "-d", "--differences"]
 
@@ -151,6 +163,9 @@ const FIND_EXEC = regex.compile("^-(?:exec|execdir|ok|okdir)$", "")
 const TAR_EXTRACTS = regex.compile("^-?[A-Za-z]*x", "")
 const TAR_SHORT = regex.compile("^-[A-Za-z]+$", "")
 const TAR_INTO = regex.compile("^-C.", "")
+const TAR_BARE = regex.compile("^[A-Za-z]+$", "")
+const TAR_CREATES = regex.compile("^-?[A-Za-z]*[cru]", "")
+const PACK_ASIDE = regex.compile("^-[a-zA-Z0-9]*[ctl]", "")
 const MKFS = regex.compile("^mkfs(?:\\.|$)", "")
 const DISK_READS = regex.compile("^(?:-l|--list|list|info|print|p)$", "")
 const DISKUTIL_ERASES = regex.compile("^(?:erase|partition|reformat|secureErase|zeroDisk|randomDisk|deleteContainer|deleteVolume|resizeContainer)", "i")
@@ -303,9 +318,10 @@ function projectRoots(): string[] uses files, shell {
     }
     const worktree = regex.find(WORKTREE, start, 0)
     const above = worktree == null ? null : regex.group(worktree, start, 1)
-    if (above != null && above != "" && !roots.includes(above)) {
-      roots.push(above)
+    if (above == null || above == "" || roots.includes(above)) {
+      continue
     }
+    roots.push(above)
   }
   return roots
 }
@@ -316,7 +332,7 @@ function ownRoots(): Roots uses files, shell {
     roots.push(root)
     roots.push(realForm(root))
   }
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("window")
   let temps: string[] = []
   const named: (string | null)[] = [mercuryTempDir.getMercuryTempDir(), filesPath.tmpdir(), env.get("TMPDIR"), flagRegistry.flagEnv("MERCURY_TMPDIR"), env.get("TEMP"), env.get("TMP"), "/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"]
   for (const temp of named) {
@@ -375,7 +391,7 @@ function expandKnown(text: string, cwd: string | null): string | null uses files
     out = home + out.slice(1)
   }
   out = regex.replace(HOME_VARIABLE, out, spelled(home))
-  out = regex.replace(TEMP_VARIABLE, out, spelled(hostEnv.hostEnv().get("TMPDIR") ?? filesPath.tmpdir()))
+  out = regex.replace(TEMP_VARIABLE, out, spelled(hostEnv.hostEnv("window").get("TMPDIR") ?? filesPath.tmpdir()))
   if (regex.test(PWD_VARIABLE, out)) {
     if (cwd == null) {
       return null
@@ -570,9 +586,10 @@ function gitAliases(args: string[], scan: Scan): Map<string, string[]> {
 function outsideAsk(verb: string, operands: string[], scan: Scan, shown: string[]): flowAsk.FlowAsk | null uses files, shell, random {
   for (const operand of operands) {
     const outside = outsidePath(operand, scan)
-    if (outside != null) {
-      return { item: 4, subject: cut(shown.join(" "), 60), why: `${verb} ${outside}, outside the project` }
+    if (outside == null) {
+      continue
     }
+    return { item: 4, subject: cut(shown.join(" "), 60), why: `${verb} ${outside}, outside the project` }
   }
   return null
 }
@@ -601,9 +618,6 @@ function gitAsk(args: string[], mut scan: Scan, shown: string[], text: string): 
   if (hit != null) {
     return { item: 2, subject: `git ${hit.form}`, why: hit.why }
   }
-  if (!GIT_TREE_WRITES.includes(sub)) {
-    return null
-  }
   let folders: string[] = []
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]
@@ -611,6 +625,13 @@ function gitAsk(args: string[], mut scan: Scan, shown: string[], text: string): 
     if (folder != "") {
       folders.push(folder)
     }
+  }
+  const made = gitMade(sub, rest)
+  if (made.length > 0) {
+    return outsideAsk("it creates", [...folders, ...made], scan, shown)
+  }
+  if (!GIT_TREE_WRITES.includes(sub)) {
+    return null
   }
   return outsideAsk("it overwrites files under", folders, scan, shown)
 }
@@ -656,6 +677,37 @@ function erasesDisk(shown: string[]): flowAsk.FlowAsk {
   return { item: 4, subject: cut(shown.join(" "), 60), why: "it erases a disk" }
 }
 
+function gitMade(sub: string, rest: string[]): string[] {
+  if (sub == "clone") {
+    const operands = operandsOf(rest, CLONE_VALUED)
+    return [...valuesOf(rest, ["--separate-git-dir"], "--separate-git-dir="), ...(operands.length > 1 ? [operands[1]] : operands.length == 1 ? ["."] : [])]
+  }
+  if (sub == "init") {
+    const operands = operandsOf(rest, INIT_VALUED)
+    return [...valuesOf(rest, ["--separate-git-dir"], "--separate-git-dir="), ...(operands.length > 0 ? [operands[0]] : ["."])]
+  }
+  if (sub == "worktree" && rest.length > 0 && rest[0] == "add") {
+    return operandsOf(rest.slice(1), WORKTREE_ADD_VALUED).slice(0, 1)
+  }
+  return []
+}
+
+function tarArchives(args: string[]): string[] {
+  let found: string[] = []
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+    const next = i + 1 < args.length ? args[i + 1] : ""
+    if (arg == "--file") {
+      found.push(next)
+    } else if (arg.startsWith("--file=")) {
+      found.push(arg.slice("--file=".length))
+    } else if ((regex.test(TAR_SHORT, arg) || (i == 0 && regex.test(TAR_BARE, arg))) && arg.includes("f")) {
+      found.push(next)
+    }
+  }
+  return found
+}
+
 function copyDestination(args: string[]): string | null {
   let flagged = false
   for (let i = 0; i < args.length && !flagged; i += 1) {
@@ -681,6 +733,9 @@ function writeTargetsAsk(name: string, args: string[], scan: Scan, shown: string
   if (MOVE_VERBS.includes(name)) {
     return outsideAsk("it moves", operandsOf(args, MOVE_VALUED), scan, shown)
   }
+  if (name == "install" && args.some(arg => arg == "--directory" || regex.test(SHORT_D, arg))) {
+    return outsideAsk("it creates", operandsOf(args, COPY_VALUED), scan, shown)
+  }
   if (COPY_VERBS.includes(name)) {
     const destination = copyDestination(args)
     if (destination == null || (regex.test(REMOTE_DESTINATION, destination) && !regex.test(DRIVE_ROOTED, destination))) {
@@ -700,6 +755,30 @@ function writeTargetsAsk(name: string, args: string[], scan: Scan, shown: string
   if (TEE_VERBS.includes(name)) {
     return outsideAsk("it writes", operandsOf(args, []), scan, shown)
   }
+  if (name == "touch") {
+    return outsideAsk("it writes", operandsOf(args, TOUCH_VALUED), scan, shown)
+  }
+  if (MAKE_VERBS.includes(name)) {
+    return outsideAsk("it creates", operandsOf(args, MAKE_VALUED), scan, shown)
+  }
+  if (name == "mktemp") {
+    return outsideAsk("it creates", [...valuesOf(args, ["-p"], "--tmpdir="), ...operandsOf(args, MKTEMP_VALUED)], scan, shown)
+  }
+  if (MODE_VERBS.includes(name)) {
+    return outsideAsk("it changes", operandsOf(args, []), scan, shown)
+  }
+  if (name == "sort") {
+    return outsideAsk("it writes", valuesOf(args, ["-o"], "--output="), scan, shown)
+  }
+  if (name == "zip") {
+    return outsideAsk("it writes", [...valuesOf(args, ["-O", "--out"], "--out="), ...operandsOf(args, ZIP_VALUED).slice(0, 1)], scan, shown)
+  }
+  if (PACK_VERBS.includes(name)) {
+    if (args.some(arg => arg == "--stdout" || arg == "--to-stdout" || arg == "--test" || arg == "--list" || regex.test(PACK_ASIDE, arg))) {
+      return null
+    }
+    return outsideAsk("it replaces", [...valuesOf(args, ["-o"], ""), ...operandsOf(args, PACK_VALUED)], scan, shown)
+  }
   if (name == "truncate") {
     return outsideAsk("it truncates", operandsOf(args, TRUNCATE_VALUED), scan, shown)
   }
@@ -707,9 +786,11 @@ function writeTargetsAsk(name: string, args: string[], scan: Scan, shown: string
     const out = args.find(arg => arg.startsWith("of="))
     return out == null ? null : outsideAsk("it overwrites", [out.slice(3)], scan, shown)
   }
-  if (name == "ln" && args.some(arg => arg == "--force" || regex.test(SHORT_F, arg))) {
+  if (LINK_VERBS.includes(name)) {
     const operands = operandsOf(args, MOVE_VALUED)
-    return operands.length > 1 ? outsideAsk("it replaces", [operands[operands.length - 1]], scan, shown) : null
+    const into = valuesOf(args, ["-t", "--target-directory"], "--target-directory=")
+    const made = into.length > 0 ? into : operands.length > 1 ? [operands[operands.length - 1]] : operands.map(operand => paths.basename(filesPath.style(), operand))
+    return outsideAsk(args.some(arg => arg == "--force" || regex.test(SHORT_F, arg)) ? "it replaces" : "it creates", made, scan, shown)
   }
   if (name == "curl") {
     return outsideAsk("it writes", valuesOf(args, ["-o", "--output"], "--output="), scan, shown)
@@ -724,7 +805,7 @@ function writeTargetsAsk(name: string, args: string[], scan: Scan, shown: string
         targets.push(regex.replace(WGET_OUTPUT, arg, ""))
       }
     }
-    return outsideAsk("it writes", targets, scan, shown)
+    return outsideAsk("it writes", [...targets, ...valuesOf(args, ["-P", "--directory-prefix"], "--directory-prefix=")], scan, shown)
   }
   if (name == "find") {
     let expression = -1
@@ -753,7 +834,11 @@ function writeTargetsAsk(name: string, args: string[], scan: Scan, shown: string
         into.push(arg.slice(2))
       }
     }
-    return extracts ? outsideAsk("it extracts over", into, scan, shown) : null
+    if (extracts) {
+      return outsideAsk("it extracts over", into, scan, shown)
+    }
+    const creates = (regex.test(TAR_BARE, args.length == 0 ? "" : args[0]) && regex.test(TAR_CREATES, args[0])) || args.some(arg => arg == "--create" || arg == "--append" || arg == "--update" || (regex.test(TAR_SHORT, arg) && regex.test(TAR_CREATES, arg)))
+    return creates ? outsideAsk("it writes", tarArchives(args), scan, shown) : null
   }
   if (name == "unzip") {
     return outsideAsk("it extracts over", valuesOf(args, ["-d"], ""), scan, shown)
@@ -818,9 +903,10 @@ function inside(mut scan: Scan, script: string) uses files, shell, random {
   scanReading(script, scan.cwd, nested, true, false)
   scan.asks = nested.asks
   scan.cwd = nested.cwd
-  if (scan.aliases != null) {
-    scan.aliases = nested.aliases
+  if (scan.aliases == null) {
+    return
   }
+  scan.aliases = nested.aliases
 }
 
 function checkCommand(argv: string[], mut scan: Scan, text: string, recurse: bool, shown: string[]) uses files, shell, random {
@@ -920,9 +1006,10 @@ function checkCommand(argv: string[], mut scan: Scan, text: string, recurse: boo
     return
   }
   const outside = writeTargetsAsk(name, args, scan, shown)
-  if (outside != null) {
-    note(scan, text, outside)
+  if (outside == null) {
+    return
   }
+  note(scan, text, outside)
 }
 
 function checkRedirect(op: string, target: string, mut scan: Scan, shown: string) uses files, shell, random {
@@ -936,9 +1023,10 @@ function checkRedirect(op: string, target: string, mut scan: Scan, shown: string
     return
   }
   const outside = outsidePath(target, scan)
-  if (outside != null) {
-    scan.asks.push({ item: 4, subject: cut(shown, 60), why: `it writes ${outside}, outside the project` })
+  if (outside == null) {
+    return
   }
+  scan.asks.push({ item: 4, subject: cut(shown, 60), why: `it writes ${outside}, outside the project` })
 }
 
 function scanTokens(text: string, mut scan: Scan) uses files, shell, random {
@@ -1219,10 +1307,11 @@ function deletedWords(commands: reading.ReadCommand[], simple: reading.ReadComma
       words.push(word)
     }
     const printed = scripts.printedBy(commands, source)
-    if (printed != null) {
-      for (const word of regex.split(SPACES, printed)) {
-        words.push(word)
-      }
+    if (printed == null) {
+      continue
+    }
+    for (const word of regex.split(SPACES, printed)) {
+      words.push(word)
     }
   }
   return words.filter(word => word != "" && !word.startsWith("-") && !word.includes(reading.UNREAD_PART))
@@ -1247,9 +1336,10 @@ function scanReading(command: string, cwd: string | null, mut scan: Scan, nested
       addPlace(gathered, place)
     }
     for (const one of read.commands) {
-      if (one.cwd != null) {
-        addPlace(gathered, one.cwd)
+      if (one.cwd == null) {
+        continue
       }
+      addPlace(gathered, one.cwd)
     }
     places = gathered.slice(0, 8)
   }
@@ -1301,10 +1391,11 @@ function scanReading(command: string, cwd: string | null, mut scan: Scan, nested
           const words = deletedWords(read.commands, simple, sources, fed)
           for (const source of sources.length > 0 ? sources : [index]) {
             const ask = outsideAsk("it deletes", words, { ...here, cwd: at == 0 ? (read.commands[source].cwd ?? here.cwd) : here.cwd }, [cut(around, 60)])
-            if (ask != null) {
-              note(scan, around, ask)
-              break
+            if (ask == null) {
+              continue
             }
+            note(scan, around, ask)
+            break
           }
         }
         let flag = -1
@@ -1328,9 +1419,10 @@ function scanReading(command: string, cwd: string | null, mut scan: Scan, nested
     let entersHome = false
     for (const one of read.commands) {
       const move = layers.moveOf(one.argv, one.dialect)
-      if (move != null && move.operands.some(word => word == "~" || word.startsWith("~/") || word == home || word.startsWith(`${home}/`))) {
-        entersHome = true
+      if (move == null || !move.operands.some(word => word == "~" || word.startsWith("~/") || word == home || word.startsWith(`${home}/`))) {
+        continue
       }
+      entersHome = true
     }
     if (entersHome) {
       let again: Scan = { ...scan, cwd }
@@ -1377,9 +1469,10 @@ function startedCommandOf(tool: permissions.PermissionTool, input: json.Value): 
     }
     let args: string[] = []
     for (const arg of wirecore.list(input, "args")) {
-      if (arg != null && arg.kind == "string") {
-        args.push(arg.string)
+      if (arg == null || arg.kind != "string") {
+        continue
       }
+      args.push(arg.string)
     }
     return bashAst.startedCommandText(textOf(input, "program"), args)
   }

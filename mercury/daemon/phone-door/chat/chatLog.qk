@@ -128,7 +128,10 @@ function placedIn(order: string): Placed[] uses files {
   try {
     for (const line of chatJournal.wholeLinesOf(order)) {
       const placed = placedOf(line)
-      if (placed != null) found.push(placed)
+      if (placed == null) {
+        continue
+      }
+      found.push(placed)
     }
   } catch (e: Denied) {
     return found
@@ -434,9 +437,10 @@ function asked(mut log: ChatLog, heard: AsksHeard, now: int): int uses files, sh
     }
     log.waiting.delete(id)
     const told = heard.settled.find(one => one.requestId == id)
-    if (told != null && write(log, { kind: "map", map: { is: jsonvalue.text("ask"), id: jsonvalue.text(ask.id), expires: ask.expires == null ? null : jsonvalue.text(ask.expires ?? ""), request: ask.request } }, now)) {
-      write(log, settledEntry(id, told), now)
+    if (told == null || !write(log, { kind: "map", map: { is: jsonvalue.text("ask"), id: jsonvalue.text(ask.id), expires: ask.expires == null ? null : jsonvalue.text(ask.expires ?? ""), request: ask.request } }, now)) {
+      continue
     }
+    write(log, settledEntry(id, told), now)
   }
   for (const ask of heard.open) {
     if (!log.unnamedKnown.includes(ask.id) && !log.waiting.has(ask.id)) {

@@ -65,7 +65,7 @@ function agentRow(agent: crew.Agent): connectorTypes.WorkRowV1 {
 }
 
 function shellRow(task: shellTaskState.LocalShellTaskState): connectorTypes.WorkRowV1 {
-  let row: connectorTypes.WorkRowV1 = { id: task.id, kind: "shell", name: strings.clipWithEllipsis(task.command, MAX_NAME), status: task.status, startTime: task.startTime, command: strings.clipWithEllipsis(task.command, MAX_COMMAND), outputFile: task.outputFile }
+  let row: connectorTypes.WorkRowV1 = { id: task.id, kind: task.kind == "monitor" ? "monitor" : "shell", name: strings.clipWithEllipsis(task.command, MAX_NAME), status: task.status, startTime: task.startTime, command: strings.clipWithEllipsis(task.command, MAX_COMMAND), outputFile: task.outputFile }
   if (task.endTime > 0) {
     row.endTime = task.endTime
     row.exitCode = task.code

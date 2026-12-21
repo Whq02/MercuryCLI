@@ -63,9 +63,10 @@ function validateInput(given: json.Value, use: tool.Use): tool.Validation uses f
   let named: string[][] = []
   for (const key of ["ref", "sha", "refA", "refB", "path"]) {
     const value = args.get(key)
-    if (value != null && value.kind == "string") {
-      named.push([key, value.string])
+    if (value == null || value.kind != "string") {
+      continue
     }
+    named.push([key, value.string])
   }
   for (const key of ["paths", "files"]) {
     for (const value of strings(wirecore.at(given, key))) {
@@ -120,9 +121,10 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
             return judged
           }
           const refused = editDenial(file.path, placed.root, given, context, seat)
-          if (refused != null) {
-            return refused
+          if (refused == null) {
+            continue
           }
+          return refused
         }
         resolutionFiles = plan.files.map(file => file.path)
       }
@@ -372,9 +374,10 @@ function strings(v: json.Value): string[] {
   let out: string[] = []
   if (v != null && v.kind == "list") {
     for (const item of v.list) {
-      if (item != null && item.kind == "string") {
-        out.push(item.string)
+      if (item == null || item.kind != "string") {
+        continue
       }
+      out.push(item.string)
     }
   }
   return out
@@ -445,9 +448,10 @@ function planOp(args: Map<string, json.Value>, root: string, owner: string): OpA
   for (let i = 0; i < plan.groups.length; i += 1) {
     const g = plan.groups[i]
     for (const f of g.files) {
-      if (provenance != null && provenance.get(f) == "external") {
-        external.push(f)
+      if (provenance == null || provenance.get(f) != "external") {
+        continue
       }
+      external.push(f)
     }
     const hunks = g.hunks
     const depends = g.dependsOn
@@ -706,9 +710,10 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
         }
         for (const file of plan.files) {
           const refused = editDenial(file.path, root, { kind: "map", map: args }, permissionDoor.toolPermissionContext(), owner == "main" ? "" : owner)
-          if (refused != null) {
-            return failedOp(resultText.data(refused.message))
+          if (refused == null) {
+            continue
           }
+          return failedOp(resultText.data(refused.message))
         }
         const out = conflictRegions.applyResolution(plan, owner != "main" && crew.halted(owner))
         return out.ok ? { result: resultText.data(out.detail), outcome: "succeeded" } : failedOp(resultText.data(`resolve refused: ${out.reason}`))

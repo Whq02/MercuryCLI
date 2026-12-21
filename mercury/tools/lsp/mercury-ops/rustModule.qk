@@ -630,9 +630,10 @@ function survey(t: treesitter.Tree, text: string, name: string, offsets: int[]):
     if (t.nodes[node].type == "use_declaration") {
       for (const binding of bindings(t, text, node)) {
         const bound = binding.name
-        if (bound != null && bound != "" && !offsets.includes(binding.at)) {
-          declared.set(bound, binding.path)
+        if (bound == null || bound == "" || offsets.includes(binding.at)) {
+          continue
         }
+        declared.set(bound, binding.path)
       }
     } else if (nameOf(t, node) >= 0) {
       declared.set(nodeText(t, nameOf(t, node)), "")
@@ -942,9 +943,10 @@ function fileOf(link: json.Value): string uses files {
 function startOf(link: json.Value): workspaceEditApply.Position {
   for (const key of ["targetSelectionRange", "range", "targetRange"]) {
     const range = wirecore.at(link, key)
-    if (range != null) {
-      return workspaceEditApply.position(wirecore.at(range, "start"))
+    if (range == null) {
+      continue
     }
+    return workspaceEditApply.position(wirecore.at(range, "start"))
   }
   return { line: 0, character: 0 }
 }
@@ -1124,11 +1126,12 @@ function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destinatio
   for (const link of references) {
     const file = fileOf(link)
     const range = wirecore.at(link, "range")
-    if (file.endsWith(".rs") && range != null) {
-      let offsets = byFile.get(file) ?? []
-      offsets.push(offsetAt(textOf(m, file), workspaceEditApply.position(wirecore.at(range, "start"))))
-      byFile.set(file, offsets)
+    if (!file.endsWith(".rs") || range == null) {
+      continue
     }
+    let offsets = byFile.get(file) ?? []
+    offsets.push(offsetAt(textOf(m, file), workspaceEditApply.position(wirecore.at(range, "start"))))
+    byFile.set(file, offsets)
   }
   const inItem = (at: int): bool => item.start <= at && at < item.end
   let unreadable: string[] = []

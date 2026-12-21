@@ -19,9 +19,10 @@ function joinSource(source: json.Value): string {
   if (source.kind == "list") {
     let out = ""
     for (const piece of source.list) {
-      if (piece != null && piece.kind == "string") {
-        out += piece.string
+      if (piece == null || piece.kind != "string") {
+        continue
       }
+      out += piece.string
     }
     return out
   }
@@ -180,9 +181,10 @@ function mapNotebookCells(cells: readSchema.NotebookCell[]): Blocks {
         texts.push(`\n${text}`)
       }
       const image = output.image
-      if (image != null) {
-        images.push(image)
+      if (image == null) {
+        continue
       }
+      images.push(image)
     }
   }
   return { text: texts.join("\n"), images }

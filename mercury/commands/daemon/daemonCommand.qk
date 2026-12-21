@@ -27,7 +27,8 @@ function obey(): processSlashCommand.Answer uses files, shell, screen, network, 
 
 function tick(now: int) uses files, shell, screen, network, clock, random {
   const open = chat.openModal()
-  if (open != null && open.kind == "daemon" && DaemonView.due(open.daemon, now)) {
-    chat.modal({ kind: "daemon", daemon: DaemonView.probed(open.daemon, status.getMercuryDaemonStatus(), now) })
+  if (open == null || open.kind != "daemon" || !DaemonView.due(open.daemon, now)) {
+    return
   }
+  chat.modal({ kind: "daemon", daemon: DaemonView.probed(open.daemon, status.getMercuryDaemonStatus(), now) })
 }

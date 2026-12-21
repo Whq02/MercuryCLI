@@ -115,9 +115,10 @@ function stripThinkingBoundElsewhere(history: dialog.Turn[], prefix: string): di
   for (let i = 0; i < history.length; i += 1) {
     const turn = history[i]
     const bound = turn.thinkingPrefix
-    if (turn.role == "assistant" && bound != null && bound != prefix && turn.parts.some(part => part.kind == "thinking")) {
-      last = i
+    if (turn.role != "assistant" || bound == null || bound == prefix || !turn.parts.some(part => part.kind == "thinking")) {
+      continue
     }
+    last = i
   }
   if (last < 0) {
     return history
@@ -548,9 +549,10 @@ function marksFromDrops(list: dialog.InputTransformation[], wireMessageIds: (str
   let out: DeadThinkingMark[] = []
   for (const entry of list) {
     const mark = markOfDrop(entry, wireMessageIds)
-    if (mark != null && !out.some(held => held.messageId == mark.messageId && held.blockIndex == mark.blockIndex)) {
-      out.push(mark)
+    if (mark == null || out.some(held => held.messageId == mark.messageId && held.blockIndex == mark.blockIndex)) {
+      continue
     }
+    out.push(mark)
   }
   return out
 }
@@ -601,9 +603,10 @@ function thinkingFromOtherModels(history: dialog.Turn[], target: string, standin
 function modelSwitchReceipt(owner: string, history: dialog.Turn[], currentModel: string): Receipt | null uses files, shell {
   let previous: dialog.Turn | null = null
   for (let index = history.length - 1; index >= 0 && previous == null; index -= 1) {
-    if (servedModelOf(history[index]) != null) {
-      previous = history[index]
+    if (servedModelOf(history[index]) == null) {
+      continue
     }
+    previous = history[index]
   }
   if (previous == null) {
     return null

@@ -419,9 +419,10 @@ function transformStatement(raw: json.Value): ParsedStatement {
 function normaliseResult(raw: json.Value): ParsedPowerShellCommand {
   let typeLiterals: string[] = []
   for (const literal of asArray(wirecore.at(raw, "typeLiterals"))) {
-    if (literal != null && literal.kind == "string") {
-      typeLiterals.push(literal.string)
+    if (literal == null || literal.kind != "string") {
+      continue
     }
+    typeLiterals.push(literal.string)
   }
   return {
     valid: isTrue(raw, "valid"),
@@ -459,7 +460,7 @@ function attempt(line: string, env: Map<string, string>): Attempt uses shell {
 }
 
 function runAnalysis(pwshPath: string, command: string): ParsedPowerShellCommand uses files, shell, clock, random, screen {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   env.set(PROGRAM_VARIABLE, `$c = '${wirebase64.encode(command.bytes())}'\n${PARSE_SCRIPT_BODY}`)
   const line = analysisCommandLine(pwshPath)
   let result = attempt(line, env)

@@ -20,9 +20,10 @@ door function growCommandPopup(token: int, minimumRows: int) {
 }
 
 door function lease(token: int, leased: bool) {
-  if (claim != null && claim.token == token) {
-    claim.leased = leased
+  if (claim == null || claim.token != token) {
+    return
   }
+  claim.leased = leased
 }
 
 function holdCommandPopup(token: int) {

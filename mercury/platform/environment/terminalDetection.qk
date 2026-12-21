@@ -1,8 +1,8 @@
 function isInsideTmuxSync(): bool uses shell {
-  return (hostEnv.hostEnv().get("TMUX") ?? "") != ""
+  return (hostEnv.hostEnv("own").get("TMUX") ?? "") != ""
 }
 
 function isInITerm2(): bool uses shell {
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("own")
   return env.get("TERM_PROGRAM") == "iTerm.app" || (env.get("ITERM_SESSION_ID") ?? "") != ""
 }

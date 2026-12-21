@@ -4,7 +4,7 @@ const SEEN_LINES_FILE_BYTES = 1073741824
 const SEEN_LINES_HELD_ROWS = 4096
 const SEEN_LINES_HELD_USES = 1024
 const SEEN_LINES_OWNER_CAP = 32
-const SESSION_WRITES_CAP = 32
+const LANE_WRITES_CAP = 32
 const NUMBERED_LINE = regex.compile("^([0-9]+)(?:#[0-9a-f]+)?\t", "")
 const TRUNCATED_TAIL = regex.compile("… \\[truncated [0-9]+ characters\\]$", "")
 
@@ -37,7 +37,7 @@ type Current = { generation: string, content: string }
 type Shown = { path: string, shown: Map<int, string>, written: string | null }
 
 let owners: Map<string, LedgerState> = new Map()
-let sessionWrites: Map<string, Map<string, FileLedger>> = new Map()
+let laneWrites: Map<string, Map<string, FileLedger>> = new Map()
 let heldRows: Map<string, ShownRows[]> = new Map()
 
 door function peekState(owner: string): LedgerState | null {
@@ -52,26 +52,27 @@ door function putState(owner: string, state: LedgerState) {
   }
 }
 
-door function sessionWritesOf(session: string): Map<string, FileLedger> | null {
-  return sessionWrites.get(session)
+door function laneWritesOf(lane: string): Map<string, FileLedger> | null {
+  return laneWrites.get(lane)
 }
 
-door function putSessionWrites(session: string, files: Map<string, FileLedger>) {
-  const fresh = !sessionWrites.has(session)
-  sessionWrites.set(session, files)
+door function putLaneWrites(lane: string, files: Map<string, FileLedger>) {
+  const fresh = !laneWrites.has(lane)
+  laneWrites.set(lane, files)
   if (fresh) {
-    while (sessionWrites.size > SESSION_WRITES_CAP) {
-      sessionWrites.delete(sessionWrites.keys()[0])
+    while (laneWrites.size > LANE_WRITES_CAP) {
+      laneWrites.delete(laneWrites.keys()[0])
     }
   }
 }
 
 door function addHeldRow(key: string, shown: ShownRows) {
   let rows = heldRows.get(key)
-  if (rows != null && rows.length < SEEN_LINES_HELD_ROWS) {
-    rows.push(shown)
-    heldRows.set(key, rows)
+  if (rows == null || !(rows.length < SEEN_LINES_HELD_ROWS)) {
+    return
   }
+  rows.push(shown)
+  heldRows.set(key, rows)
 }
 
 door function openHeldRows(key: string) {
@@ -170,21 +171,21 @@ function coalesce(ranges: SeenRange[]): SeenRange[] {
   return out
 }
 
-function sessionOf(owner: string): string uses files, shell, random {
+function laneOf(owner: string): string uses files, shell, random {
   try {
     const id = ownerKey.parseOwnerKey(owner)
-    return `${id.workspace}|${id.sessionId}`
+    return `${id.workspace}|${id.sessionId}|${id.lane}`
   } catch (e: ownerKey.NotOwnerKey) {
-    return `${processState.getOriginalCwd()}|${processState.getSessionId()}`
+    return `${processState.getOriginalCwd()}|${processState.getSessionId()}|${owner == "" ? ownerKey.MAIN_LANE : ownerKey.agentLane(owner)}`
   }
 }
 
-function recordSessionWrite(owner: string, path: string, generation: string, ranges: SeenRange[]) uses files, shell, random {
+function recordLaneWrite(owner: string, path: string, generation: string, ranges: SeenRange[]) uses files, shell, random {
   if (ranges.length == 0) {
     return
   }
-  const session = sessionOf(owner)
-  let written = sessionWritesOf(session) ?? new Map()
+  const lane = laneOf(owner)
+  let written = laneWritesOf(lane) ?? new Map()
   const entry = written.get(path)
   const kept = entry != null && entry.generation == generation ? entry.ranges : []
   written.delete(path)
@@ -192,15 +193,15 @@ function recordSessionWrite(owner: string, path: string, generation: string, ran
   while (written.size > SEEN_LINES_FILE_CAP) {
     written.delete(written.keys()[0])
   }
-  putSessionWrites(session, written)
+  putLaneWrites(lane, written)
 }
 
 function recordLinesWritten(owner: string, path: string, generation: string, ranges: SeenRange[]) uses files, shell, random {
-  recordSessionWrite(owner, path, generation, ranges)
+  recordLaneWrite(owner, path, generation, ranges)
 }
 
-function sessionWrittenRanges(owner: string, path: string, generation: string): SeenRange[] uses files, shell, random {
-  const written = sessionWritesOf(sessionOf(owner))
+function laneWrittenRanges(owner: string, path: string, generation: string): SeenRange[] uses files, shell, random {
+  const written = laneWritesOf(laneOf(owner))
   if (written == null) {
     return []
   }
@@ -423,10 +424,11 @@ function holdShownRows(use: ShownUse, owner: string, shown: ShownRows) {
 function openShownRows(owner: string, toolUseId: string) {
   openHeldRows(heldKey(owner, toolUseId))
   let state = peekState(owner)
-  if (state != null && state.handed.has(toolUseId)) {
-    state.handed.delete(toolUseId)
-    putState(owner, state)
+  if (state == null || !state.handed.has(toolUseId)) {
+    return
   }
+  state.handed.delete(toolUseId)
+  putState(owner, state)
 }
 
 function shownRowsDelivered(owner: string, toolUseId: string, words: string) uses files {
@@ -526,9 +528,10 @@ function handedResultIds(owner: string, request: string): string[] {
     }
     ids.push(toolUseId)
     const earlier = use.earlier
-    if (earlier != null) {
-      ids.push(earlier)
+    if (earlier == null) {
+      continue
     }
+    ids.push(earlier)
   }
   return ids
 }
@@ -567,7 +570,7 @@ function seenLinesOf(owner: string, path: string, generation: string | null): Se
   }
   let written: SeenRange[] = []
   if (at != null) {
-    written = sessionWrittenRanges(owner, path, at)
+    written = laneWrittenRanges(owner, path, at)
   }
   const own = entry != null && entry.generation == at ? entry.ranges : []
   if (own.length == 0 && written.length == 0) {
@@ -599,7 +602,7 @@ function recordWholeFileSeen(owner: string, path: string, generation: string, co
   const lines = lineCountOfText(content)
   recordSeenLines(owner, path, generation, 1, lines, [])
   if (lines > 0) {
-    recordSessionWrite(owner, path, generation, [{ start: 1, end: lines }])
+    recordLaneWrite(owner, path, generation, [{ start: 1, end: lines }])
   }
 }
 
@@ -746,18 +749,18 @@ function shiftSeenLinesAfterApply(owner: string, path: string, fromGeneration: s
     running += repLines - removed
   }
   putFile(owner, path, { generation: newGeneration, cuts: [], ranges: coalesce([...newRanges, ...authored]).slice(0, SEEN_LINES_RANGE_CAP) })
-  recordSessionWrite(owner, path, newGeneration, authored)
+  recordLaneWrite(owner, path, newGeneration, authored)
 }
 
 function moveSeenLines(owner: string, fromPath: string, toPath: string, newGeneration: string) uses files, shell, random {
-  const session = sessionOf(owner)
-  let written = sessionWritesOf(session)
+  const lane = laneOf(owner)
+  let written = laneWritesOf(lane)
   if (written != null) {
     const writtenEntry = written.get(fromPath)
     if (writtenEntry != null) {
       written.delete(fromPath)
       written.set(toPath, { generation: newGeneration, cuts: [], ranges: writtenEntry.ranges })
-      putSessionWrites(session, written)
+      putLaneWrites(lane, written)
     }
   }
   let state = peekState(owner)
@@ -779,12 +782,13 @@ function dropSeenLines(owner: string, path: string) uses files, shell, random {
     state.files.delete(path)
     putState(owner, state)
   }
-  const session = sessionOf(owner)
-  let written = sessionWritesOf(session)
-  if (written != null && written.has(path)) {
-    written.delete(path)
-    putSessionWrites(session, written)
+  const lane = laneOf(owner)
+  let written = laneWritesOf(lane)
+  if (written == null || !written.has(path)) {
+    return
   }
+  written.delete(path)
+  putLaneWrites(lane, written)
 }
 
 function shownLinesOf(text: string): Map<int, string> {
@@ -795,9 +799,10 @@ function shownLinesOf(text: string): Map<int, string> {
       continue
     }
     const number = int(line.slice(found.groups[2], found.groups[3]))
-    if (number != null) {
-      shown.set(number, line.slice(found.end))
+    if (number == null) {
+      continue
     }
+    shown.set(number, line.slice(found.end))
   }
   return shown
 }

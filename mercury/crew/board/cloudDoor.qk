@@ -97,9 +97,10 @@ door function withinOpRate(handle: int, now: int): bool {
 
 door function timerStopped(handle: int) {
   const live = lives.get(handle)
-  if (live != null) {
-    lives.set(handle, { ...live, timer: 0 })
+  if (live == null) {
+    return
   }
+  lives.set(handle, { ...live, timer: 0 })
 }
 
 door function timerArmed(handle: int): int {
@@ -777,9 +778,10 @@ function reading(mut b: boardStore.Board, agent: string, lease: string, ackIds: 
       continue
     }
     const event = one.state == "acknowledged" ? null : boardStore.eventById(b, one.event)
-    if (event != null && !event.mirror) {
-      unread.push(event)
+    if (event == null || event.mirror) {
+      continue
     }
+    unread.push(event)
   }
   return { result: { ok: true, reason: "", count, events: unread.sorted((x, y) => x.seq - y.seq).map(event => readEventView(event)), acknowledged }, publish: acknowledged > 0 }
 }

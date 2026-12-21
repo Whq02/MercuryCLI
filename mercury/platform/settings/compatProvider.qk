@@ -125,9 +125,10 @@ function compatProviderIssue(value: json.Value): CompatIssue | null {
       return { path: [name], message: "endpoint names must match [a-z0-9-]{1,32}" }
     }
     const named = endpointIssue(value.map.get(name) ?? null, [name], true)
-    if (named != null) {
-      return named
+    if (named == null) {
+      continue
     }
+    return named
   }
   return null
 }
@@ -174,9 +175,10 @@ function endpointSettings(value: json.Value): CompatEndpointSettings {
     let held: Map<string, string> = new Map()
     for (const name of headers.map.keys()) {
       const header = headers.map.get(name) ?? null
-      if (header != null && header.kind == "string") {
-        held.set(name, header.string)
+      if (header == null || header.kind != "string") {
+        continue
       }
+      held.set(name, header.string)
     }
     out.headers = held
   }

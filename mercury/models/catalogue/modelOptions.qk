@@ -126,9 +126,10 @@ function read() uses files, shell, secrets {
   openrouterCatalogue.readOfflineAvailability()
   let disabled: string[] = []
   for (const item of wirecore.list(wirecore.at(settings.getInitialSettings(), "engine"), "disabledProviders")) {
-    if (item != null && item.kind == "string" && item.string.trim() != "") {
-      disabled.push(item.string.trim().toLowerCase())
+    if (item == null || item.kind != "string" || item.string.trim() == "") {
+      continue
     }
+    disabled.push(item.string.trim().toLowerCase())
   }
   noted({ value: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION") ?? "", name: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION_NAME") ?? "", description: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION_DESCRIPTION") ?? "", disabled , roster: modelAllowlist.rosterEntries(), pins: pinnedModelIds.readOverrides(), refused: standingRefusals(), gateway: !providers.isFirstPartyAnthropicBaseUrl() })
 }
@@ -308,11 +309,12 @@ function mergeAnthropicLiveRows(options: ModelOption[], live: anthropicCatalogue
       if (!isAnthropicModelRow(merged[index])) {
         continue
       }
-      if (twin != null) {
-        if (resolvedOf(merged[index]) == twin) {
-          at = index
-          break
-        }
+      if (twin == null) {
+        continue
+      }
+      if (resolvedOf(merged[index]) == twin) {
+        at = index
+        break
       }
     }
     if (at < 0) {
@@ -403,9 +405,10 @@ function getQualifiedGptOptions(): ModelOption[] {
       continue
     }
     const why = openaiCatalogue.evaluateGptCandidate(pin.id, kind).why
-    if (why != null) {
-      out.push(unavailableGptRow(pin, gptDisqualificationCopy(why, source, pin.availabilityNote)))
+    if (why == null) {
+      continue
     }
+    out.push(unavailableGptRow(pin, gptDisqualificationCopy(why, source, pin.availabilityNote)))
   }
   return out
 }

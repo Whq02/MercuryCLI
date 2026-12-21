@@ -112,9 +112,10 @@ door function listQueries(owner: string): structureContracts.StructureQueryResul
   let out: structureContracts.StructureQueryResult[] = []
   for (const id of o.queryOrder) {
     const q = o.queries.get(id)
-    if (q != null) {
-      out.push(q)
+    if (q == null) {
+      continue
     }
+    out.push(q)
   }
   return out
 }
@@ -127,9 +128,10 @@ door function listPreviews(owner: string): structureContracts.StructurePreview[]
   let out: structureContracts.StructurePreview[] = []
   for (const id of o.previewOrder) {
     const p = o.previews.get(id)
-    if (p != null) {
-      out.push(p)
+    if (p == null) {
+      continue
     }
+    out.push(p)
   }
   return out
 }
@@ -148,7 +150,8 @@ function backref(receipt: changeContracts.ChangeReceipt) {
     return
   }
   const preview = getPreview(receipt.owner, previewId)
-  if (preview != null) {
-    replacePreview(receipt.owner, { ...preview, receiptRef: `mercury://receipt/${receipt.id}`, transactionRef: `mercury://transaction/txn-${receipt.id}` })
+  if (preview == null) {
+    return
   }
+  replacePreview(receipt.owner, { ...preview, receiptRef: `mercury://receipt/${receipt.id}`, transactionRef: `mercury://transaction/txn-${receipt.id}` })
 }

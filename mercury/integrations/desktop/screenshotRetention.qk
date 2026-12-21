@@ -58,12 +58,14 @@ function screenshotPathOf(part: dialog.Part): string {
   }
   for (const text of texts) {
     const found = regex.find(SCREENSHOT_LINE, text, 0)
-    if (found != null) {
-      const path = regex.group(found, text, 1)
-      if (path != null && path != "") {
-        return path
-      }
+    if (found == null) {
+      continue
     }
+    const path = regex.group(found, text, 1)
+    if (path == null || path == "") {
+      continue
+    }
+    return path
   }
   return ""
 }

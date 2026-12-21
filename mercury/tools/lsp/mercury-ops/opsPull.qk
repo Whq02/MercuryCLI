@@ -85,13 +85,14 @@ function collect(w: lspServerManager.World, absolutePath: string, names: string[
     } else {
       found = lspDiagnosticRegistry.peekLastPublishedReport(w, name, absolutePath)
     }
-    if (found != null) {
-      let items: json.Value[] = []
-      for (const d of found.diagnostics) {
-        items.push(wireOf(d))
-      }
-      out.push({ serverName: name, items, ageMs: now - found.at })
+    if (found == null) {
+      continue
     }
+    let items: json.Value[] = []
+    for (const d of found.diagnostics) {
+      items.push(wireOf(d))
+    }
+    out.push({ serverName: name, items, ageMs: now - found.at })
   }
   return out
 }

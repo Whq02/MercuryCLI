@@ -18,7 +18,7 @@ function inspectBoxMachine(target: SshTarget | null, os: string | null): BoxInsp
     }
     return { ok: true, text: said, said: "" }
   }
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   let words = ["/bin/sh", "-c", BOX_INSPECTION_SCRIPT]
   if (windows) {
     for (const key of env.keys()) {
@@ -40,7 +40,7 @@ function inspectBoxMachine(target: SshTarget | null, os: string | null): BoxInsp
 type HostKey = { path: string, publicKey: string }
 
 function keygen(args: string[]): string uses files, shell fails hostStore.HostFailed {
-  const ran = shell.run(spawnPlan.commandLineOf(args), { timeout: 60000, env: subprocessEnv.subprocessEnv(false) }) catch (e) {
+  const ran = shell.run(spawnPlan.commandLineOf(args), { timeout: 60000, env: subprocessEnv.subprocessEnv("own", false) }) catch (e) {
     fail hostStore.HostFailed { message: `ssh-keygen could not run: ${e}` }
   }
   if (ran.code != 0) {
@@ -124,7 +124,7 @@ function windowsOpenSshFolder(): string | null uses files, shell {
     files.stat(ssh) catch {
       continue
     }
-    const said = shell.run([ssh, "-V"], { timeout: 10000 }) catch {
+    const said = shell.run([ssh, "-V"], { timeout: 10000, env: shell.environ() }) catch {
       continue
     }
     if (`${said.stderr}${said.stdout}`.includes("OpenSSH_for_Windows")) {
@@ -220,7 +220,7 @@ function tail(text: string, chars: int): string {
 }
 
 function childEnv(command: string, given: Map<string, string> | null): Map<string, string> uses files, shell {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   if (given != null) {
     for (const key of given.keys()) {
       env.set(key, given.get(key) ?? "")
@@ -377,9 +377,10 @@ function gpuLines(output: string, prefix: string): SshGpu[] {
     }
     const memory = float(line.slice(comma + 1).trim())
     const name = line.slice(0, comma).trim()
-    if (memory != null && name != "" && line.slice(comma + 1).trim().split("").every(c => (c >= "0" && c <= "9") || c == ".")) {
-      gpus.push({ name, memory: Math.ceil(memory / 1024.0) })
+    if (memory == null || name == "" || !line.slice(comma + 1).trim().split("").every(c => (c >= "0" && c <= "9") || c == ".")) {
+      continue
     }
+    gpus.push({ name, memory: Math.ceil(memory / 1024.0) })
   }
   return gpus
 }
@@ -900,9 +901,10 @@ door function tunnelStopped(key: string): bool {
 
 door function tunnelFailed(key: string, words: string) {
   const state = tunnels.get(key)
-  if (state != null) {
-    tunnels.set(key, { stop: state.stop, failure: words })
+  if (state == null) {
+    return
   }
+  tunnels.set(key, { stop: state.stop, failure: words })
 }
 
 door function tunnelFailure(key: string): string {
@@ -915,9 +917,10 @@ door function forgetTunnel(key: string) {
 
 door function stopTunnel(key: string) {
   const state = tunnels.get(key)
-  if (state != null) {
-    tunnels.set(key, { stop: true, failure: state.failure })
+  if (state == null) {
+    return
   }
+  tunnels.set(key, { stop: true, failure: state.failure })
 }
 
 door function newTunnel(): string {
@@ -946,7 +949,7 @@ door function launchTunnel(key: string, program: string, args: string[]): int us
 }
 
 function tunnelWatch(key: string, program: string, args: string[]): int uses files, shell, clock {
-  const child = shell.start([program, ...args], { env: subprocessEnv.subprocessEnv(false) }) catch {
+  const child = shell.start([program, ...args], { env: subprocessEnv.subprocessEnv("own", false) }) catch {
     tunnelFailed(key, "ssh could not start.")
     return 0
   }
@@ -1025,9 +1028,10 @@ function openHostTunnel(id: string, target: SshTarget, preferredPort: int | null
 
 function closeHostTunnel(id: string) {
   const key = dropTunnel(id)
-  if (key != null) {
-    stopTunnel(key)
+  if (key == null) {
+    return
   }
+  stopTunnel(key)
 }
 
 function restartHostScript(target: SshTarget, recipe: recipes.HostRecipe, restore: bool, token: string) uses files, shell fails hostStore.HostFailed | HostTuneUnchanged {

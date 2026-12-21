@@ -8,7 +8,7 @@ function fresh(mut chatting: chat.Chatting, now: int): bool uses files, shell, s
     codeMode.saveCodeModeSwitch(record, false)
   }
   lineage.close(chatting.kept.status, title, now)
-  lineage.join(record, now, chatting.selector, false, "", now)
+  lineage.join(record, chatting.selector, false, now)
   chatting.pending = null
   chat.entitled("")
   chat.renewed(transcriptReader.past(record), providerUsage.activeSourceUsage(chatting.selector), now)

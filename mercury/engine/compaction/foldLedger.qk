@@ -300,11 +300,12 @@ function buildFoldLedger(rows: Map<string, json.Value>[], prior: FoldLedger | nu
       const file = data.get("file") ?? null
       const anchor = wirecore.text(file, "anchor")
       const filePath = wirecore.text(file, "filePath")
-      if (tool.name == "Read" && anchor != "" && filePath != "" && snapshotAnchor.parseAnchor(anchor) != null) {
-        const startLine = wirecore.at(file, "startLine")
-        const numLines = wirecore.at(file, "numLines")
-        files.set(uuid, { sourceId: uuid, epoch, file: filePath, anchor, startLine: startLine != null && startLine.kind == "int" ? startLine : null, lines: numLines != null && numLines.kind == "int" ? numLines : null, freshness: "observed-not-rechecked" })
+      if (tool.name != "Read" || anchor == "" || filePath == "" || snapshotAnchor.parseAnchor(anchor) == null) {
+        continue
       }
+      const startLine = wirecore.at(file, "startLine")
+      const numLines = wirecore.at(file, "numLines")
+      files.set(uuid, { sourceId: uuid, epoch, file: filePath, anchor, startLine: startLine != null && startLine.kind == "int" ? startLine : null, lines: numLines != null && numLines.kind == "int" ? numLines : null, freshness: "observed-not-rechecked" })
     }
   }
   const asks = [...operator.values()]

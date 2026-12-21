@@ -192,10 +192,11 @@ function noteModelRefusal(refusal: ModelRefusal) uses files, shell {
 
 function clearModelRefusal(id: string, door: string) uses files, shell {
   const directory = modelRefusalsDirectory()
-  if (directory != null) {
-    files.remove(`${directory}/${modelRefusalKey(id, door, oauth.getAnthropicClientContractVersion())}.json`) catch {
-      return
-    }
+  if (directory == null) {
+    return
+  }
+  files.remove(`${directory}/${modelRefusalKey(id, door, oauth.getAnthropicClientContractVersion())}.json`) catch {
+    return
   }
 }
 

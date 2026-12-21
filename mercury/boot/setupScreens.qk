@@ -1,3 +1,30 @@
+let exitUntil = 0
+
+let quitting = false
+
+door function chord(key: keys.Key, now: int): "quit" | "armed" | "other" {
+  if (!(key.name == "text" && key.ctrl && key.text == "c" && !key.alt)) {
+    if (key.mouse == null && key.name != "focus" && key.name != "blur") {
+      exitUntil = 0
+    }
+    return "other"
+  }
+  if (exitUntil > now) {
+    quitting = true
+    return "quit"
+  }
+  exitUntil = now + useDoublePress.QUIT_LINE_MS
+  return "armed"
+}
+
+door function chordShown(now: int): bool {
+  return exitUntil > now
+}
+
+door function quitAsked(): bool {
+  return quitting
+}
+
 function enterSetup(): string uses files, shell {
   return compositor.enter() + paste.on() + keys.focusOn() + mouseCapture.armScrollInput(mouseCapture.isMouseCaptureEnabled(), files.system())
 }
@@ -45,6 +72,9 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
         const approved = projectSettingsCard(cwd, changes)
         screen.write(leaveSetup())
         screen.cooked()
+        if (quitAsked()) {
+          return "exit"
+        }
         if (approved && projectConsent.approveProjectChanges(changes).length > 0) {
           settings.resetSettingsCache()
           hooksConfigSnapshot.refreshHooksSnapshot()
@@ -64,6 +94,9 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
         const approved = externalInstructionCard(includes)
         screen.write(leaveSetup())
         screen.cooked()
+        if (quitAsked()) {
+          return "exit"
+        }
         if (approved != null) {
           const problem = instructionFiles.saveExternalInstructionChoice(approved)
           if (problem != "") screen.error(problem)
@@ -138,12 +171,15 @@ function sovereignCard(select: Select.State, columns: int): string[] {
   return boxed
 }
 
-function paintCard(card: string[], previous: compositor.Frame): compositor.Frame uses files, shell, screen {
+function paintCard(card: string[], previous: compositor.Frame): compositor.Frame uses files, shell, screen, clock {
   const columns = screen.columns()
   const rows = screen.rows()
   let lines: string[] = []
   for (let i = 0; i < rows; i += 1) {
     lines.push(card.at(i) ?? "")
+  }
+  if (chordShown(clock.now()) && rows > 0) {
+    lines[rows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
   }
   const depth = compositor.depth()
   const next = compositor.frame(lines, columns, rows, -1, 0, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth), depth)
@@ -154,18 +190,30 @@ function paintCard(card: string[], previous: compositor.Frame): compositor.Frame
   return next
 }
 
-function nextKeys(mut reader: keys.Reader): keys.Key[] | null uses screen {
+function nextKeys(mut reader: keys.Reader): keys.Key[] | null uses files, shell, screen, clock {
   const bytes = screen.keys(reader.pending != "" ? 30 : 500)
   if (bytes == null) {
     return null
   }
-  return bytes != "" ? keys.feed(reader, bytes) : keyCarry.expire(reader)
+  let kept: keys.Key[] = []
+  for (const key of bytes != "" ? keys.feed(reader, bytes) : keyCarry.expire(reader)) {
+    const taken = chord(key, clock.now())
+    if (taken == "quit") {
+      return null
+    }
+    if (taken == "armed") {
+      ExitChordNotice.armed()
+    } else {
+      kept.push(key)
+    }
+  }
+  return kept
 }
 
 function keyApprovalCard(tail: string): bool uses files, shell, screen, clock {
   let select = Select.start(Onboarding.keyOptions(), 5, "no", "no")
   let reader = keys.start(1048576)
-  let previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns()), compositor.start())
+  let previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns(), screen.rows()), compositor.start())
   while (true) {
     const found = nextKeys(reader)
     if (found != null && instanceStopContinue.suspended(found, enterSetup())) {
@@ -182,7 +230,7 @@ function keyApprovalCard(tail: string): bool uses files, shell, screen, clock {
         return true
       }
     }
-    previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns()), previous)
+    previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns(), screen.rows()), previous)
   }
   return true
 }

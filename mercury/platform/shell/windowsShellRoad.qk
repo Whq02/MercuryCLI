@@ -207,7 +207,7 @@ function withOwnPrograms(env: Map<string, string>, shellPath: string): Map<strin
 }
 
 function programsReach(bashPath: string): bool uses files, shell {
-  const env = subprocessEnv.subprocessEnv(false)
+  const env = subprocessEnv.subprocessEnv("window", false)
   return lsResolves(gitProgramsDir(bashPath), files.system()) || lsResolves(env.get(pathKeyOf(env, files.system())) ?? "", files.system())
 }
 
@@ -273,7 +273,7 @@ function hookBashShell(hookCommand: string): string uses files, shell, clock fai
 }
 
 function withShellOfThisProcess(env: Map<string, string>): Map<string, string> uses files, shell {
-  const shellVar = subprocessEnv.subprocessEnv(false).get("SHELL")
+  const shellVar = subprocessEnv.subprocessEnv("own", false).get("SHELL")
   if (env.get("SHELL") == shellVar) {
     return env
   }
@@ -343,7 +343,7 @@ function shellFollowsTheRecord(served: string | null) uses files, shell {
   if (armed == null) {
     return
   }
-  if (subprocessEnv.subprocessEnv(false).get("SHELL") != armed.set || served == armed.set) {
+  if (subprocessEnv.subprocessEnv("own", false).get("SHELL") != armed.set || served == armed.set) {
     return
   }
   holdArmedShell(null)
@@ -366,7 +366,7 @@ function armWindowsShellRoad(needsShell: bool): string | null uses files, shell,
   const road = firstWindowsBashRoad()
   const shellValue = shellEnvForRoad(road)
   if (shellValue != null) {
-    holdArmedShell({ before: subprocessEnv.subprocessEnv(false).get("SHELL"), set: shellValue })
+    holdArmedShell({ before: subprocessEnv.subprocessEnv("own", false).get("SHELL"), set: shellValue })
     exportShell(shellValue)
     debugLog.logForDebugging(`windows shell road: SHELL set to ${shellValue}`, "debug")
   }

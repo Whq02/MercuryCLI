@@ -124,9 +124,10 @@ function reconcileRound(ports: foldContracts.FoldPorts, round: Round): Reconcile
       continue
     }
     const fault = tokensHeld(round.repository, facts.root, conflict)
-    if (fault != null) {
-      return { kind: "failed", failed: fault, paths: [conflict.path] }
+    if (fault == null) {
+      continue
     }
+    return { kind: "failed", failed: fault, paths: [conflict.path] }
   }
   return { kind: "commit", commit: foldGit.commitTree(round.repository, after.tree, [round.targetHead, round.laneTip], round.message), whole: after.whole }
 }

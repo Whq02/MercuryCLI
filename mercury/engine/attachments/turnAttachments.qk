@@ -7,18 +7,19 @@ function told(history: dialog.Turn[], kind: string): string[] {
   let present: Set<string> = new Set()
   for (const turn of history) {
     for (const part of turn.parts) {
-      if (part.kind == "text" && part.attachment == kind && part.fields != null) {
-        for (const name of jsonvalue.strings(wirecore.at(part.fields, "addedNames"))) {
-          if (!present.has(name)) {
-            names.push(name)
-            present.add(name)
-          }
+      if (part.kind != "text" || part.attachment != kind || part.fields == null) {
+        continue
+      }
+      for (const name of jsonvalue.strings(wirecore.at(part.fields, "addedNames"))) {
+        if (!present.has(name)) {
+          names.push(name)
+          present.add(name)
         }
-        const removed = jsonvalue.strings(wirecore.at(part.fields, "removedNames"))
-        if (removed.length > 0) {
-          for (const name of removed) present.delete(name)
-          names = names.filter(name => present.has(name))
-        }
+      }
+      const removed = jsonvalue.strings(wirecore.at(part.fields, "removedNames"))
+      if (removed.length > 0) {
+        for (const name of removed) present.delete(name)
+        names = names.filter(name => present.has(name))
       }
     }
   }
@@ -175,10 +176,11 @@ function mcpServersFailed(history: dialog.Turn[]): contextCapsule.Raw[] {
   let told: string[] = []
   for (const turn of history) {
     for (const part of turn.parts) {
-      if (part.kind == "text" && part.attachment == "mcp_servers_failed" && part.fields != null) {
-        for (const server of wirecore.list(part.fields, "servers")) {
-          told.push(wirecore.text(server, "name"))
-        }
+      if (part.kind != "text" || part.attachment != "mcp_servers_failed" || part.fields == null) {
+        continue
+      }
+      for (const server of wirecore.list(part.fields, "servers")) {
+        told.push(wirecore.text(server, "name"))
       }
     }
   }
@@ -233,12 +235,14 @@ function samplesRoadAttachment(input: string, history: dialog.Turn[]): contextCa
   }
   for (const turn of systemMessages.getMessagesAfterFoldBoundary(history)) {
     for (const part of turn.parts) {
-      if (part.kind == "text" && part.attachment == "samples_road" && part.fields != null) {
-        const was = wirecore.at(part.fields, "on")
-        if (was != null && was.kind == "bool" && was.bool) {
-          return []
-        }
+      if (part.kind != "text" || part.attachment != "samples_road" || part.fields == null) {
+        continue
       }
+      const was = wirecore.at(part.fields, "on")
+      if (was == null || was.kind != "bool" || !was.bool) {
+        continue
+      }
+      return []
     }
   }
   return [{ type: "samples_road", text: attachmentText.reminder(prompts.SAMPLES_ROAD_ON), fields: wirecore.parse(json.stringify({ on: true })) }]
@@ -247,9 +251,10 @@ function samplesRoadAttachment(input: string, history: dialog.Turn[]): contextCa
 function statusAlreadyThisTurn(history: dialog.Turn[], words: string): bool {
   for (let at = history.length - 1; at >= 0; at -= 1) {
     for (const part of history[at].parts) {
-      if (part.kind == "text" && part.attachment == "mission_status" && part.fields != null && wirecore.text(part.fields, "text") == words) {
-        return true
+      if (part.kind != "text" || part.attachment != "mission_status" || part.fields == null || wirecore.text(part.fields, "text") != words) {
+        continue
       }
+      return true
     }
     if (history[at].role == "user" && history[at].parts.some(part => part.kind == "text" && part.meta != true && (part.attachment ?? "") == "")) {
       return false

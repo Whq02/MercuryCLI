@@ -79,9 +79,10 @@ function text(mut issues: Issue[], row: json.Value, path: (string | int)[], key:
 
 function hashed(mut issues: Issue[], row: json.Value, path: (string | int)[], key: string) {
   const value = text(issues, row, path, key, true, false)
-  if (value != null && !regex.test(HASH, value)) {
-    unmatched(issues, path.concat([key]), "/^[a-f0-9]{64}$/")
+  if (value == null || regex.test(HASH, value)) {
+    return
   }
+  unmatched(issues, path.concat([key]), "/^[a-f0-9]{64}$/")
 }
 
 function object(mut issues: Issue[], value: json.Value, path: (string | int)[], receivedWord: string): bool {

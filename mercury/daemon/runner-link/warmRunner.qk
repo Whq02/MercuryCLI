@@ -11,7 +11,7 @@ type WarmEnsureRequest = { workspaceDir: string, retiring: string | null, bootCa
 
 type WarmClaimRequest = { workspaceId: string, sessionId: string, modelKey: string, modelSignOuts: int | null, effort: string, permissionMode: string, permissionModeTyped: bool, bypassConsent: bool, kit: sessionKit.SessionKitV1, title: string | null }
 
-type WarmClaimOutcome = { claimed: bool, reason: string, short: string, pid: int | null, spec: headlessRun.RunnerChildSpec | null, startInstant: string | null }
+type WarmClaimOutcome = { claimed: bool, reason: string, recordRefused: bool, short: string, pid: int | null, spec: headlessRun.RunnerChildSpec | null, startInstant: string | null }
 
 let pool: Map<string, WarmRunnerEntry> = new Map()
 let flights: string[] = []
@@ -32,9 +32,10 @@ door function dropEntry(workspaceId: string): WarmRunnerEntry | null {
 
 door function keptNow(workspaceId: string, now: int) {
   const entry = pool.get(workspaceId)
-  if (entry != null) {
-    pool.set(workspaceId, { ...entry, lastKeptAt: now })
+  if (entry == null) {
+    return
   }
+  pool.set(workspaceId, { ...entry, lastKeptAt: now })
 }
 
 door function poolNow(): WarmRunnerEntry[] {
@@ -257,7 +258,7 @@ function ensureWarmRunnerFlight(workspaceId: string, carriedKit: sessionKit.Sess
 }
 
 function declined(reason: string): WarmClaimOutcome {
-  return { claimed: false, reason, short: "", pid: null, spec: null, startInstant: null }
+  return { claimed: false, reason, recordRefused: false, short: "", pid: null, spec: null, startInstant: null }
 }
 
 function openaiCatalogueCarried(): json.Value | null uses files, shell, screen, clock {
@@ -325,14 +326,18 @@ function claimWarmRunner(req: WarmClaimRequest): WarmClaimOutcome uses files, sh
     return declined(words)
   } catch (e: wireErrors.RpcError) {
     const words = e.message != "" ? e.message : "claim refused"
+    if (wireErrors.refusalKindOf(e) == "record") {
+      return { ...declined(words), recordRefused: true }
+    }
     retireWarmRunner(req.workspaceId, `claim failed (${words})`)
     return declined(words)
   }
   dropEntry(req.workspaceId)
+  windowEnvironments.handOn(entry.short, req.sessionId)
   const patched = roster.patchSeatClaim(entry.short, { sessionId: req.sessionId, model: req.modelKey, modelSignOuts: req.modelSignOuts, effort: req.effort, respawnExtraArgv: ["--resume", req.sessionId], permissionMode: req.permissionMode, permissionModeTyped: req.permissionModeTyped })
   if (patched == null) {
     roster.kill(entry.short, "SIGTERM")
     return declined("the claimed seat vanished before the spec patch")
   }
-  return { claimed: true, reason: "", short: entry.short, pid: entry.pid, spec: patched, startInstant: entry.startInstant }
+  return { claimed: true, reason: "", recordRefused: false, short: entry.short, pid: entry.pid, spec: patched, startInstant: entry.startInstant }
 }

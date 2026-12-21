@@ -73,6 +73,7 @@ const STAT = 272
 const INTERRUPTED = -4
 const MISSING = -2
 const REFUSED = -13
+const EXPOSED_RECORD = -4097
 const NOT_FOLDER = -20
 const FOLDER = 4
 const FILE = 8
@@ -107,16 +108,13 @@ function record(h: block, linux: number, path: text, reading: bool): int {
   const found = describe(h, linux, fd)
   const judged = rt_posixstore.check(h, linux, fd, FILE << 12)
   if (found < 0 || !plain(linux, found) || judged < 0 || (seen >= 0 && (device(linux, found) != device(linux, seen) || inode(linux, found) != inode(linux, seen)))) {
-    if (found >= 0 && plain(linux, found) && judged == -1) {
-      const why = literal("record: the record would let another account in; give the record a folder elsewhere\n")
-      rt_stream.send(2, why + layout.TEXT, load(why + layout.LENGTH))
-    }
+    const exposed = found >= 0 && plain(linux, found) && judged == -1
     const left = seen == MISSING && found >= 0 ? look(h, linux, dir, name) : MISSING
     if (left >= 0 && device(linux, left) == device(linux, found) && inode(linux, left) == inode(linux, found)) {
       retry(linux == 0 ? MAC_UNLINK_AT : LINUX_UNLINK_AT, dir, name, 0, 0, 0)
     }
     rt_os.close(dir)
-    return shut(fd, REFUSED)
+    return shut(fd, exposed ? EXPOSED_RECORD : REFUSED)
   }
   rt_os.close(dir)
   if (!reading) {

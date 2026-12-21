@@ -34,9 +34,10 @@ function stringsOf(value: json.Value): Map<string, string> {
   if (value != null && value.kind == "map") {
     for (const name of value.map.keys()) {
       const each = value.map.get(name)
-      if (each != null && each.kind == "string") {
-        out.set(name, each.string)
+      if (each == null || each.kind != "string") {
+        continue
       }
+      out.set(name, each.string)
     }
   }
   return out

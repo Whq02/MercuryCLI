@@ -491,7 +491,7 @@ function ripgrepReachesHidden(layer: reading.Layer, simple: reading.ReadCommand,
   }
   const named = simple.env.some(entry => entry.name == "RIPGREP_CONFIG_PATH" && entry.value != "") || layer.env.some(entry => entry.name == "RIPGREP_CONFIG_PATH" && entry.value != "")
   const exported = read.exported.get("RIPGREP_CONFIG_PATH") ?? []
-  return named || exported.some(value => value != "") || (hostEnv.hostEnv().get("RIPGREP_CONFIG_PATH") ?? "") != ""
+  return named || exported.some(value => value != "") || (hostEnv.hostEnv("window").get("RIPGREP_CONFIG_PATH") ?? "") != ""
 }
 
 function findstrParent(file: string): string {
@@ -701,9 +701,10 @@ function keychainItemRead(layer: reading.Layer): string | null uses files, shell
   }
   let own: string[] = [macOsKeychainHelpers.getMacOsKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX), macOsKeychainHelpers.getMacOsKeychainStorageServiceName("")]
   for (const raw of [macOsKeychainHelpers.getRawSpellingKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX), macOsKeychainHelpers.getRawSpellingKeychainStorageServiceName("")]) {
-    if (raw != null) {
-      own.push(raw)
+    if (raw == null) {
+      continue
     }
+    own.push(raw)
   }
   for (const word of argv.slice(at + 1)) {
     if (own.includes(word) || regex.test(OWN_SERVICE, word)) {

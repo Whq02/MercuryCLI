@@ -14,9 +14,28 @@ function stripBOM(text: string): string {
 }
 
 const CHECK_TAG = `"journalChecksum":"`
+const VERIFIED_FROM = 4096
+
+cache(8192) let verified: Map<string, int> = new Map()
+
+door function verifiedBefore(check: string, print: int): bool {
+  return verified.get(check) == print
+}
+
+door function keepVerified(check: string, print: int) {
+  verified.set(check, print)
+}
 
 function checkedLine(prefix: string): string {
   return `${prefix}${CHECK_TAG}${hash.sha256Hex(prefix)}"}}`
+}
+
+function fingerprint(line: string, end: int): int {
+  let print = 0xcbf29ce484222325
+  for (let i = 0; i < end; i += 1) {
+    print = (print ^ line.charCodeAt(i)) * 0x100000001b3
+  }
+  return print ^ end
 }
 
 function validLine(line: string, parsed: json.Value): bool {
@@ -24,7 +43,13 @@ function validLine(line: string, parsed: json.Value): bool {
   if (check == null) return true
   if (check.kind != "string" || check.string.length != 64) return false
   const at = line.lastIndexOf(CHECK_TAG)
-  return at > 0 && line.endsWith(`${CHECK_TAG}${check.string}"}}`) && hash.sha256Hex(line.slice(0, at)) == check.string
+  if (at <= 0 || !line.endsWith(`${CHECK_TAG}${check.string}"}}`)) return false
+  if (at < VERIFIED_FROM) return hash.sha256Hex(line.slice(0, at)) == check.string
+  const print = fingerprint(line, at)
+  if (verifiedBefore(check.string, print)) return true
+  if (hash.sha256Hex(line.slice(0, at)) != check.string) return false
+  keepVerified(check.string, print)
+  return true
 }
 
 function parseJSONL(data: string): Parsed {

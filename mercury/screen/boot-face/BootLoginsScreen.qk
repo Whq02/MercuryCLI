@@ -33,8 +33,12 @@ type Logins = {
   fed: int,
   depth: style.Depth,
   ground: style.Style,
+  exitUntil: int,
+  quit: bool,
   done: bool
 }
+
+type Left = { signedIn: bool, quit: bool }
 
 function arms(l: Logins): loginsFacts.LoginsArm[] {
   return loginsFacts.loginsSortedArms(l.facts).filter(arm => loginFamilyRows.loginRowMatches(arm.row, l.search.filter))
@@ -241,12 +245,13 @@ function submitKey(mut l: Logins, leg: string, now: int) uses files, shell, scre
     paint(l, clock.now())
     const key = leg == "anthropic-workspace" ? l.held : value
     const outcome = anthropicLogin.storeAnthropicApiKeyLogin(key, leg == "anthropic-workspace" ? value : "")
-    l.draft = ""
     if (outcome.stored) {
+      l.draft = ""
       l.held = ""
       l.flow = loginsFlowLines.receiptFlow(outcome.receipt, true, false)
       refreshFacts(l, now)
     } else if (outcome.needsWorkspace) {
+      l.draft = ""
       l.held = key
       showKeyLeg(l, "anthropic-workspace")
     } else {
@@ -387,11 +392,29 @@ function pressFlow(mut l: Logins, flow: loginsFlowLines.OpenFlow, key: keys.Key,
       } else if (key.name == "enter" || key.name == "escape") {
         closeFlow(l)
         refreshFacts(l, now)
+        l.done = flow.ok && flow.onward
       }
   }
 }
 
 function press(mut l: Logins, key: keys.Key, now: int) uses files, shell, screen, network, random, clock, secrets {
+  if (key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {
+    if (l.draft != "") {
+      l.draft = ""
+    } else if (l.search.filter != "") {
+      l.search = loginsSearch.idle()
+    } else if (l.exitUntil > now) {
+      l.quit = true
+      l.done = true
+    } else {
+      l.exitUntil = now + useDoublePress.QUIT_LINE_MS
+      ExitChordNotice.armed()
+    }
+    return
+  }
+  if (key.mouse == null && key.name != "focus" && key.name != "blur") {
+    l.exitUntil = 0
+  }
   const flow = l.flow
   if (flow != null) {
     if (key.mouse == null) {
@@ -479,6 +502,9 @@ function paint(mut l: Logins, now: int) uses files, shell, screen {
   for (let i = 0; i < rows; i += 1) {
     lines.push(i < placed.placed.length ? placed.placed[i] : "")
   }
+  if (l.exitUntil > now) {
+    lines[rows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
+  }
   const next = compositor.frame(lines, columns, rows, -1, 0, l.ground, l.depth)
   const changed = compositor.draw(l.previous, next)
   if (changed != "") {
@@ -487,7 +513,9 @@ function paint(mut l: Logins, now: int) uses files, shell, screen {
   l.previous = next
 }
 
-function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, dirTail: string, closeOnSignIn: bool = false): bool uses files, shell, screen, network, clock, random, secrets {
+type Close = "stay" | "at-once" | "after-receipt"
+
+function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, dirTail: string, close: Close = "stay"): Left uses files, shell, screen, network, clock, random, secrets {
   const now = clock.now()
   const tokens = useMercuryTokens.tokens()
   const depth = compositor.depth()
@@ -516,6 +544,8 @@ function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, d
     fed: now,
     depth,
     ground: mercuryTokens.estateGroundBg(tokens, depth),
+    exitUntil: 0,
+    quit: false,
     done: false
   }
   const focus = loginFamilyRows.loginFamilyFocusFor(family != "" ? family : l.facts.defaultFamily ?? "")
@@ -558,14 +588,13 @@ function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, d
     const flow = l.flow
     if (flow != null && flow.kind == "receipt" && flow.ok) {
       signedIn = true
-      if (closeOnSignIn) {
-        l.done = true
-      }
+      l.done = close == "at-once"
+      l.flow = { ...flow, onward: close == "after-receipt" }
     }
     if (!l.done) {
       paint(l, clock.now())
     }
   }
   closeFlow(l)
-  return signedIn
+  return { signedIn, quit: l.quit }
 }

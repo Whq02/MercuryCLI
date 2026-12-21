@@ -145,9 +145,10 @@ function decodeRow(raw: json.Value): ZaiQuotaWindow | null {
     for (const entry of rows.list) {
       const code = wirecore.text(entry, "modelCode").trim()
       const used = wireNumber(wirecore.at(entry, "usage"))
-      if (code != "" && used != null) {
-        details.push({ code, used })
+      if (code == "" || used == null) {
+        continue
       }
+      details.push({ code, used })
     }
   }
   return {
@@ -175,9 +176,10 @@ function decodeZaiQuota(body: json.Value, nowMs: int): ZaiObservedQuota | null {
   if (limits != null && limits.kind == "list") {
     for (const entry of limits.list) {
       const row = decodeRow(entry)
-      if (row != null) {
-        windows.push(row)
+      if (row == null) {
+        continue
       }
+      windows.push(row)
     }
   }
   if (windows.length == 0) {

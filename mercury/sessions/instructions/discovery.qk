@@ -59,7 +59,10 @@ door function holdImport(parent: string, target: string, inConfigFolder: bool) {
 door function clearApprovedInstructionLinks() {
   for (const key of heldLinks.keys()) {
     const row = heldLinks.get(key)
-    if (row != null && !row.inConfigFolder) heldLinks.delete(key)
+    if (row == null || row.inConfigFolder) {
+      continue
+    }
+    heldLinks.delete(key)
   }
 }
 
@@ -89,10 +92,10 @@ function untoldHeldInstructionLinkLines(): string[] uses files, shell {
   let lines = fresh.filter(held => held.inConfigFolder).map(held => `Instruction file not read${itemGap.GAP}${shown(held.link)} links into Mercury\u{2019}s config folder${itemGap.GAP}never read as project instructions`)
   const outside = fresh.filter(held => !held.inConfigFolder)
   if (outside.length == 1) {
-    lines.push(`Instruction file not read${itemGap.GAP}${shown(outside[0].link)} links outside this project, to ${hiddenCodePoints.escapeControlCharacters(outside[0].target, false)}${itemGap.GAP}approve in a terminal: mercury trust`)
+    lines.push(`Instruction file not read${itemGap.GAP}${shown(outside[0].link)} links outside this project, to ${hiddenCodePoints.escapeControlCharacters(outside[0].target, false)}${itemGap.GAP}approve in a terminal: ${product.binaryName()} trust`)
   }
   if (outside.length > 1) {
-    lines.push(`${outside.length} instruction files not read${itemGap.GAP}${outside.map(held => shown(held.link)).join(", ")} link outside this project${itemGap.GAP}approve in a terminal: mercury trust`)
+    lines.push(`${outside.length} instruction files not read${itemGap.GAP}${outside.map(held => shown(held.link)).join(", ")} link outside this project${itemGap.GAP}approve in a terminal: ${product.binaryName()} trust`)
   }
   return lines
 }
@@ -100,9 +103,10 @@ function untoldHeldInstructionLinkLines(): string[] uses files, shell {
 function configHomes(): string[] uses files, shell {
   let homes = nativeSource.userHomes()
   for (const home of [settings.home(), envUtils.getMercuryHome()]) {
-    if (home != null && home != "" && !homes.includes(home)) {
-      homes.push(home)
+    if (home == null || home == "" || homes.includes(home)) {
+      continue
     }
+    homes.push(home)
   }
   return homes
 }
@@ -239,9 +243,10 @@ function matchesInstructionExcludes(filePath: string, patterns: string[]): bool 
   let twins: string[] = []
   for (const pattern of normalized) {
     const twin = canonicalExcludeTwin(pattern)
-    if (twin != null) {
-      twins.push(twin)
+    if (twin == null) {
+      continue
     }
+    twins.push(twin)
   }
   if (twins.length > 0 && globMatches(twins, lexical)) {
     return true
@@ -271,11 +276,12 @@ function tryImportRecognizedRule(includePath: string, parentPath: string, extern
   let matchedLoc: nativeSource.RulePlace | null = null
   for (const format of compositionOrder.sharedRuleFormats()) {
     const loc = nativeSource.ruleAt(format, cleanPath)
-    if (loc != null) {
-      matchedFormat = format
-      matchedLoc = loc
-      break
+    if (loc == null) {
+      continue
     }
+    matchedFormat = format
+    matchedLoc = loc
+    break
   }
   if (matchedFormat == null || matchedLoc == null) {
     return null

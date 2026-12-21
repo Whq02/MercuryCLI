@@ -105,9 +105,10 @@ function polarityApart(left: MergeProfile, right: MergeProfile): bool {
   }
   for (const [word, mine] of left.windows) {
     const other = right.windows.get(word)
-    if (other != null && other != mine) {
-      return true
+    if (other == null || other == mine) {
+      continue
     }
+    return true
   }
   return false
 }

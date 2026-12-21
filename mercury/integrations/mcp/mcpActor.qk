@@ -126,7 +126,7 @@ function handle(mut world: Map<string, Live>, letter: rpcMail.Letter) uses files
       rpcChild.close(old)
     }
     try {
-      const channel = rpcChild.start(wirecore.text(body, "line"), "line", null, false)
+      const channel = rpcChild.start(wirecore.text(body, "line"), "line", shell.environ(), false)
       world.set(server, { channel, pending: new Map(), max: wirecore.number(body, "max"), first: "", recent: [], partial: "", oversized: 0 })
       revived(server)
       reply(letter.serial, ok())

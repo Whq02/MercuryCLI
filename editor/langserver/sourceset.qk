@@ -72,12 +72,13 @@ function closure(all: string[], path: string, summaries: Map<string, Summary>): 
       folders.set(folder, true)
       for (const name of runtime) {
         const beside = named.get(name)
-        if (beside != null && !taken.has(name)) {
-          for (const each of beside) {
-            if (each.length == folder.length + name.length + 3 && each.startsWith(folder)) {
-              taken.set(name, true)
-              order.push(each)
-            }
+        if (beside == null || taken.has(name)) {
+          continue
+        }
+        for (const each of beside) {
+          if (each.length == folder.length + name.length + 3 && each.startsWith(folder)) {
+            taken.set(name, true)
+            order.push(each)
           }
         }
       }

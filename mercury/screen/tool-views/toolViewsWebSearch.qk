@@ -20,9 +20,10 @@ function renderToolUseMessage(input: json.Value, verbose: bool): string | null {
 function strings(values: json.Value[]): string[] {
   let out: string[] = []
   for (const value of values) {
-    if (value != null && value.kind == "string") {
-      out.push(wrap.plain(value.string))
+    if (value == null || value.kind != "string") {
+      continue
     }
+    out.push(wrap.plain(value.string))
   }
   return out
 }
@@ -35,10 +36,11 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   let searchCount = 0
   let hitCount = 0
   for (const entry of wirecore.list(output, "results")) {
-    if (entry != null && entry.kind == "map") {
-      searchCount += 1
-      hitCount += wirecore.list(entry, "content").length
+    if (entry == null || entry.kind != "map") {
+      continue
     }
+    searchCount += 1
+    hitCount += wirecore.list(entry, "content").length
   }
   const given = wirecore.at(output, "durationSeconds")
   const seconds: float = given == null ? 0.0 : given.kind == "decimal" ? float(given.literal) : given.kind == "int" ? float(`${given.int}`) : 0.0

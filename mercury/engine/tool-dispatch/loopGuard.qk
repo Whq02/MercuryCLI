@@ -404,11 +404,12 @@ door function closeRound(owner: string, roundID: string, stopFailedCalls: bool, 
     }
     last = entry
     const reached = walked.step
-    if (reached != null) {
-      step = reached
-      reminders.push(reminderText(entry.toolName, state.run, entry.preview))
-      rows.push(`Loop check: ${entry.toolName} called ${state.run} times with identical arguments and the same result`)
+    if (reached == null) {
+      continue
     }
+    step = reached
+    reminders.push(reminderText(entry.toolName, state.run, entry.preview))
+    rows.push(`Loop check: ${entry.toolName} called ${state.run} times with identical arguments and the same result`)
   }
   const failed = failing
   if (failed != null) {

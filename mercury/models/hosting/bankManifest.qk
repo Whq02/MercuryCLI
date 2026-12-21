@@ -135,20 +135,23 @@ function recordedSizes(text: string): Map<string, int> {
   }
   if (parsed.kind == "list") {
     for (const row of parsed.list) {
-      if (row != null && row.kind == "list" && row.list.length >= 2) {
-        const name = row.list[0]
-        const size = row.list[1]
-        if (name != null && name.kind == "string" && size != null && size.kind == "int" && size.int >= 0) {
-          sizes.set(name.string, size.int)
-        }
+      if (row == null || row.kind != "list" || !(row.list.length >= 2)) {
+        continue
       }
+      const name = row.list[0]
+      const size = row.list[1]
+      if (name == null || name.kind != "string" || size == null || size.kind != "int" || !(size.int >= 0)) {
+        continue
+      }
+      sizes.set(name.string, size.int)
     }
   } else if (parsed.kind == "map") {
     for (const name of parsed.map.keys()) {
       const size = parsed.map.get(name)
-      if (size != null && size.kind == "int" && size.int >= 0) {
-        sizes.set(name, size.int)
+      if (size == null || size.kind != "int" || !(size.int >= 0)) {
+        continue
       }
+      sizes.set(name, size.int)
     }
   }
   return sizes

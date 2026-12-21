@@ -216,9 +216,10 @@ let wallBySource: Map<string, ObservedWall> = new Map()
 cache(32) let identityBySource: Map<string, string> = new Map()
 
 door function recordOpenaiUsageLimit(resetsAtMs: int | null, source: string, nowMs: int, stated: bool) {
-  if (resetsAtMs != null) {
-    wallBySource.set(source, { resetsAtMs, observedAtMs: nowMs, stated })
+  if (resetsAtMs == null) {
+    return
   }
+  wallBySource.set(source, { resetsAtMs, observedAtMs: nowMs, stated })
 }
 
 door function clearOpenaiUsageLimit(source: string, nowMs: int) {

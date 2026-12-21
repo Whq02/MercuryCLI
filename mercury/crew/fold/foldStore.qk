@@ -255,9 +255,10 @@ function settledRow(queue: Queue, seq: int, verdict: foldContracts.FoldVerdict, 
 function claimed(queue: Queue, seq: int): bool {
   for (const row of unsettledIn(queue)) {
     const batch = row.record.batch
-    if (row.seq != seq && batch != null && batch.links.slice(1, batch.landing).some(link => link.seq == seq)) {
-      return true
+    if (row.seq == seq || batch == null || !batch.links.slice(1, batch.landing).some(link => link.seq == seq)) {
+      continue
     }
+    return true
   }
   return false
 }

@@ -984,7 +984,9 @@ function foldedResult(bytes: string, where: string): string { return `${FOLDED_R
 
 const PART_SUMMARY_MARKER = "[earlier turns folded into this summary for the compaction]"
 
-const TURN_ASK_NOTE = "The operator's message that opened the turn in flight follows, word for word."
+function turnAskNote(sender: "operator" | "lead"): string { return `The ${sender}'s message that started this turn follows, word for word.` }
+
+function crewmateTranscriptNote(file: string): string { return `Your complete transcript is in \`${file}\`. It keeps all of this conversation, also the parts before each summary. Read it when you need an exact text from an earlier part, for example an error text.` }
 
 function foldTranscriptNote(historyDir: string, transcript: string): string { return `When a precise artifact from before the turnover matters \u{2014} an exact snippet, an error text, something you wrote \u{2014} the complete transcript is on disk: the parts before each turnover in ${historyDir}, the live part at ${transcript}` }
 
@@ -997,7 +999,7 @@ function foldedWorkFiles(shown: string, more: int): string { return `Files the f
 function taskReminderLine(id: string, status: string, subject: string): string { return `#${id}. [${status}] ${subject}` }
 const PRESERVED_TURNS = "The most recent messages of the conversation are preserved verbatim after this summary."
 
-const NEWEST_MESSAGE_HAS_THE_FLOOR = "The operator's newest message follows below, after the preserved messages: it was sent after everything above and it has the floor. Answer it first and in full; carry the task in flight on only afterwards, and only if that message does not change it. No acknowledgement of the summary, no recap of what was happening."
+function newestMessageNote(sender: "operator" | "lead" | "notice"): string { return sender == "notice" ? "The last notice is below, after the preserved messages. It arrived after all of the text above, and it has priority. Do what it needs first. If that notice does not change the current task, continue the task after that. Do not acknowledge the summary. Do not repeat what occurred before." : `The last message from the ${sender} is below, after the preserved messages. The ${sender} sent it after all of the text above, and it has priority. Reply to all of it first. If that message does not change the current task, continue the task after your reply. Do not acknowledge the summary. Do not repeat what occurred before.` }
 
 const DIRECT_RESUMPTION = "Pick the work up exactly where it stopped, with no questions back to the operator. Resume directly \u{2014} no acknowledgement of the summary, no recap of what was happening, no \"I'll continue\" preface. Carry the last task on as if the break never happened."
 
@@ -2123,6 +2125,10 @@ function sleepInterruptedBy(seconds: int, reason: string): string { return `Slee
 function sleepSettledEarly(seconds: int): string { return `Returned after ${seconds}s \u{2014} the tracked work you were waiting on finished.${SLEEP_TRACKED_SETTLE_MODEL_TAIL}` }
 
 function sleptFor(seconds: int): string { return `Slept for ${seconds}s` }
+
+const SLEEP_WOKEN_MODEL_TAIL = "; it follows this result."
+
+function sleepWoken(seconds: int): string { return `Woke after ${seconds}s: a notice arrived${SLEEP_WOKEN_MODEL_TAIL}` }
 const DEAD_THINKING_PLACEHOLDER = "[reasoning the API dropped — not carried forward]"
 const REASONING_CUT_MARKER = "[output ran out while thinking — no reply was written yet]"
 const ORPHANED_TOOL_RESULT_REMOVED = "[Orphaned tool result removed due to conversation resume]"
@@ -2420,9 +2426,25 @@ const RESOURCE_AGENT_NO_REPORT_YET = "(no report yet \u{2014} the crewmate is st
 
 const RESOURCE_AGENT_NO_FINAL_TEXT = "(the crewmate produced no final text \u{2014} activity summary below)"
 
+const RESOURCE_AGENT_NO_STEP_YET = "(no report yet \u{2014} the crewmate is still running and has taken no step yet)"
+
+const RESOURCE_AGENT_NO_TEXT_NO_STEP = "(the crewmate produced no final text and took no step)"
+
 const RESOURCE_AGENT_EMPTY_OUTPUT = "(empty output)"
 
 const RESOURCE_AGENT_OUTPUT_UNREADABLE = "(output not readable \u{2014} the task may not have produced any)"
+
+function resourceAgentBrief(text: string): string { return `brief: ${text}` }
+
+function resourceAgentSteps(total: int, shown: int): string { return total == 0 ? "steps: none" : shown < total ? `steps: ${total}, the last ${shown} below` : `steps: ${total}` }
+
+const RESOURCE_AGENT_FINAL_TEXT = "final text:"
+
+const RESOURCE_AGENT_LATEST_TEXT = "latest text (the crewmate is still running, so this is not its final report):"
+
+const RESOURCE_AGENT_NO_TEXT_YET = "no text yet (the crewmate is still running)"
+
+const RESOURCE_AGENT_ENDED_WITHOUT_TEXT = "no final text (the crewmate ended without one)"
 
 function resourceAgentTailWindow(shownKb: int, totalKb: int): string { return `\n[tail window: the last ${shownKb} KB of ${totalKb} KB \u{2014} the cursor pages within it]` }
 
@@ -2823,8 +2845,12 @@ function healthNodeNotLaidOut(version: string): string { return `node ${version}
 const HEALTH_NODE_NO_PACK_FIX = "The web and Pyright servers and the js debug adapter need Node.js; no pack exists for this system."
 const HEALTH_RIPGREP_BUILTIN = "ripgrep builtin @ rg present"
 function adapterNoArchive(archive: string, folder: string): string { return `${archive} is not in ${folder}` }
-function packFetching(title: string, version: string, bytes: int): string { return `Fetching ${title} ${version} (${(bytes + 524288) / 1048576} MB)` }
-function packLaid(title: string, version: string, state: string, note: string): string { return `${title} ${version}: ${state}${note != "" ? ` (${note})` : ""}` }
+function packSize(bytes: int): string { return bytes < 1048576 ? `${(bytes + 1023) / 1024} KB` : `${(bytes + 524288) / 1048576} MB` }
+function packFetching(title: string, version: string, bytes: int): string { return `Fetching ${title} ${version} (${packSize(bytes)})` }
+function packsComing(fetched: bool, bytes: int, folder: string): string { return `Mercury ${fetched ? "downloads" : "puts"} ${packSize(bytes)} of tools ${fetched ? "to" : "in"} ${folder}` }
+function packComing(title: string, version: string): string { return `  ${title} ${version}` }
+function packFault(why: string): string { return `    ${why}` }
+function packsLater(count: int): string { return count == 1 ? "1 tool did not install: Mercury downloads it when it starts" : `${count} tools did not install: Mercury downloads them when it starts` }
 function packsCollected(count: int, folder: string): string { return `${count} pack archive(s) written to ${folder}` }
 function adapterNoPack(key: string, platform: string): string { return `no ${key} pack exists for ${platform}` }
 function adapterMissingEntry(file: string): string { return `Missing licence or adapter entry: ${file}` }

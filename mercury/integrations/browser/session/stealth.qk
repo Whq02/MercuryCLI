@@ -410,21 +410,22 @@ type Languages = { primary: string, languages: string[], acceptLanguage: string 
 function hostLocale(): string uses shell {
   for (const name of ["LC_ALL", "LC_MESSAGES", "LANG"]) {
     const value = shell.env(name)
-    if (value != null && value != "") {
-      let id = value
-      const dot = id.indexOf(".")
-      if (dot >= 0) {
-        id = id.slice(0, dot)
-      }
-      const at = id.indexOf("@")
-      if (at >= 0) {
-        id = id.slice(0, at)
-      }
-      if (id == "C" || id == "POSIX") {
-        return "en-US"
-      }
-      return id.split("_").join("-")
+    if (value == null || value == "") {
+      continue
     }
+    let id = value
+    const dot = id.indexOf(".")
+    if (dot >= 0) {
+      id = id.slice(0, dot)
+    }
+    const at = id.indexOf("@")
+    if (at >= 0) {
+      id = id.slice(0, at)
+    }
+    if (id == "C" || id == "POSIX") {
+      return "en-US"
+    }
+    return id.split("_").join("-")
   }
   return "en-US"
 }
@@ -484,7 +485,7 @@ function resolveHostTimeZone(): string uses files, shell {
     return ""
   }
   try {
-    const link = shell.run("readlink /etc/localtime", 2000)
+    const link = shell.run("readlink /etc/localtime", { timeout: 2000, env: shell.environ() })
     return zoneName(link.stdout.trim())
   } catch (e: shell.TimedOut) {
     return ""

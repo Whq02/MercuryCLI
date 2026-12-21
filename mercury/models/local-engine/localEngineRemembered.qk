@@ -32,18 +32,20 @@ function readStoreStrict(): RememberedFile uses files, shell fails RememberedUnr
   const listed = wirecore.at(parsed, "ports")
   if (listed != null && listed.kind == "list") {
     for (const port of listed.list) {
-      if (port != null && port.kind == "int" && port.int > 0 && port.int < 65536) {
-        ports.push(port.int)
+      if (port == null || port.kind != "int" || !(port.int > 0) || !(port.int < 65536)) {
+        continue
       }
+      ports.push(port.int)
     }
   }
   let windows: Map<string, int> = new Map()
   const kept = wirecore.at(parsed, "windows")
   if (kept != null && kept.kind == "map") {
     for (const [repo, window] of kept.map) {
-      if (window != null && window.kind == "int" && window.int > 0) {
-        windows.set(repo, window.int)
+      if (window == null || window.kind != "int" || !(window.int > 0)) {
+        continue
       }
+      windows.set(repo, window.int)
     }
   }
   return { version: 1, ports, windows }

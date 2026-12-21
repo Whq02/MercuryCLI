@@ -34,9 +34,10 @@ function grantedUnder(config: Map<string, json.Value>, keys: string[]): bool {
   }
   for (const key of keys) {
     const accepted = wirecore.at(projects.map.get(key), "hasTrustDialogAccepted")
-    if (accepted != null && accepted.kind == "bool" && accepted.bool) {
-      return true
+    if (accepted == null || accepted.kind != "bool" || !accepted.bool) {
+      continue
     }
+    return true
   }
   return false
 }

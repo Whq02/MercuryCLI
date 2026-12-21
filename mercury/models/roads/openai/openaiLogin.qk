@@ -78,7 +78,7 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
     }
     SignInFlow.say(OPENAI_VISIT_WORDS)
     SignInFlow.say(authorizeUrl)
-    SignInFlow.say(`or paste the redirected URL here and press Enter. Quicksilver waits 10 minutes; ${product.binaryName()} auth login openai --device uses a device code instead.`)
+    SignInFlow.say(`or paste the redirected URL here and press Enter. Mercury waits 10 minutes; ${product.binaryName()} auth login openai --device uses a device code instead.`)
   }
   authCodeListener.openBrowser(authorizeUrl)
   let slot = signInResultSlot.provider("OpenAI", "/auth/callback", state, false)

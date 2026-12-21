@@ -148,9 +148,10 @@ function latestRunHere(from: string): pythonTests.TestRunRecord | null uses file
   let newest: pythonTests.TestRunRecord | null = null
   for (const sub of projectRunners.discoverSubPackages(from)) {
     const record = pythonTests.latestRun(paths.join(filesPath.style(), from, sub.dir))
-    if (record != null && (newest == null || record.startedAt > newest.startedAt)) {
-      newest = record
+    if (record == null || !(newest == null || record.startedAt > newest.startedAt)) {
+      continue
     }
+    newest = record
   }
   return newest
 }
@@ -162,9 +163,10 @@ function runHere(id: string, from: string): pythonTests.TestRunRecord | null use
   }
   for (const sub of projectRunners.discoverSubPackages(from)) {
     const record = pythonTests.getRun(id, paths.join(filesPath.style(), from, sub.dir))
-    if (record != null) {
-      return record
+    if (record == null) {
+      continue
     }
+    return record
   }
   return null
 }
@@ -1119,9 +1121,10 @@ function compareCall(input: Input, here: string): Operation uses files, shell, c
     let recordedRuns: pythonTests.TestRunRecord[] = []
     for (const row of pythonTests.listRuns(later.cwd)) {
       const run = pythonTests.getRun(row.id, later.cwd)
-      if (run != null) {
-        recordedRuns.push(run)
+      if (run == null) {
+        continue
       }
+      recordedRuns.push(run)
     }
     const picked = runComparison.pickBaseline(later, recordedRuns)
     if (picked.none != "") {

@@ -146,9 +146,10 @@ function withoutNullKeys(value: json.Value): json.Value {
   }
   let out: Map<string, json.Value> = new Map()
   for (const [key, inner] of value.map) {
-    if (inner != null) {
-      out.set(key, inner)
+    if (inner == null) {
+      continue
     }
+    out.set(key, inner)
   }
   return { kind: "map", map: out }
 }

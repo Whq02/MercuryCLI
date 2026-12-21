@@ -65,7 +65,7 @@ function revisit(tree: schema.Tree, mut table: schema.Table, retry: int[], float
     if (first == words.length || (words[first] >> 24) != tok || (words[first] & 16777215) != lex.LC) { continue }
     t.error = ""
     lexer.body(t, unit, first)
-    t.nodes[fn].kids[3] = stmtparse.block(t)
+    t.nodes[fn].kids[3] = stmtparse.routine(t)
     if (t.error != "") { continue }
     for (const param of t.nodes[t.nodes[fn].kids[0]].kids) {
       if (t.changing.has(t.nodes[param].tok)) { t.nodes[param].tag = tag.MUT_PARAM }
@@ -831,26 +831,27 @@ function implied(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, value
   let shaped = -1
   for (const each of listed) {
     const decl = b.symbols.get(t.types[t.nodes[each].ty])
-    if (decl != null) {
-      const arms = ast.typeDeclArms(t, decl)
-      let fits = listed.length == 1
-      for (const arm of arms) {
-        const name = records.discriminant(t, arm)
-        const kind = records.find(t, t.nodes[value].kids, name)
-        const field = records.find(t, t.nodes[arm].kids, name)
-        const label = field < 0 ? -1 : t.nodes[field].kids[0]
-        fits = fits || kind >= 0 && label >= 0 && t.nodes[label].tag == tag.KIND_TYPE && records.spells(t, label, t.nodes[kind].kids[0])
-      }
-      if (fits) {
-        chosen = chosen == -1 ? each : -2
-      }
-      let alike = arms.length == 1 && t.nodes[arms[0]].kids.length == t.nodes[value].kids.length
-      for (const entry of t.nodes[value].kids) {
-        alike = alike && records.find(t, t.nodes[arms[0]].kids, t.nodes[entry].text) >= 0
-      }
-      if (alike) {
-        shaped = shaped == -1 || shaped >= 0 && t.nodes[shaped].ty == t.nodes[each].ty ? each : -2
-      }
+    if (decl == null) {
+      continue
+    }
+    const arms = ast.typeDeclArms(t, decl)
+    let fits = listed.length == 1
+    for (const arm of arms) {
+      const name = records.discriminant(t, arm)
+      const kind = records.find(t, t.nodes[value].kids, name)
+      const field = records.find(t, t.nodes[arm].kids, name)
+      const label = field < 0 ? -1 : t.nodes[field].kids[0]
+      fits = fits || kind >= 0 && label >= 0 && t.nodes[label].tag == tag.KIND_TYPE && records.spells(t, label, t.nodes[kind].kids[0])
+    }
+    if (fits) {
+      chosen = chosen == -1 ? each : -2
+    }
+    let alike = arms.length == 1 && t.nodes[arms[0]].kids.length == t.nodes[value].kids.length
+    for (const entry of t.nodes[value].kids) {
+      alike = alike && records.find(t, t.nodes[arms[0]].kids, t.nodes[entry].text) >= 0
+    }
+    if (alike) {
+      shaped = shaped == -1 || shaped >= 0 && t.nodes[shaped].ty == t.nodes[each].ty ? each : -2
     }
   }
   if (chosen == -1) {

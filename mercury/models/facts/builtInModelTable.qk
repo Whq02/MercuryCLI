@@ -66,9 +66,10 @@ function mirrorFamilyOf(word: string): ModelFamily | null {
       continue
     }
     const target = familyWordOf(canonical)
-    if (target != null && target != word && isFamily(target)) {
-      return target
+    if (target == null || target == word || !isFamily(target)) {
+      continue
     }
+    return target
   }
   return null
 }
@@ -110,9 +111,10 @@ function firstPartyFamilyWords(): string[] {
   let words: string[] = ["fable", "opus", "sonnet", "haiku"]
   for (const config of ALL_MODEL_CONFIGS) {
     const word = familyWordOf(config.firstParty)
-    if (word != null && !words.includes(word) && mirrorFamilyOf(word) != null) {
-      words.push(word)
+    if (word == null || words.includes(word) || mirrorFamilyOf(word) == null) {
+      continue
     }
+    words.push(word)
   }
   return words
 }

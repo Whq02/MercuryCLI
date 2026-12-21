@@ -132,9 +132,10 @@ function dispatch(name: string, url: string, event: string, data: string) uses f
     return
   }
   const conn = mcpClient.connection(name)
-  if (conn != null) {
-    exchange(conn, elicitationHandler.answered(method, json.stringify(id)), "", 30000, null)
+  if (conn == null) {
+    return
   }
+  exchange(conn, elicitationHandler.answered(method, json.stringify(id)), "", 30000, null)
 }
 
 function reader(name: string, url: string, headers: Map<string, string>): int uses files, shell, network, clock, random, secrets {
@@ -252,7 +253,10 @@ door function takeLink(name: string): Link | null {
 function close(name: string) uses network {
   const held = takeLink(name)
   let lines = held?.lines
-  if (lines != null) network.stop(lines)
+  if (lines == null) {
+    return
+  }
+  network.stop(lines)
 }
 
 function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
@@ -363,9 +367,10 @@ function served(name: string, data: string) uses files, shell, network, clock, r
     return
   }
   const conn = mcpClient.connection(name)
-  if (conn != null) {
-    mcpHttp.exchange(conn, elicitationHandler.answered(method, json.stringify(id)), "", 30000, null)
+  if (conn == null) {
+    return
   }
+  mcpHttp.exchange(conn, elicitationHandler.answered(method, json.stringify(id)), "", 30000, null)
 }
 
 function standalone(name: string, url: string, headers: Map<string, string>): int uses files, shell, network, clock, random, secrets {
@@ -408,8 +413,9 @@ function listenHttp(conn: mcpClient.Conn) uses files, shell, network, clock, ran
 
 function unlisten(name: string) uses network {
   let lines = listenedLines(name)
-  if (lines != null) {
-    network.stop(lines)
-    listened(name, null)
+  if (lines == null) {
+    return
   }
+  network.stop(lines)
+  listened(name, null)
 }

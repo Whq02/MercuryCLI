@@ -114,9 +114,10 @@ function promptTexts(payload: json.Value): string[] {
   if (content != null && content.kind == "list") {
     for (const block of content.list) {
       const text = wirecore.at(block, "text")
-      if (wirecore.text(block, "kind") == "text" && text != null && text.kind == "string" && !text.string.startsWith(isolationNote.GROUND_NOTE_MARK)) {
-        texts.push(text.string)
+      if (wirecore.text(block, "kind") != "text" || text == null || text.kind != "string" || text.string.startsWith(isolationNote.GROUND_NOTE_MARK)) {
+        continue
       }
+      texts.push(text.string)
     }
   }
   return texts
@@ -196,9 +197,10 @@ function firstField(head: string, field: string): json.Value {
       continue
     }
     const record = wirecore.parse(lines[i])
-    if (record != null && record.kind == "map" && record.map.has(field)) {
-      return wirecore.at(record, field)
+    if (record == null || record.kind != "map" || !record.map.has(field)) {
+      continue
     }
+    return wirecore.at(record, field)
   }
   return null
 }

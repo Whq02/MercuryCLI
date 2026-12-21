@@ -122,9 +122,10 @@ door function heard(key: string, held: localWindow.LocalRunnerKnobs | null) {
   if (recent?.key != key) {
     recent = null
   }
-  if (held != null) {
-    sent.set(key, held)
+  if (held == null) {
+    return
   }
+  sent.set(key, held)
 }
 
 door function wasServed(key: string): bool {
@@ -194,18 +195,20 @@ door function spawnCeiling(token: int): int uses clock {
 
 function cancelInFlight(reason: string) uses files, shell, clock, random, screen {
   const was = takeFlight()
-  if (was != null) {
-    cut(was.ceiling)
-    cut(was.token)
-    log(`warm of ${was.wireModel} cancelled: ${reason}`)
+  if (was == null) {
+    return
   }
+  cut(was.ceiling)
+  cut(was.token)
+  log(`warm of ${was.wireModel} cancelled: ${reason}`)
 }
 
 function stopClock(reason: string) uses files, shell, clock, random, screen {
   const was = takeClock()
-  if (was != null) {
-    log(`keep-alive clock for ${was} stopped: ${reason}`)
+  if (was == null) {
+    return
   }
+  log(`keep-alive clock for ${was} stopped: ${reason}`)
 }
 
 function heldKnobsFor(record: localDiscovery.LocalModelRecord): localWindow.LocalRunnerKnobs | null {
@@ -322,7 +325,7 @@ function warm(record: localDiscovery.LocalModelRecord, model: string) uses files
     log(`warm of ${record.id} failed: ${callModelRouter.words(e)}`)
     return
   }
-  const request: dialog.Request = { ...useChatSession.briefed(opened.selector, ""), history: [{ role: "user", parts: [dialog.text(LOCAL_WARM_USER_SEED)] }], maxOutput: LOCAL_WARM_NUM_PREDICT, effort: state.effort, querySource: "warm" }
+  const request: dialog.Request = { ...useChatSession.briefed(opened.selector, null), history: [{ role: "user", parts: [dialog.text(LOCAL_WARM_USER_SEED)] }], maxOutput: LOCAL_WARM_NUM_PREDICT, effort: state.effort, querySource: "warm" }
   log(`warming ${record.id}: ${request.tools.length} tools, num_predict=${LOCAL_WARM_NUM_PREDICT}`)
   const token = spawnWarm(key, record, opened.target, request, startedAt)
   const ceiling = spawnCeiling(token)

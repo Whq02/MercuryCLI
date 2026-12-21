@@ -44,9 +44,10 @@ function lineOf(messages: string[], file: string): int | null uses files {
   for (const m of messages) {
     const clean = regex.replace(ANSI, m, "")
     const hit = regex.find(re, clean, 0)
-    if (hit != null) {
-      return int(regex.group(hit, clean, 1) ?? "")
+    if (hit == null) {
+      continue
     }
+    return int(regex.group(hit, clean, 1) ?? "")
   }
   return null
 }
@@ -231,11 +232,12 @@ function parseGoTestJson(text: string): ReporterRead | null {
       let at: int | null = null
       for (const l of row.output) {
         const m = regex.find(GO_LOCATION, l, 0)
-        if (m != null) {
-          file = regex.group(m, l, 1)
-          at = int(regex.group(m, l, 2) ?? "")
-          break
+        if (m == null) {
+          continue
         }
+        file = regex.group(m, l, 1)
+        at = int(regex.group(m, l, 2) ?? "")
+        break
       }
       let parts: string[] = []
       for (const l of row.output) {
@@ -262,11 +264,12 @@ function parseGoTestJson(text: string): ReporterRead | null {
     let at: int | null = null
     for (const l of row.output) {
       const m = regex.find(GO_LOCATION, l, 0)
-      if (m != null) {
-        file = regex.group(m, l, 1)
-        at = int(regex.group(m, l, 2) ?? "")
-        break
+      if (m == null) {
+        continue
       }
+      file = regex.group(m, l, 1)
+      at = int(regex.group(m, l, 2) ?? "")
+      break
     }
     const message = row.output.map(l => l.trim()).filter(l => l != "" && !regex.test(GO_PACKAGE_LINE, l)).join(pythonTests.JOINER)
     rows.push({ id, outcome: "errored", file, line: at, message: message != "" ? message.slice(0, MESSAGE_CAP) : null })

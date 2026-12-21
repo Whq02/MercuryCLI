@@ -27,11 +27,11 @@ function resolvePermissions(opts: Map<string, string[]>, runMode: bool): string 
   const allowDangerousSkip = commandLine.on(opts, "allowSovereign")
   const sovereignAvailable = allowDangerousSkip || !runMode
   if (sovereignFlag && explicitMode != null && !permissionMode.modeBypassesPermissions(permissionMode.permissionModeFromString(explicitMode))) {
-    return `mercury run: --sovereign conflicts with --mode ${explicitMode}; choose one permission posture`
+    return `${product.binaryName()} run: --sovereign conflicts with --mode ${explicitMode}; choose one permission posture`
   }
   if ((sovereignFlag || explicitMode == "sovereign" || allowDangerousSkip) && permissionSetup.isSovereignDisabled()) {
     const word = sovereignFlag ? "--sovereign" : (explicitMode == "sovereign" ? "--mode sovereign" : "--allow-sovereign")
-    return `mercury run: ${word} is disabled by permissions policy`
+    return `${product.binaryName()} run: ${word} is disabled by permissions policy`
   }
   const resolved = permissionSetup.initialPermissionModeFromCLI(explicitMode, dangerouslySkipPermissions, !runMode)
   const removed = permissionSetup.removedModeAsked(explicitMode)

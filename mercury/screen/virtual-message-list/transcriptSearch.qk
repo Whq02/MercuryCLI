@@ -32,9 +32,10 @@ function stripSystemReminders(text: string): string {
 function strings(input: json.Value, key: string): string[] {
   let out: string[] = []
   for (const entry of wirecore.list(input, key)) {
-    if (entry != null && entry.kind == "string" && entry.string != "") {
-      out.push(entry.string)
+    if (entry == null || entry.kind != "string" || entry.string == "") {
+      continue
     }
+    out.push(entry.string)
   }
   return out
 }
@@ -130,9 +131,10 @@ function facetsOf(row: Messages.Row): Facets {
       }
     }
     const result = member.result
-    if (result != null && result.kind == "result" && result.failed) {
-      facets.failed = true
+    if (result == null || result.kind != "result" || !result.failed) {
+      continue
     }
+    facets.failed = true
   }
   return facets
 }

@@ -81,9 +81,10 @@ function watchReceipts(history: dialog.Turn[], now: int): WatchReceipt[] {
       }
       const m = regex.find(STARTED_TASK, part.text, 0)
       const taskId = m == null ? null : regex.group(m, part.text, 1)
-      if (taskId != null) {
-        receipts.push({ toolUseId: part.id, taskId, description: launch.description, command: launch.command, persistent: launch.persistent, armedAt: launch.armedAt })
+      if (taskId == null) {
+        continue
       }
+      receipts.push({ toolUseId: part.id, taskId, description: launch.description, command: launch.command, persistent: launch.persistent, armedAt: launch.armedAt })
     }
   }
   return receipts
@@ -150,15 +151,17 @@ function readSettled(text: string, mut settled: string[]) {
       continue
     }
     const quoted = wirecore.parse(regex.group(m, text, 1) ?? "")
-    if (quoted != null && quoted.kind == "string" && quoted.string != "") {
-      settled.push(quoted.string)
+    if (quoted == null || quoted.kind != "string" || quoted.string == "") {
+      continue
     }
+    settled.push(quoted.string)
   }
   for (const m of regex.all(DEAD_SHELL, text)) {
     const taskId = regex.group(m, text, 1)
-    if (taskId != null && taskId != "") {
-      settled.push(taskId)
+    if (taskId == null || taskId == "") {
+      continue
     }
+    settled.push(taskId)
   }
   for (const m of regex.all(DEAD_SHELLS, text)) {
     for (const taskId of (regex.group(m, text, 1) ?? "").split(", ")) {

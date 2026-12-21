@@ -10,9 +10,10 @@ function chordsIn(blocks: keysTypes.KeybindingBlock[], mut into: string[]) {
         continue
       }
       const key = canonical(chord)
-      if (key != null && !into.includes(key)) {
-        into.push(key)
+      if (key == null || into.includes(key)) {
+        continue
       }
+      into.push(key)
     }
   }
 }

@@ -39,9 +39,10 @@ function priorTurnCount(history: dialog.Turn[]): int {
 function recordedModelOf(history: dialog.Turn[]): string {
   for (let i = history.length - 1; i >= 0; i -= 1) {
     const model = history[i].model
-    if (history[i].role == "assistant" && model != null && model != "") {
-      return model
+    if (history[i].role != "assistant" || model == null || model == "") {
+      continue
     }
+    return model
   }
   return ""
 }
@@ -138,10 +139,10 @@ function claimSession(params: wireMethods.ClaimParams): json.Value uses files, s
     const refusal = refusedClaim("claim refused — this runner already carries a session identity")
     fail refusal
   }
-  const error = takeSessionWriter.take(record)
-  if (error != null) {
+  const why = takeSessionWriter.take(record)
+  if (why != null) {
     runnerPorts.settlingAs(false)
-    const refusal = refusedClaim(error)
+    const refusal = wireErrors.refused(why.words, why.kind, new Map())
     fail refusal
   }
   const boundAt = clock.now()

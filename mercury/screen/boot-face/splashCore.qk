@@ -1073,9 +1073,10 @@ function composeBootMenu(core: Core, cols: int, rowsAvail: int, m: BootMenuData)
   if (cols >= 110 && !menuBelowFloor(cols, rowsAvail)) {
     for (const withHead of [true, false]) {
       const w = composeBootMenuWide(core, cols, rowsAvail, m, withHead)
-      if (w != null && w.lines.length <= rowsAvail) {
-        return w
+      if (w == null || !(w.lines.length <= rowsAvail)) {
+        continue
       }
+      return w
     }
   }
   return composeBootMenuClassic(core, cols, rowsAvail, m)
@@ -1454,13 +1455,14 @@ function composeBootMenuClassic(core: Core, cols: int, rowsAvail: int, m: BootMe
     listEntry.push(i)
     listLines.push(line)
     const warn = row.warn
-    if (warn != null && warn != "") {
-      listEntry.push(-1)
-      listLines.push("  " + paint(core, AMBERC) + "\u{25b2} " + warn + R)
+    if (warn == null || warn == "") {
+      continue
     }
+    listEntry.push(-1)
+    listLines.push("  " + paint(core, AMBERC) + "\u{25b2} " + warn + R)
   }
   const override = m.detailOverride
-  const noticeText = m.detailOverrideWhole ?? (override != null && m.detailOverrideConfirms ? override.filter(s => s != "").join(" ") : m.noticeLine ?? "")
+  const noticeText = m.detailOverrideWhole ?? (override != null && m.detailOverrideConfirms ? override.filter(s => s != "").join("\n") : m.noticeLine ?? "")
   const noticeW = max(20, cols - 4)
   const overList = m.detailOverrideOverList
   const searchRows = m.search != null ? 1 : 0
@@ -1468,15 +1470,17 @@ function composeBootMenuClassic(core: Core, cols: int, rowsAvail: int, m: BootMe
   let cutToEnd: string[] = []
   const noticeOver = (endOnly: bool): string[] => {
     let out: string[] = []
-    for (const l of wrapWords(noticeText, noticeW)) {
-      if (vis(l) <= noticeW) {
-        out.push(l)
-      } else if (!endOnly) {
-        out = [...out, ...splitHardVis(l, noticeW)]
-      } else {
-        const kept = "\u{2026}" + endVis(l, noticeW - 1)
-        cutToEnd.push(kept)
-        out.push(kept)
+    for (const part of noticeText.split("\n")) {
+      for (const l of wrapWords(part, noticeW)) {
+        if (vis(l) <= noticeW) {
+          out.push(l)
+        } else if (!endOnly) {
+          out = [...out, ...splitHardVis(l, noticeW)]
+        } else {
+          const kept = "\u{2026}" + endVis(l, noticeW - 1)
+          cutToEnd.push(kept)
+          out.push(kept)
+        }
       }
     }
     return out

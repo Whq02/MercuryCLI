@@ -6,9 +6,10 @@ const NONE_RUNNING_TIMEOUT_MS = 2000
 
 function localReceipt(mut state: AppStateStore.AppState) {
   const line = crewFacts.crewStillRunningLine(crewFacts.crewRunning(crewFacts.crewmatesOf(state.crew)).length)
-  if (line != null) {
-    state.notices.push({ at: state.history.length + 2 * state.live.round, level: "warning", text: line, crewRunning: true })
+  if (line == null) {
+    return
   }
+  state.notices.push({ at: state.history.length + 2 * state.live.round, level: "warning", text: line, crewRunning: true })
 }
 
 function interruptFocusedTurn(now: int): bool uses files, shell, network, clock, random {

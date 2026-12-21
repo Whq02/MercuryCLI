@@ -72,10 +72,11 @@ function typecheckCommand(cwd: string): string uses files {
     const scripts = wirecore.at(pkg, "scripts")
     for (const candidate of ["typecheck", "type-check", "check-types", "tsc"]) {
       const script = wirecore.at(scripts, candidate)
-      if (script != null && script.kind == "string") {
-        const bun = folders.exists(paths.join(system, cwd, "bun.lock")) || folders.exists(paths.join(system, cwd, "bun.lockb"))
-        return `${bun ? "bun run" : "npm run"} ${candidate}`
+      if (script == null || script.kind != "string") {
+        continue
       }
+      const bun = folders.exists(paths.join(system, cwd, "bun.lock")) || folders.exists(paths.join(system, cwd, "bun.lockb"))
+      return `${bun ? "bun run" : "npm run"} ${candidate}`
     }
   } catch (e: json.BadJson | FileError) {
     return "npx tsc --noEmit"

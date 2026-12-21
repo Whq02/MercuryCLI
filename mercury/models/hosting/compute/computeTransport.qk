@@ -41,20 +41,22 @@ function runnerSshArgs(target: hostSsh.SshTarget): string[] uses files, shell fa
 }
 
 function cloudChildEnv(): Map<string, string> uses files, shell {
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("own")
   let child: Map<string, string> = new Map()
   for (const name of ["PATH", "HOME", "USERPROFILE", "SSH_AUTH_SOCK"]) {
     const value = env.get(name)
-    if (value != null && (name != "SSH_AUTH_SOCK" || value != "")) {
-      child.set(name, value)
+    if (value == null || !(name != "SSH_AUTH_SOCK" || value != "")) {
+      continue
     }
+    child.set(name, value)
   }
   if (files.system() == "windows") {
     for (const name of WINDOWS_PROCESS_ENV) {
       const value = env.get(name)
-      if (value != null) {
-        child.set(name, value)
+      if (value == null) {
+        continue
       }
+      child.set(name, value)
     }
   }
   return child

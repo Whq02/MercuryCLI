@@ -4,6 +4,78 @@ door function user(name: string): int uses shell fails system.Missing {
   return windowNative.symbol("user32.dll", name)
 }
 
+type Held = { handle: int, at: int, size: int }
+
+door function clipboardText(most: int | null): string | null uses shell fails system.Missing {
+  const held = holding(13)
+  if (held == null) {
+    return null
+  }
+  const units = held.size / 2
+  const text = windowNative.unicode(held.at, most == null ? units : Math.min(units, most))
+  letGo(held)
+  return text
+}
+
+door function clipboardBytes(format: int): string | null uses shell fails system.Missing {
+  const held = holding(format)
+  if (held == null) {
+    return null
+  }
+  const bytes = system.read(held.at, held.size)
+  letGo(held)
+  return bytes
+}
+
+door function clipboardSetText(text: string): bool uses shell fails system.Missing {
+  if (system.call(user("OpenClipboard"), "p>i", [0]) == 0) {
+    return false
+  }
+  system.call(user("EmptyClipboard"), ">i", [])
+  const wide = windowNative.wide(text)
+  const size = 2 * (text.length + 1)
+  const handle = system.call(windowNative.symbol("kernel32.dll", "GlobalAlloc"), "pp>p", [2, size])
+  const at = handle == 0 ? 0 : system.call(windowNative.symbol("kernel32.dll", "GlobalLock"), "p>p", [handle])
+  if (at != 0) {
+    system.call(windowNative.symbol("msvcrt.dll", "memcpy"), "ppp>p", [at, wide, size])
+    system.call(windowNative.symbol("kernel32.dll", "GlobalUnlock"), "p>i", [handle])
+  }
+  const set = at != 0 && system.call(user("SetClipboardData"), "pp>p", [13, handle]) != 0
+  if (!set && handle != 0) {
+    system.call(windowNative.symbol("kernel32.dll", "GlobalFree"), "p>p", [handle])
+  }
+  system.call(user("CloseClipboard"), ">i", [])
+  system.release(wide)
+  return set
+}
+
+door function clipboardHolds(format: int): bool uses shell fails system.Missing {
+  return system.call(user("IsClipboardFormatAvailable"), "p>i", [format]) != 0
+}
+
+door function consoleFront(): bool uses shell fails system.Missing {
+  const console = system.call(windowNative.symbol("kernel32.dll", "GetConsoleWindow"), ">p", [])
+  return console != 0 && system.call(user("GetForegroundWindow"), ">p", []) == console
+}
+
+door function holding(format: int): Held | null uses shell fails system.Missing {
+  if (system.call(user("OpenClipboard"), "p>i", [0]) == 0) {
+    return null
+  }
+  const handle = system.call(user("GetClipboardData"), "p>p", [format])
+  const at = handle == 0 ? 0 : system.call(windowNative.symbol("kernel32.dll", "GlobalLock"), "p>p", [handle])
+  if (at == 0) {
+    system.call(user("CloseClipboard"), ">i", [])
+    return null
+  }
+  return { handle, at, size: system.call(windowNative.symbol("kernel32.dll", "GlobalSize"), "p>p", [handle]) }
+}
+
+door function letGo(held: Held) uses shell fails system.Missing {
+  system.call(windowNative.symbol("kernel32.dll", "GlobalUnlock"), "p>i", [held.handle])
+  system.call(user("CloseClipboard"), ">i", [])
+}
+
 door function gdi(name: string): int uses shell fails system.Missing {
   return windowNative.symbol("gdi32.dll", name)
 }

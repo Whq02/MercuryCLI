@@ -55,9 +55,10 @@ function remoteRulePatterns(rules: permissions.ToolPermissionContext): string[] 
           continue
         }
         const content = permissionRuleParser.permissionRuleValueFromString(rule).ruleContent
-        if (content != null) {
-          patterns.push(...ruleBraces.expandRuleBraces(content, true))
+        if (content == null) {
+          continue
         }
+        patterns.push(...ruleBraces.expandRuleBraces(content, true))
       }
     }
   }
@@ -69,9 +70,10 @@ function resolveNames(rules: permissions.ToolPermissionContext, authority: targe
   named.set(target.authorityText(authority), authority)
   for (const pattern of remoteRulePatterns(rules)) {
     const strict = target.remoteRuleAuthority(pattern)
-    if (strict != null) {
-      named.set(target.authorityText(strict), strict)
+    if (strict == null) {
+      continue
     }
+    named.set(target.authorityText(strict), strict)
   }
   for (const one of named.values()) {
     try {
@@ -101,9 +103,10 @@ function remoteValidation(written: string, also: string | null, toolType: string
   }
   for (const form of also == null ? [written] : [written, also]) {
     const denied = filesystem.matchingRuleForInput(form, rules, toolType, "deny")
-    if (denied != null) {
-      return { result: false, message: ruleReason.ruleSentence(`${verb} ${written.trim()}`, "deny", denied), errorCode: 1 }
+    if (denied == null) {
+      continue
     }
+    return { result: false, message: ruleReason.ruleSentence(`${verb} ${written.trim()}`, "deny", denied), errorCode: 1 }
   }
   return { result: true, message: "", errorCode: 0 }
 }
@@ -209,9 +212,10 @@ function gate(toolName: string, t: target.RemoteTarget, toolType: string, rules:
     if (here) {
       for (const form of forms) {
         const floor = filesystem.remoteFloorRefusal(form, toolType, rules, true)
-        if (floor != null) {
-          fail RemoteRefused { message: floor }
+        if (floor == null) {
+          continue
         }
+        fail RemoteRefused { message: floor }
       }
     }
     if (!ruled) {
@@ -252,9 +256,10 @@ function narrowedTo(rules: permissions.ToolPermissionContext): permissions.ToolP
 
 function refusedForms(rules: permissions.ToolPermissionContext, here: bool, forms: string[]): bool uses files, shell {
   for (const form of forms) {
-    if (filesystem.remoteFloorRefusal(form, "read", rules, here) != null) {
-      return true
+    if (filesystem.remoteFloorRefusal(form, "read", rules, here) == null) {
+      continue
     }
+    return true
   }
   const denies = filesystem.ruleMatcherFor(rules, "read", "deny", null)
   if (denies != null && forms.some(form => filesystem.matchRules(denies, form, false).length > 0)) {
@@ -601,9 +606,10 @@ function remoteMirror(toolName: string, written: string, rules: permissions.Tool
   for (const forms of gated.spellings) {
     for (const form of forms) {
       const parsed = target.parseRemotePath(form)
-      if (parsed != null) {
-        spellings.push(parsed)
+      if (parsed == null) {
+        continue
       }
+      spellings.push(parsed)
     }
   }
   const home = homeOf(t.authority)
@@ -750,11 +756,12 @@ function folderOf(local: string, mut madeFolders: string[]) uses files {
 
 function stamp(mirror: RemoteMirror, path: string) uses files {
   const entry = mirror.held.get(path)
-  if (entry != null && entry.leaf.mtimeMs > 0) {
-    try {
-      files.setTimes(entry.local, entry.leaf.mtimeMs * 1000000, entry.leaf.mtimeMs * 1000000)
-    } catch {
-    }
+  if (entry == null || !(entry.leaf.mtimeMs > 0)) {
+    return
+  }
+  try {
+    files.setTimes(entry.local, entry.leaf.mtimeMs * 1000000, entry.leaf.mtimeMs * 1000000)
+  } catch {
   }
 }
 
@@ -778,9 +785,10 @@ function remotesOf(mirror: RemoteMirror, locals: string[]): string[] {
   let out: string[] = []
   for (const local of locals) {
     const remote = mirror.remoteOf.get(unicodeNormalize.normalize(local, "NFC"))
-    if (remote != null && !out.includes(remote)) {
-      out.push(remote)
+    if (remote == null || out.includes(remote)) {
+      continue
     }
+    out.push(remote)
   }
   return out
 }
@@ -793,9 +801,10 @@ function mirrorMatching(mirror: RemoteMirror, ignoreCase: bool, literal: bool, m
   let out: string[] = []
   for (const path of found) {
     const kept = mirror.held.get(path)
-    if (kept != null) {
-      out.push(kept.local)
+    if (kept == null) {
+      continue
     }
+    out.push(kept.local)
   }
   return out
 }
@@ -807,10 +816,11 @@ function mirrorPull(mut mirror: RemoteMirror, local: string[], whole: string[]):
   let locals: string[] = []
   for (const path of wanted) {
     const kept = mirror.held.get(path)
-    if (kept != null) {
-      asked.push({ path, sniff: kept.leaf.size > SNIFFED_ABOVE && !wholes.includes(path) })
-      locals.push(kept.local)
+    if (kept == null) {
+      continue
     }
+    asked.push({ path, sniff: kept.leaf.size > SNIFFED_ABOVE && !wholes.includes(path) })
+    locals.push(kept.local)
   }
   const got = ops.remoteCat(mirror.authority, asked, index => locals[index])
   mirror.fetched = mirror.fetched.concat(wanted)

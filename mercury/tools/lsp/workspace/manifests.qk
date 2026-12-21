@@ -71,9 +71,10 @@ function nodeManifest(mut target: Unit, file: string, source: string) uses files
     if (references != null && references.kind == "list") {
       for (const reference of references.list) {
         const path = jsonvalue.textOf(jsonvalue.mapOf(reference).get("path") ?? null)
-        if (path != null) {
-          target.deps.push(placed(resolve(target.dir, path.endsWith(".json") ? paths.dirname(style, path) : path)))
+        if (path == null) {
+          continue
         }
+        target.deps.push(placed(resolve(target.dir, path.endsWith(".json") ? paths.dirname(style, path) : path)))
       }
     }
     return

@@ -129,9 +129,10 @@ type QueueAck = { accepted: bool, reason?: string }
 function methodOf(name: string): sessionVerbs.RunnerFaceSpec | null {
   for (const row of sessionVerbs.SESSION_VERBS) {
     const face = row.runner
-    if (face != null && face.name == name) {
-      return face
+    if (face == null || face.name != name) {
+      continue
     }
+    return face
   }
   return null
 }
@@ -144,9 +145,10 @@ function methodsFrom(sender: "host" | "runner", kind: sessionVerbs.MethodKind | 
   let out: sessionVerbs.RunnerFaceSpec[] = []
   for (const row of sessionVerbs.SESSION_VERBS) {
     const face = row.runner
-    if (face != null && (face.from == sender || face.from == "both") && (kind == null || face.kind == kind)) {
-      out.push(face)
+    if (face == null || !(face.from == sender || face.from == "both") || !(kind == null || face.kind == kind)) {
+      continue
     }
+    out.push(face)
   }
   return out
 }
@@ -208,6 +210,7 @@ function paramsFit(name: string, params: json.Value): bool {
     case "schedule/edit": return v is ScheduleEditParams
     case "schedule/roster": return v is ScheduleRosterParams
     case "session/typing": return v is ClaimResult
+    case "session/window_environment": return nonEmpty(v, "session_id", 64) && jsonvalue.isMap(wirecore.at(v, "environment"))
     case "credentials/changed": return jsonvalue.isMap(v)
     case "extensions/changed": return jsonvalue.isMap(v)
     case "$/cancel_request": return positive(v, "request_id") && v is CancelRequestParams

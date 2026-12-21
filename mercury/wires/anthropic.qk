@@ -45,6 +45,52 @@ function normalizeAnthropicToolIds(history: dialog.Turn[]): dialog.Turn[] {
   return history.map(turn => ({ ...turn, parts: turn.parts.map(part => part.kind == "call" || part.kind == "result" ? { ...part, id: replacements.get(part.id) ?? part.id } : part) }))
 }
 
+type WireRow = { kind: "turn", at: int } | { kind: "reminder", at: int } | { kind: "change", step: dialog.ToolStep } | { kind: "effort", effort: string }
+
+function wireRows(r: dialog.Request, scoped: apiPlan.ScopedMessages): WireRow[] {
+  const turns = scoped.turns
+  const reminders = scoped.reminders
+  const changes = r.toolSteps ?? []
+  const steps = r.effortSteps ?? []
+  let rows: WireRow[] = []
+  let pending = 0
+  let replies = 0
+  for (let at = 0; at < turns.length; at += 1) {
+    const turn = turns[at]
+    if (turn.parts.length > 0) {
+      rows.push({ kind: "turn", at })
+    }
+    while (pending < reminders.length && reminders[pending].after == at) {
+      rows.push({ kind: "reminder", at: pending })
+      pending += 1
+    }
+    if (turn.role == "assistant" && turn.parts.length > 0) replies += 1
+    if (changes.length > 0 && turn.role == "user" && turn.parts.length > 0 && (at + 1 == turns.length || turns[at + 1].role == "assistant")) {
+      for (const change of changes) {
+        if (change.beforeReply == replies) rows.push({ kind: "change", step: change })
+      }
+    }
+    for (const step of steps) {
+      if (step.after == at) rows.push({ kind: "effort", effort: step.effort })
+    }
+  }
+  return rows
+}
+
+function wireRowMessages(r: dialog.Request): int[] {
+  let out: int[] = []
+  let message = 0
+  for (const row of wireRows(r, apiPlan.scopeMessages(r.history, r.turnScope == true))) {
+    if (row.kind == "turn") {
+      out.push(message)
+      message += 1
+    } else {
+      out.push(-1)
+    }
+  }
+  return out
+}
+
 function body(r: dialog.Request, road: anthropicClient.Road): string fails dialog.Fault {
   let out: string[] = ["{\"model\":"]
   json.quote(r.model, out)
@@ -54,47 +100,33 @@ function body(r: dialog.Request, road: anthropicClient.Road): string fails dialo
   const head: dialog.CacheMarker | null = prefix == null ? null : prefix.head ?? null
   let gap = ""
   let sent = 0
-  const steps = r.effortSteps ?? []
   const scoped = apiPlan.scopeMessages(r.history, r.turnScope == true)
-  const reminders = scoped.reminders
-  let pending = 0
   const turns = normalizeAnthropicToolIds(scoped.turns)
-  const changes = r.toolSteps ?? []
-  let replies = 0
-  for (let at = 0; at < turns.length; at += 1) {
-    const turn = turns[at]
-    if (turn.parts.length > 0) {
+  for (const row of wireRows(r, scoped)) {
+    if (row.kind == "turn") {
+      const turn = turns[row.at]
       out.push(`${gap}{"role":"${turn.role}","content":[`)
       gap = ","
       for (let i = 0; i < turn.parts.length; i += 1) {
         out.push(i == 0 ? "" : ",")
         const mark = marker != null && marker.turn == sent && marker.part == i ? control(marker.cacheControl) : head != null && head.turn == sent && head.part == i ? control(head.cacheControl) : ""
         if (!wire(turn.parts[i], turn.role, i == 0 || turn.parts[i - 1].kind == "result", mark, r.deferral ?? "", out)) {
-          fail wirecore.fault("bad_request", `${r.model}: invalid ${turn.parts[i].kind} at message ${at + 1}, block ${i + 1}`)
+          fail wirecore.fault("bad_request", `${r.model}: invalid ${turn.parts[i].kind} at message ${row.at + 1}, block ${i + 1}`)
         }
       }
       out.push("]}")
       sent += 1
-    }
-    while (pending < reminders.length && reminders[pending].after == at) {
+    } else if (row.kind == "reminder") {
       out.push(",{\"role\":\"system\",\"clear_at\":\"next_user_message\",\"content\":[{\"type\":\"text\",\"text\":")
-      json.quote(reminders[pending].text, out)
+      json.quote(scoped.reminders[row.at].text, out)
       out.push("}]}")
-      pending += 1
-    }
-    if (turn.role == "assistant" && turn.parts.length > 0) replies += 1
-    if (changes.length > 0 && turn.role == "user" && turn.parts.length > 0 && (at + 1 == turns.length || turns[at + 1].role == "assistant")) {
-      for (const change of changes) {
-        if (change.beforeReply == replies && !toolChange(r, change, out)) {
-          fail wirecore.fault("bad_request", "invalid input schema for a tool")
-        }
+    } else if (row.kind == "change") {
+      if (!toolChange(r, row.step, out)) {
+        fail wirecore.fault("bad_request", "invalid input schema for a tool")
       }
-    }
-    for (const step of steps) {
-      if (step.after == at) {
-        out.push(`${gap}${messageEffort.messageEffortRow(step.effort)}`)
-        gap = ","
-      }
+    } else {
+      out.push(`${gap}${messageEffort.messageEffortRow(row.effort)}`)
+      gap = ","
     }
   }
   out.push("],\"system\":[")
@@ -223,7 +255,10 @@ function toolsMark(system: dialog.TextBlockParam[]): dialog.CacheControl | null 
 function toolList(r: dialog.Request, mark: dialog.CacheControl | null, mut out: string[]): bool {
   let last = -1
   for (let i = 0; i < r.tools.length; i += 1) {
-    if (mark != null && !(r.deferral == "block" && r.tools[i].deferred == true)) last = i
+    if (mark == null || (r.deferral == "block" && r.tools[i].deferred == true)) {
+      continue
+    }
+    last = i
   }
   const held = mark == null ? "" : control(mark)
   for (let i = 0; i < r.tools.length; i += 1) {
@@ -733,9 +768,10 @@ function transformationsOf(list: json.Value | null): dialog.InputTransformation[
   }
   for (const entry of list.list) {
     const kind = member(entry, "type")
-    if (kind != null && kind.kind == "string") {
-      out.push({ type: kind.string, path: text(member(entry, "path")), reason: text(member(entry, "reason")) })
+    if (kind == null || kind.kind != "string") {
+      continue
     }
+    out.push({ type: kind.string, path: text(member(entry, "path")), reason: text(member(entry, "reason")) })
   }
   return out
 }

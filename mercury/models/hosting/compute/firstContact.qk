@@ -19,7 +19,7 @@ function savedKey(name: string): string | null uses files, shell {
   const program = hostSsh.sshProgram("ssh-keygen") catch {
     return null
   }
-  const found = shell.run([program, "-l", "-F", name, "-f", knownHosts()], { timeout: 30000 }) catch {
+  const found = shell.run([program, "-l", "-F", name, "-f", knownHosts()], { timeout: 30000, env: shell.environ() }) catch {
     return null
   }
   if (found.code != 0) {
@@ -27,9 +27,10 @@ function savedKey(name: string): string | null uses files, shell {
   }
   for (const line of found.stdout.split("\n")) {
     const m = regex.find(SAVED_KEY, line, 0)
-    if (m != null) {
-      return `${regex.group(m, line, 1) ?? ""} ${regex.group(m, line, 2) ?? ""}`
+    if (m == null) {
+      continue
     }
+    return `${regex.group(m, line, 1) ?? ""} ${regex.group(m, line, 2) ?? ""}`
   }
   return null
 }

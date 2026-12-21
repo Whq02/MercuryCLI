@@ -302,10 +302,11 @@ function mapped(map: json.Value, key: string): string[] {
   let out: string[] = []
   for (const [pattern, value] of entriesOf(map)) {
     const middle = starred(pattern, key)
-    if (middle != null) {
-      for (const target of leaves(value)) {
-        out.push(target.split("*").join(middle))
-      }
+    if (middle == null) {
+      continue
+    }
+    for (const target of leaves(value)) {
+      out.push(target.split("*").join(middle))
     }
   }
   return out
@@ -331,9 +332,10 @@ function entryTargets(data: Map<string, json.Value>, subpath: string): string[] 
   let fields: string[] = []
   for (const field of ENTRY_FIELDS) {
     const value = data.get(field) ?? null
-    if (value != null && value.kind == "string") {
-      fields.push(value.string)
+    if (value == null || value.kind != "string") {
+      continue
     }
+    fields.push(value.string)
   }
   return targets.concat(fields, ["index"])
 }
@@ -504,9 +506,10 @@ function aliased(mut r: Resolver, graph: workspaceGraph.Graph, mut scope: worksp
         for (const target of row.targets) {
           const star = target.indexOf("*")
           const file = script(r, star < 0 ? target : target.slice(0, star) + middle + target.slice(star + 1))
-          if (file != null) {
-            files.push(file)
+          if (file == null) {
+            continue
           }
+          files.push(file)
         }
       }
       if (files.length > 0) {
@@ -514,12 +517,14 @@ function aliased(mut r: Resolver, graph: workspaceGraph.Graph, mut scope: worksp
       }
     }
     const base = found.base
-    if (base != null && base != "") {
-      const file = script(r, paths.join(filesPath.style(), base, specifier))
-      if (file != null) {
-        return [file]
-      }
+    if (base == null || base == "") {
+      continue
     }
+    const file = script(r, paths.join(filesPath.style(), base, specifier))
+    if (file == null) {
+      continue
+    }
+    return [file]
   }
   return []
 }
@@ -583,9 +588,10 @@ function python(r: Resolver, graph: workspaceGraph.Graph, from: string, specifie
   roots.push(graph.root)
   for (const root of unique(roots)) {
     const files = pythonModule(r, root, name)
-    if (files != null) {
-      return files
+    if (files == null) {
+      continue
     }
+    return files
   }
   return []
 }
@@ -602,9 +608,10 @@ function named(mut r: Resolver, graph: workspaceGraph.Graph, mut scope: workspac
   for (const unit of units) {
     for (const target of entryTargets(manifest(r, graph, scope, unit), subpath)) {
       const file = place(r, graph, unit, target)
-      if (file != null) {
-        files.push(file)
+      if (file == null) {
+        continue
       }
+      files.push(file)
     }
   }
   return { files: unique(files), unit: units[0] }

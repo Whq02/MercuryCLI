@@ -133,7 +133,7 @@ function seedConfig(home: string, root: string) uses files, shell fails Failed {
 }
 
 function childEnv(home: string, cols: int, rows: int): Map<string, string> uses files, shell {
-  let env = envStamps.scrubSessionEnvStamps(hostEnv.hostEnv()).env
+  let env = envStamps.scrubSessionEnvStamps(hostEnv.hostEnv("window")).env
   for (const name of ["MERCURY_HOME", "MERCURY_CONFIG_DIR", "QUICKSILVER_CONFIG_DIR"]) {
     env.delete(name)
   }

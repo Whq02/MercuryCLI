@@ -353,9 +353,10 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
       return ask == null || asked(ciQuestion(plan))
     }
     const progress = (event: rental.CloudRentalProgress) => {
-      if (ui != null) {
-        presentation.onProgress(ui, progressOf(event))
+      if (ui == null) {
+        return
       }
+      presentation.onProgress(ui, progressOf(event))
     }
     try {
       return cloudCi.runCloudCi(ciArgs, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put, confirm, onProgress: progress })
@@ -414,9 +415,10 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
       return ask == null || asked(agentQuestion(plan))
     }
     const progress = (event: rental.CloudRentalProgress) => {
-      if (ui != null) {
-        presentation.onProgress(ui, progressOf(event))
+      if (ui == null) {
+        return
       }
+      presentation.onProgress(ui, progressOf(event))
     }
     try {
       return cloudAgent.runCloudAgent(rest, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put, confirm, onProgress: progress })

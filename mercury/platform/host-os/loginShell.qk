@@ -8,10 +8,6 @@ function loginRunUsesProcessTreeCleanup(login: bool): bool uses files {
   return login && files.system() == "windows"
 }
 
-function snapshotPathNeedsShellProbe(): bool uses files {
-  return files.system() == "windows"
-}
-
 function argv0EnvAssignmentBody(argv0Name: string, quotedBinary: string, prepend: string): string | null uses files {
   return files.system() == "windows" ? `  ARGV0=${argv0Name} ${quotedBinary} ${prepend}"$@"` : null
 }

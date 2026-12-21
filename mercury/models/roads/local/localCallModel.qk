@@ -67,9 +67,10 @@ function nameOf(target: route.Target): string {
 function recordOf(target: route.Target): localDiscovery.LocalModelRecord | null {
   for (const record of localDiscovery.cachedLocalModels()) {
     const at = route.address(record.baseUrl)
-    if ((record.instanceId ?? record.id) == target.model && at != null && at.host == target.host && at.port == target.port) {
-      return record
+    if ((record.instanceId ?? record.id) != target.model || at == null || at.host != target.host || at.port != target.port) {
+      continue
     }
+    return record
   }
   return null
 }

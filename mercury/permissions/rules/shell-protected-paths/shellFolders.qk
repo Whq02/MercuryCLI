@@ -100,7 +100,7 @@ function foldersOnDisk(pattern: string): string[] uses files, shell, clock, rand
     if (next.length > FOLDER_CAP) {
       if (mercury == null) {
         mercury = storeHomes.mercuryHomes().concat(protectedFormsOf(envUtils.getMercuryHome()))
-        const env = hostEnv.hostEnv()
+        const env = hostEnv.hostEnv("window")
         home = protectedFormsOf(env.get("HOME")).concat(protectedFormsOf(env.get("USERPROFILE")), protectedFormsOf(filesPath.homedir()))
       }
       const ways: string[] = mercury == null ? [] : mercury
@@ -199,9 +199,10 @@ function foldersAfter(read: reading.ShellRead, at: int, cwd: string): FoldersRea
         continue
       }
       const named = layers.absolutePath(target, turnCwd, storeHomes.floorsWorld(turnCwd))
-      if (named != null) {
-        stayed.push(named)
+      if (named == null) {
+        continue
       }
+      stayed.push(named)
     }
   }
   if (stayed.length == 0) {
@@ -426,9 +427,10 @@ function returnedFolders(back: oldFolder.OldFolderReturn, read: reading.ShellRea
   }
   for (const one of read.commands) {
     const folder = one.cwd
-    if (folder != null && folder != "" && !out.includes(folder)) {
-      out.push(folder)
+    if (folder == null || folder == "" || out.includes(folder)) {
+      continue
     }
+    out.push(folder)
   }
   return out.slice(0, 8)
 }

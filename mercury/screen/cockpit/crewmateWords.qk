@@ -97,6 +97,10 @@ function operatorPlateName(name: string): string {
   return `you \u{2192} ${name}`
 }
 
+function mainPlateName(name: string): string {
+  return `${crew.LEAD} \u{2192} ${name}`
+}
+
 function operatorLinePlate(name: string): string {
   return `[${operatorPlateName(name)}]`
 }

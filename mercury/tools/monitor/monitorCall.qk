@@ -71,7 +71,7 @@ function monitorCall(given: json.Value, toolUseId: string, seat: string, route: 
   const windows = files.system() == "windows"
   const id = taskBase.generateTaskId("b")
   const outputFile = diskOutput.getTaskOutputPath(id)
-  let launch: shellExec.Launch = { kind: "shell", line: `cd /d "${shellExec.getShellCwd(seat)}" && ${command}`, env: null, pump: true }
+  let launch: shellExec.Launch = { kind: "shell", line: `cd /d "${shellExec.getShellCwd(seat)}" && ${command}`, env: subprocessEnv.subprocessEnv("window", false), pump: true }
   let markFile = ""
   if (!windows) {
     const ready = prepared(command, id, outputFile, seat)
@@ -168,7 +168,8 @@ function watching(w: Watch): int uses files, shell, clock, random, screen {
   let child = -1
   const confined = task.confined
   try {
-    child = launch.kind == "bash" ? shell.start(launch.argv, { confine: confined }) : shell.start(launch.line, { confine: confined })
+    const handed = subprocessEnv.handedOnSecrets("window", false)
+    child = launch.kind == "bash" ? shell.start(launch.argv, { env: launch.env, confine: confined, secrets: handed }) : shell.start(launch.line, { env: launch.env, confine: confined, secrets: handed })
   } catch (e: shell.NotStarted) {
     shellTaskState.settle(w.id, 1, "unstarted", clock.now())
     taskExecution.projectShellTask(w.id, "monitor_mcp")

@@ -113,7 +113,7 @@ function probePytest(from: string): PytestProbe uses files, shell, clock {
   }
   let result: PytestProbe = { available: false, detail: "" }
   try {
-    const r = shell.run(shellQuote.quote([selection.command, "-c", "import pytest; print(pytest.__version__)"]), { timeout: 10000, env: subprocessEnv.subprocessEnv(false) })
+    const r = shell.run(shellQuote.quote([selection.command, "-c", "import pytest; print(pytest.__version__)"]), { timeout: 10000, env: subprocessEnv.subprocessEnv("window", false) })
     const version = r.stdout.trim()
     result = r.code == 0 ? { available: true, version, detail: `pytest ${version} on ${selection.command}` } : { available: false, detail: `pytest not importable on ${selection.command} (${selection.envKind == "bundled" ? PYTEST_NEEDS_PYTHON : "pip install pytest"})` }
   } catch (e: shell.TimedOut) {
@@ -202,9 +202,10 @@ function uncollectedUnittestFiles(root: string, testFiles: string[], ids: string
   let seen: string[] = []
   for (const file of collectedFiles) {
     const rel = insideRel(root, file) ?? insideRel(realpathOrSelf(root), file)
-    if (rel != null && !seen.includes(rel)) {
-      seen.push(rel)
+    if (rel == null || seen.includes(rel)) {
+      continue
     }
+    seen.push(rel)
   }
   for (const id of ids) {
     const parts = id.split(".")
@@ -329,8 +330,8 @@ function spawnCollecting(argv: string[], cwd: string, env: Map<string, string>, 
 }
 
 function pluginEnv(scratch: string): Map<string, string> uses files, shell {
-  let env = subprocessEnv.subprocessEnv(false)
-  env.set("PYTHONPATH", `${scratch}${programs.pathDelimiter(files.system())}${shell.env("PYTHONPATH") ?? ""}`)
+  let env = subprocessEnv.subprocessEnv("window", false)
+  env.set("PYTHONPATH", `${scratch}${programs.pathDelimiter(files.system())}${hostEnv.windowVar("PYTHONPATH") ?? ""}`)
   return env
 }
 
@@ -361,7 +362,7 @@ function discoverPythonTests(from: string, framework: TestFramework | null, seat
   } else {
     const runner = paths.join(filesPath.style(), scratch, "mercury_unittest_runner.py")
     files.write(runner, UNITTEST_RUNNER_SOURCE)
-    collected = spawnCollecting([selection.command, runner, report, "discover", root], root, subprocessEnv.subprocessEnv(false), seat)
+    collected = spawnCollecting([selection.command, runner, report, "discover", root], root, subprocessEnv.subprocessEnv("window", false), seat)
   }
   const events = readNdjson(report)
   let tests: string[] = []

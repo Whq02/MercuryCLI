@@ -36,9 +36,10 @@ function compatSignInSlots(now: int | null): accountSlots.AccountSlot[] uses fil
   let held: signInList.SignIn[] = []
   for (const endpoint of endpoints) {
     const signIn = endpoint.named && (endpoint.builtIn ?? false) ? signInList.signInOf(endpoint.name) : null
-    if (signIn != null) {
-      held.push(signIn)
+    if (signIn == null) {
+      continue
     }
+    held.push(signIn)
   }
   let slots: accountSlots.AccountSlot[] = []
   for (const signIn of held) {

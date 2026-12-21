@@ -2291,9 +2291,10 @@ function misreadWordList(n: bashParser.TsNode): string | null {
   }
   for (const child of n.children) {
     const inner = misreadWordList(child)
-    if (inner != null) {
-      return inner
+    if (inner == null) {
+      continue
     }
+    return inner
   }
   return null
 }

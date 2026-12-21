@@ -130,9 +130,10 @@ function queuedNoticeKeys(commands: QueuedLike[]): string[] {
       keys.push(queueId)
     }
     const uuid = command.uuid
-    if (uuid != null) {
-      keys.push(uuid)
+    if (uuid == null) {
+      continue
     }
+    keys.push(uuid)
   }
   return keys
 }

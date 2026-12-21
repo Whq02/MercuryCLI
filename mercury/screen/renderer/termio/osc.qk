@@ -14,7 +14,7 @@ type ClipboardPath = "native" | "tmux-buffer" | "osc52" | "unsettled"
 type CopyReceipt = { text: string, detail: string }
 
 function getClipboardPath(system: string): ClipboardPath uses shell {
-  if (system == "macos" && shell.env("SSH_CONNECTION") == null) {
+  if ((system == "macos" || system == "windows") && shell.env("SSH_CONNECTION") == null) {
     return "native"
   }
   return shell.env("TMUX") != null ? "tmux-buffer" : "osc52"
@@ -37,7 +37,7 @@ type ClipboardReceipt = { sequence: string, settled: string[], noRoad: bool, con
 
 function runNative(command: string, input: string, limit: int): bool uses shell {
   try {
-    const child = shell.start(command)
+    const child = shell.start(command, { env: shell.environ() })
     shell.write(child, input)
     const done = shell.wait(child, limit)
     return done.code == 0
@@ -60,6 +60,10 @@ function copyNative(text: string, system: string): string uses shell {
       }
     }
     return ""
+  }
+  const set = windowWin.clipboardSetText(text) catch { false }
+  if (set) {
+    return "clipboard"
   }
   if (runNative(`powershell -NoProfile -NonInteractive -Command "${SET_CLIPBOARD_SCRIPT}"`, text, POWERSHELL_TIMEOUT_MS)) {
     return "powershell"

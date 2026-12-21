@@ -334,9 +334,10 @@ function parseAccess(text: string): Grant[] fails Invalid {
     } else {
       for (let i = 0; i < clients.list.length; i += 1) {
         const grant = grantOf(issues, clients.list[i], ["clients", i])
-        if (grant != null) {
-          grants.push(grant)
+        if (grant == null) {
+          continue
         }
+        grants.push(grant)
       }
       if (clients.list.length < 1) {
         sizeIssue(issues, "array", false, 1, ["clients"])
@@ -357,9 +358,10 @@ function parseAccess(text: string): Grant[] fails Invalid {
       if (token != null) {
         tokens.push(token)
       }
-      if (oauth != null) {
-        ids.push(oauth.client_id)
+      if (oauth == null) {
+        continue
       }
+      ids.push(oauth.client_id)
     }
     if (shared) {
       customIssue(issues, "Each client needs its own name, token and client id", [])
@@ -404,23 +406,26 @@ function launchingSession(cwd: string): string | null uses files, shell, clock {
   if (files.system() == "windows") {
     const parent = windowsJobs.parentPid()
     for (const row of workers) {
-      if (parent != null && row.pid == parent && queries.sessionOwnedByLiveWorker(row.sessionId) != null) {
-        return row.sessionId
+      if (parent == null || row.pid != parent || queries.sessionOwnedByLiveWorker(row.sessionId) == null) {
+        continue
       }
+      return row.sessionId
     }
     const jobs = sessionJob.sessionJobsHolding(shell.self(), null, sessionJob.ownHome())
     let makers: sessionJobName.SessionJobMaker[] = []
     for (const job of jobs.names) {
       const maker = sessionJobName.sessionJobMaker(job)
-      if (maker != null) {
-        makers.push(maker)
+      if (maker == null) {
+        continue
       }
+      makers.push(maker)
     }
     for (const maker of makers.sorted((a, b) => b.madeAtMs - a.madeAtMs)) {
       for (const row of workers) {
-        if (row.pid == maker.pid && queries.sessionOwnedByLiveWorker(row.sessionId) != null) {
-          return row.sessionId
+        if (row.pid != maker.pid || queries.sessionOwnedByLiveWorker(row.sessionId) == null) {
+          continue
         }
+        return row.sessionId
       }
     }
     return null
@@ -437,9 +442,10 @@ function launchingSession(cwd: string): string | null uses files, shell, clock {
   while (pid != null && pid > 0 && !seen.includes(pid)) {
     seen.push(pid)
     for (const row of workers) {
-      if (row.pid == pid && queries.sessionOwnedByLiveWorker(row.sessionId) != null) {
-        return row.sessionId
+      if (row.pid != pid || queries.sessionOwnedByLiveWorker(row.sessionId) == null) {
+        continue
       }
+      return row.sessionId
     }
     pid = table.get(pid)?.ppid
   }

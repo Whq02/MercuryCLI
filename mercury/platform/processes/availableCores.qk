@@ -61,7 +61,7 @@ function readFileOrNull(path: string): string | null uses files {
 
 function countFrom(command: string): int | null uses shell {
   try {
-    const answer = shell.run(command, 2000)
+    const answer = shell.run(command, { timeout: 2000, env: shell.environ() })
     if (answer.code != 0) {
       return null
     }

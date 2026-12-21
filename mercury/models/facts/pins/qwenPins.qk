@@ -86,9 +86,10 @@ function isQwenTextModelId(model: string): bool {
 
 function qwenPriceTierFor(pin: QwenDisplayPin, promptTokens: int | null): QwenPriceTier {
   for (const tier of pin.longPrompt ?? []) {
-    if (promptTokens != null && promptTokens > tier.aboveInputTokens) {
-      return { costInPerMtok: tier.costInPerMtok, costOutPerMtok: tier.costOutPerMtok, cachedInPerMtok: tier.cachedInPerMtok, cacheWritePerMtok: tier.cacheWritePerMtok }
+    if (promptTokens == null || !(promptTokens > tier.aboveInputTokens)) {
+      continue
     }
+    return { costInPerMtok: tier.costInPerMtok, costOutPerMtok: tier.costOutPerMtok, cachedInPerMtok: tier.cachedInPerMtok, cacheWritePerMtok: tier.cacheWritePerMtok }
   }
   return { costInPerMtok: pin.costInPerMtok, costOutPerMtok: pin.costOutPerMtok, cachedInPerMtok: pin.cachedInPerMtok, cacheWritePerMtok: pin.cacheWritePerMtok }
 }

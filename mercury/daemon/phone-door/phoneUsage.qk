@@ -75,7 +75,10 @@ function factsOfThisHome(daemonDir: string): connectorTypes.UsageFactsV1[] uses 
   }
   for (const session of unknownOf(daemonDir, names)) {
     const read = seatProjections.readSessionFacts(session, daemonDir)
-    if (read != null) learned(daemonDir, session, read.usage)
+    if (read == null) {
+      continue
+    }
+    learned(daemonDir, session, read.usage)
   }
   return known(daemonDir).values()
 }
@@ -220,7 +223,10 @@ function creditsOf(counting: connectorTypes.UsageFactsV1[]): json.Value[] {
   let stated: connectorTypes.OpenaiCreditsV1 | null = null
   for (const usage of counting) {
     const credits = usage.openaiObserved?.credits ?? null
-    if (credits != null && (stated == null || credits.observedAtMs > (stated?.observedAtMs ?? 0))) stated = credits
+    if (credits == null || !(stated == null || credits.observedAtMs > (stated?.observedAtMs ?? 0))) {
+      continue
+    }
+    stated = credits
   }
   if (stated == null) {
     return []
@@ -248,7 +254,10 @@ function limitedUntil(asked: Asked, counting: connectorTypes.UsageFactsV1[], own
     let fact: connectorTypes.AnthropicWindowFactV1 | null = null
     for (const usage of counting) {
       const window = usage.anthropicWindow
-      if (window != null && window.owner == owner && (fact == null || window.observedAtMs > (fact?.observedAtMs ?? 0))) fact = window
+      if (window == null || window.owner != owner || !(fact == null || window.observedAtMs > (fact?.observedAtMs ?? 0))) {
+        continue
+      }
+      fact = window
     }
     const since = asked.since
     if (fact == null || (since != null && fact.observedAtMs < since)) {
@@ -263,7 +272,10 @@ function limitedUntil(asked: Asked, counting: connectorTypes.UsageFactsV1[], own
   let fact: connectorTypes.OpenaiWindowFactV1 | null = null
   for (const usage of counting) {
     const window = usage.openaiWindow
-    if (window != null && window.source == "chatgpt-subscription" && (fact == null || window.observedAtMs > (fact?.observedAtMs ?? 0))) fact = window
+    if (window == null || window.source != "chatgpt-subscription" || !(fact == null || window.observedAtMs > (fact?.observedAtMs ?? 0))) {
+      continue
+    }
+    fact = window
   }
   return fact == null || fact.state == "clear" || fact.resetsAtMs <= now ? null : iso(fact.resetsAtMs)
 }
@@ -296,9 +308,10 @@ function percents(login: json.Value, prefix: string): providerUsage.UsageWindowV
     const key = wirecore.text(meter, "key")
     const value = wirecore.at(meter, "value")
     const used = wirecore.at(value, "used_pct")
-    if (key.startsWith(prefix) && wirecore.text(value, "kind") == "percent" && used != null) {
-      out.push({ key: key.slice(prefix.length), label: wirecore.text(meter, "label"), state: "live", usedPct: used.kind == "int" ? float(String(used.int)) : parseFloat(json.stringify(used)) })
+    if (!key.startsWith(prefix) || wirecore.text(value, "kind") != "percent" || used == null) {
+      continue
     }
+    out.push({ key: key.slice(prefix.length), label: wirecore.text(meter, "label"), state: "live", usedPct: used.kind == "int" ? float(String(used.int)) : parseFloat(json.stringify(used)) })
   }
   return out
 }

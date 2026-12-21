@@ -116,9 +116,10 @@ function ladder(walk: Largest[], above: GgufFitOption[]): GgufFitOption[] | null
       return null
     }
     const option = best.option
-    if (option != null && !found.some(o => o.window >= option.window)) {
-      found.push(option)
+    if (option == null || found.some(o => o.window >= option.window)) {
+      continue
     }
+    found.push(option)
   }
   return found.sorted((a, b) => b.window - a.window)
 }

@@ -142,9 +142,10 @@ function beginCreation(filePath: string): string | null uses files {
 }
 
 function settleCreation(created: string | null) uses files, shell, random {
-  if (created != null && folders.exists(created)) {
-    recordCreatedPaths([created], filesCwd.getOriginalCwd())
+  if (created == null || !folders.exists(created)) {
+    return
   }
+  recordCreatedPaths([created], filesCwd.getOriginalCwd())
 }
 
 const OWN_GROUND_VERBS = ["mkdir", "rmdir", "touch", "rm", "mv", "cp"]
@@ -192,9 +193,10 @@ function snapshotCreations(command: string, cwd: string): CreationSnapshot uses 
     }
     for (const operand of operands) {
       const created = topmostMissing(paths.join(system, here, operand))
-      if (created != null) {
-        snapshot.targets.push(created)
+      if (created == null) {
+        continue
       }
+      snapshot.targets.push(created)
     }
   }
   return snapshot

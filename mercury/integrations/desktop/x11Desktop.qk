@@ -216,9 +216,10 @@ door function monitorLearned(value: int, name: string) {
 door function finishReads() uses network {
   const x = idle
   idle = null
-  if (x != null) {
-    network.close(x.fd)
+  if (x == null) {
+    return
   }
+  network.close(x.fd)
 }
 
 function returned(x: X11) uses network {

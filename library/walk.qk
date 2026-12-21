@@ -165,9 +165,10 @@ function load(mut w: Walker, mut rules: ignore.Rules[], relative: string, name: 
 function ascend(mut w: Walker) {
   const frame = w.frames.pop()
   w.cursors.pop()
-  if (frame != null) {
-    w.layers = frame.outer
+  if (frame == null) {
+    return
   }
+  w.layers = frame.outer
 }
 
 function join(folder: string, name: string): string {

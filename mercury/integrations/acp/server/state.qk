@@ -94,29 +94,32 @@ door function setRunnerModels(next: RunnerModels) {
 
 door function setOffer(id: string, offer: childSession.ModelOffer | null) {
   const found = sessions.get(aliases.get(id) ?? id)
-  if (found != null) {
-    let s: AcpSessionState = found
-    s.offer = offer
-    sessions.set(s.id, s)
+  if (found == null) {
+    return
   }
+  let s: AcpSessionState = found
+  s.offer = offer
+  sessions.set(s.id, s)
 }
 
 door function setMode(id: string, modeId: string) {
   const found = sessions.get(aliases.get(id) ?? id)
-  if (found != null) {
-    let s: AcpSessionState = found
-    s.modeId = modeId
-    sessions.set(s.id, s)
+  if (found == null) {
+    return
   }
+  let s: AcpSessionState = found
+  s.modeId = modeId
+  sessions.set(s.id, s)
 }
 
 door function setEditorContext(id: string, ctx: editorContext.EditorContextWire) {
   const found = sessions.get(aliases.get(id) ?? id)
-  if (found != null) {
-    let s: AcpSessionState = found
-    s.editorContext = ctx
-    sessions.set(s.id, s)
+  if (found == null) {
+    return
   }
+  let s: AcpSessionState = found
+  s.editorContext = ctx
+  sessions.set(s.id, s)
 }
 
 door function openTurn(id: string): int {
@@ -178,11 +181,12 @@ door function promptAborted(id: string): bool {
 
 door function rememberTool(id: string, toolUseId: string, name: string) {
   const found = sessions.get(aliases.get(id) ?? id)
-  if (found != null) {
-    let s: AcpSessionState = found
-    s.toolNames.set(toolUseId, name)
-    sessions.set(s.id, s)
+  if (found == null) {
+    return
   }
+  let s: AcpSessionState = found
+  s.toolNames.set(toolUseId, name)
+  sessions.set(s.id, s)
 }
 
 door function takeTool(id: string, toolUseId: string): string | null {

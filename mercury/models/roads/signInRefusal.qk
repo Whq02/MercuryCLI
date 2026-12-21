@@ -61,12 +61,14 @@ function currentCredential(family: string): Credential | null uses secrets, file
     return key == null || key.source == "env" ? null : keyCredential(key.key)
   }
   for (const row of route.accounts()) {
-    if (row[1] == family && modelaccess.variable(row[0]) != null && compatRoadAccounts.envKey(row[0]) == null) {
-      const key = storedKey(row[0])
-      if (key != null) {
-        return family == "anthropic" ? { identity: credentialIdentity.credentialFingerprint(key), key } : keyCredential(key)
-      }
+    if (row[1] != family || modelaccess.variable(row[0]) == null || compatRoadAccounts.envKey(row[0]) != null) {
+      continue
     }
+    const key = storedKey(row[0])
+    if (key == null) {
+      continue
+    }
+    return family == "anthropic" ? { identity: credentialIdentity.credentialFingerprint(key), key } : keyCredential(key)
   }
   return null
 }

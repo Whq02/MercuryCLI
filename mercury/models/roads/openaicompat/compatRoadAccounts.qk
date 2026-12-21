@@ -29,9 +29,10 @@ door function commandKey(lane: string): string | null {
 door function keyed(lane: string): bool uses secrets, files, shell {
   try {
     for (const name of route.lane(lane)?.envKeys ?? []) {
-      if (secrets.env(name) != null) {
-        return true
+      if (secrets.env(name) == null) {
+        continue
       }
+      return true
     }
     return commandKey(lane) != null || secureStorage.get(lane) != null
   } catch {
@@ -42,9 +43,10 @@ door function keyed(lane: string): bool uses secrets, files, shell {
 door function accountLabel(lane: string): string uses secrets {
   const line = route.lane(lane)
   for (const name of line?.envKeys ?? []) {
-    if (secrets.env(name) != null) {
-      return `${name} (env)`
+    if (secrets.env(name) == null) {
+      continue
     }
+    return `${name} (env)`
   }
   return line?.storedLabel ?? lane
 }

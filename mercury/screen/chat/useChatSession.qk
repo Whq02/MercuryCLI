@@ -5,7 +5,7 @@ function bare(selector: string): dialog.Request uses shell, random, files, clock
   return { model: selector, systemPrompt: [], history: [], tools: tools.catalogue(selector, ""), maxOutput: 0, effort: "", querySource: processState.getIsNonInteractiveSession() ? "sdk" : "main_thread" }
 }
 
-function briefed(selector: string, task: string): dialog.Request uses shell, random, files, clock, network, screen, secrets {
+function briefed(selector: string, task: string | null): dialog.Request uses shell, random, files, clock, network, screen, secrets {
   const entry = lineage.page()
   return composed(bare(selector), entry == "" ? null : entry, task)
 }
@@ -14,7 +14,7 @@ type Composition = { effective: string[], context: string[][], custom: bool }
 
 type Offered = { request: dialog.Request, effective: string[], context: string[][] }
 
-function composition(request: dialog.Request, entry: string | null, task: string): Composition uses files, clock, shell, screen, random {
+function composition(request: dialog.Request, entry: string | null, task: string | null): Composition uses files, clock, shell, screen, random {
   let names: string[] = []
   for (const tool of request.tools) {
     names.push(tool.name)
@@ -25,19 +25,19 @@ function composition(request: dialog.Request, entry: string | null, task: string
   return { effective: turnPrompt.sections(request.model, defaultSystemPrompt.getSystemPrompt(names, request.model, entry, task)), context: requestContext.getSystemContext(), custom: false }
 }
 
-function composed(request: dialog.Request, entry: string | null, task: string): dialog.Request uses files, clock, shell, screen, random {
+function composed(request: dialog.Request, entry: string | null, task: string | null): dialog.Request uses files, clock, shell, screen, random {
   const parts = composition(request, entry, task)
   return { ...request, systemPrompt: parts.custom ? parts.effective : defaultSystemPrompt.withSystemContext(parts.effective, parts.context, request.model) }
 }
 
 function offered(chatting: chat.Chatting): dialog.Request uses shell, random, files, clock, network, screen, secrets {
-  return briefed(chatting.selector, "")
+  return briefed(chatting.selector, null)
 }
 
 function offeredParts(selector: string): Offered uses shell, random, files, clock, network, screen, secrets {
   const entry = lineage.page()
   const request = bare(selector)
-  const parts = composition(request, entry == "" ? null : entry, "")
+  const parts = composition(request, entry == "" ? null : entry, null)
   return { request: { ...request, systemPrompt: parts.custom ? parts.effective : defaultSystemPrompt.withSystemContext(parts.effective, parts.context, request.model) }, effective: parts.effective, context: parts.context }
 }
 
@@ -48,8 +48,7 @@ function joined(record: string, selector: string): string uses files, shell, scr
   sessionRestore.restoreSessionStateFromListing(record, past, selector)
   useCostSummary.useCostSummary()
   if (!focusedConnector.hasFocusedSession() && !bornSession.firstBirthPending()) {
-    const lines = past.history.length > 0 ? transcriptReader.sent(record) : []
-    lineage.join(record, past.began, selector, past.history.length > 0, lines.length > 0 ? lines[lines.length - 1] : "", clock.now())
+    lineage.join(record, selector, past.history.length > 0, clock.now())
   }
   mnemeMaintenance.scheduleMnemeMaintenance("boot")
   return warning
@@ -135,12 +134,12 @@ function once(target: route.Target, selector: string, allowCommands: bool, wake:
   return status
 }
 
-function turn(target: route.Target, selector: string, allowed: bool, record: string, before: string, begun: string): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
+function turn(target: route.Target, selector: string, allowed: bool, record: string, recordEnd: int, begun: string): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
   const note: startTurn.Begin = json.parse(begun)
   factsCapabilities.noteStatedContextWindow(selector)
   const modeNotice = attachmentDrain.modeNoticeParts()
   let request = briefed(selector, note.line)
-  let past = resumeSnapshot.beforeTurn(record, before)
+  let past = resumeSnapshot.beforeTurn(record, recordEnd)
   past.history = apiPlan.withoutVirtualParts(past.history)
   let session: chat.Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed), rules: operatorRules.block(past.rules), fold: makeRequest.recalled(past, note.turn, record) }
   request.history = past.history

@@ -64,9 +64,10 @@ function waitConditionRefusal(until: WaitCondition): resultText.Pair | null {
 function wordsOf(element: desktopDriver.DesktopTreeElement): string[] {
   let words: string[] = []
   for (const text of [element.title, element.value]) {
-    if (text != null && text.trim() != "") {
-      words.push(text)
+    if (text == null || text.trim() == "") {
+      continue
     }
+    words.push(text)
   }
   return words
 }
@@ -79,9 +80,10 @@ function exposesContent(app: desktopDriver.DesktopApplication, tree: desktopDriv
   }
   for (const element of tree.elements) {
     const title = element.title
-    if (regex.test(WINDOW_ROW, element.role) && title != null) {
-      titles.push(title)
+    if (!regex.test(WINDOW_ROW, element.role) || title == null) {
+      continue
     }
+    titles.push(title)
   }
   let frameDepth = -1
   for (const element of tree.elements) {

@@ -16,9 +16,10 @@ function citedCount(dir: string, id: string): int | null uses files {
   }
   for (const turn of turns.list) {
     const ids = wirecore.at(turn, "cited")
-    if (ids != null && ids.kind == "list" && ids.list.some(each => entryCodec.str(each) == id)) {
-      cited += 1
+    if (ids == null || ids.kind != "list" || !ids.list.some(each => entryCodec.str(each) == id)) {
+      continue
     }
+    cited += 1
   }
   return cited
 }

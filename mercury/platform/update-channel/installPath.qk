@@ -79,12 +79,12 @@ function zshStartupDir(home: string): string uses files, shell {
   if (fromEnv.startsWith("/")) {
     return fromEnv
   }
-  const zsh = which.whichSync("zsh")
+  const zsh = which.whichSync("zsh", "own")
   if (zsh == null) {
     return home
   }
   try {
-    const asked = shell.run([zsh, "-c", "printf %s \"${ZDOTDIR-}\""], { timeout: 5000 }).stdout.trim()
+    const asked = shell.run([zsh, "-c", "printf %s \"${ZDOTDIR-}\""], { timeout: 5000, env: shell.environ() }).stdout.trim()
     return asked.startsWith("/") ? asked : home
   } catch {
     return home
@@ -104,10 +104,11 @@ function decidePosix(roots: installLayout.LayoutRoots): Decision uses files, she
   } else if (name == "bash") {
     let login = join(home, ".profile")
     for (const candidate of BASH_LOGIN_FILES) {
-      if (filesFile.readFileSafe(join(home, candidate)) != null) {
-        login = join(home, candidate)
-        break
+      if (filesFile.readFileSafe(join(home, candidate)) == null) {
+        continue
       }
+      login = join(home, candidate)
+      break
     }
     targets = [join(home, ".bashrc"), login]
   } else if (name == "fish") {
@@ -147,7 +148,7 @@ function runPowerShell(script: string, extra: Map<string, string>): string | nul
   if (exe == null) {
     return null
   }
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   for (const [key, value] of extra) {
     env.set(key, value)
   }
@@ -226,7 +227,7 @@ function decide(roots: installLayout.LayoutRoots): Decision uses files, shell {
   if (entries.some(entry => roots.isWindows ? entry.toLowerCase() == dir.toLowerCase() : entry == dir)) {
     return decided(blank("on-path", dir, line))
   }
-  const resolved = which.whichSync(product.binaryName())
+  const resolved = which.whichSync(product.binaryName(), "own")
   if (resolved != null) {
     if (resolved == roots.shimPath) {
       return decided(blank("on-path", dir, line))
@@ -289,7 +290,7 @@ function sameFile(a: string, b: string, isWindows: bool): bool uses files {
 }
 
 function commandOnPath(roots: installLayout.LayoutRoots): CommandOnPath uses files, shell {
-  const raw = which.whichSync(product.binaryName())
+  const raw = which.whichSync(product.binaryName(), "own")
   if (raw == null) {
     return { state: "absent", resolved: "" }
   }

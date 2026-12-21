@@ -71,18 +71,20 @@ function sanitizeDraft(raw: json.Value): PromptDraft | null {
     for (const [key, value] of stored.map) {
       const id = int(key)
       const paste = pasteOf(value)
-      if (id != null && paste != null) {
-        pastes.set(id, paste)
+      if (id == null || paste == null) {
+        continue
       }
+      pastes.set(id, paste)
     }
   }
   let missing: string[] = []
   const listed = wirecore.at(raw, "missingPastes")
   if (listed != null && listed.kind == "list") {
     for (const item of listed.list) {
-      if (item != null && item.kind == "string") {
-        missing.push(item.string)
+      if (item == null || item.kind != "string") {
+        continue
       }
+      missing.push(item.string)
     }
   }
   return { text: body, cursorOffset: number(raw, "cursorOffset") ?? body.length, mode: text(raw, "mode") ?? "prompt", pastedContents: pastes, missingPastes: missing, savedAt }
@@ -213,6 +215,9 @@ function writePage(sessionId: string, d: PromptDraft) uses files {
   } catch {
   }
   try {
+    files.writeNew(path, "", 0o600) catch {
+      files.Exists => {}
+    }
     files.write(path, json.stringify({ kind: "map", map: next }))
   } catch {
     return
@@ -259,9 +264,10 @@ function migrateOrphanedDraft(sessionId: string) uses files, shell {
   }
   let orphans: string[] = []
   for (const [key, value] of current) {
-    if (!key.startsWith("_") && key != sessionId && sanitizeDraft(value) != null && orphaned(key)) {
-      orphans.push(key)
+    if (key.startsWith("_") || key == sessionId || sanitizeDraft(value) == null || !orphaned(key)) {
+      continue
     }
+    orphans.push(key)
   }
   if (orphans.length != 1) {
     return
@@ -274,6 +280,9 @@ function migrateOrphanedDraft(sessionId: string) uses files, shell {
   next.set(sessionId, page)
   next.delete(orphans[0])
   try {
+    files.writeNew(path, "", 0o600) catch {
+      files.Exists => {}
+    }
     files.write(path, json.stringify({ kind: "map", map: next }))
   } catch {
     return

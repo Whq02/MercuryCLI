@@ -146,9 +146,9 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   if (bar != null && input.entries.length == 0 && fixed + meter.carry >= bar) {
     fail foldLimits.Failed { message: obligationsOverThresholdMessage(fixed + meter.carry, ceiling ?? bar), cause: "error" }
   }
-  const newestMessageFollows = input.partial != true && input.carry.length > 0
+  const newest = input.partial != true && input.carry.length > 0 ? operatorTurns.senderOf(input.carry[input.carry.length - 1]) : null
   let ask: verbatimTail.Ask | null = null
-  if (!newestMessageFollows && input.partial != true) {
+  if (newest == null && input.partial != true) {
     ask = turnAsk.turnAskOf(history, input.openerAt)
   }
   const keepTail = input.partial != true && verbatimTail.isMercuryFoldKeepTailEnabled()
@@ -185,7 +185,7 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   foldStatusAndRestore.progress(input.seat, { kind: "stage", stage: "restoring" })
   const parts = foldEntries.split(answer)
   const now = parts.now == "" ? input.now : parts.now
-  const closes = foldEntries.closing(true, newestMessageFollows, input.auto || overflow != null, input.seat)
+  const closes = foldEntries.closing(true, newest, input.auto || overflow != null, input.seat)
   const sample = entryPage.stampLocal(input.zone, clock.now())
   const retired = foldRetirement.retireFoldToMemory({ history, rows: handedIn, previous: previousRetired(input.entries), owner, epoch: ledger.epoch, records: ledger.totals.records, aborted: crew.halted(input.seat), crewmate: input.seat })
   wrote.id = retired.wrote
@@ -210,7 +210,7 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   }
   const landed = foldLanding.landFold(history, choice, { ...wants, base: base + weighed(attached) }, meter.before, summarised.splitRounds) catch (e: foldLimits.Failed) {
     foldAttachments.restoreReadState(input.seat, held)
-    fail foldLimits.Failed { message: e.message, cause: e.cause }
+    fail e
   }
   const mustShrink = refold != null && refold.mustShrink
   if (mustShrink && landed.truePostFoldTokenCount >= meter.before) {
@@ -229,7 +229,7 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   const carriedAsk = turnAsk.turnAskRows(ask, cut).map(part => transcriptMessages.rekeyedPart(part, boundary))
   const asked = askedOf(history, cut, input.entries.length > 0 ? input.entries[input.entries.length - 1].asked ?? null : null)
   const entries: foldEntries.Entry[] = [{ from, to, text: parts.entry, work: foldEntries.foldedWorkOf(history, start, cut, prior), capsule, memory, retired: retired.envelope, asked }]
-  const closed = foldEntries.closing(landed.keep > 0, newestMessageFollows, input.auto || overflow != null, input.seat)
+  const closed = foldEntries.closing(landed.keep > 0, newest, input.auto || overflow != null, input.seat)
   let replaced: Map<string, string> = new Map()
   for (const result of landed.results) {
     replaced.set(result.id, result.text)

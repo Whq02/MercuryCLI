@@ -40,7 +40,7 @@ function row(command: string, args: string[]): Adapter {
 }
 
 function find(name: string): string uses files, shell {
-  return which.whichSync(name) ?? ""
+  return which.whichSync(name, "window") ?? ""
 }
 
 type QuicksilverImage = { image: string, error: string }
@@ -60,7 +60,7 @@ function quicksilverImage(program: string, cwd: string): QuicksilverImage uses f
   const inside = relative != null && !relative.startsWith("..")
   const root = inside ? cwd : paths.dirname(style, program)
   const source = inside ? relative ?? name : name
-  const built = catch shell.run([server, "--debug", image, source], { cwd: root, timeout: 300000 })
+  const built = catch shell.run([server, "--debug", image, source], { cwd: root, timeout: 300000, env: hostEnv.hostEnv("window") })
   if (!built.ok) {
     return { image: "", error: prompts.DAP_QK_NO_QUICKLS }
   }
@@ -81,7 +81,7 @@ function pythonCandidates(cwd: string): string[] uses files, shell {
     return [pin]
   }
   let out: string[] = []
-  for (const prefix of [shell.env("VIRTUAL_ENV") ?? "", shell.env("CONDA_PREFIX") ?? "", `${cwd}/.venv`, `${cwd}/venv`]) {
+  for (const prefix of [hostEnv.windowVar("VIRTUAL_ENV") ?? "", hostEnv.windowVar("CONDA_PREFIX") ?? "", `${cwd}/.venv`, `${cwd}/venv`]) {
     if (prefix != "") {
       const python = files.system() == "windows" ? `${prefix}\\Scripts\\python.exe` : `${prefix}/bin/python`
       try {
@@ -150,7 +150,7 @@ function pycachePrefix(): string | null uses files, shell {
 }
 
 function pythonSpawnEnv(): Map<string, string> uses files, shell {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("window", false)
   const prefix = pycachePrefix()
   if (prefix != null) {
     env.set("PYTHONPYCACHEPREFIX", prefix)
@@ -494,9 +494,10 @@ function envTable(): Table uses shell {
     }
     for (const [key, value] of parsed) {
       const decoded = decodeRow(value)
-      if (decoded != null) {
-        rows.set(key, decoded)
+      if (decoded == null) {
+        continue
       }
+      rows.set(key, decoded)
     }
     return { rows, errors: [] }
   } catch (e: json.BadJson) {
@@ -526,9 +527,10 @@ function fileTable(): Table uses files, shell {
     }
     for (const [key, value] of parsed) {
       const decoded = decodeRow(value)
-      if (decoded != null) {
-        rows.set(key, decoded)
+      if (decoded == null) {
+        continue
       }
+      rows.set(key, decoded)
     }
     return { rows, errors: [] }
   } catch (e: json.BadJson) {
@@ -645,7 +647,7 @@ function isDapToolCatalogEnabled(cwd: string): bool uses files, shell {
   if (fileTable().rows.size > 0 || envTable().rows.size > 0 || codelldb() != "") {
     return true
   }
-  return availableOrProbing(cwd, shell.env("PATH") ?? "")
+  return availableOrProbing(cwd, hostEnv.windowVar("PATH") ?? "")
 }
 
 let probing: Map<string, bool> = new Map()
@@ -742,9 +744,10 @@ function adapterKeyForExtension(ext: string, program: string, cwd: string): stri
   }
   for (const key of BUILTIN_KEYS) {
     const a = builtin(key, cwd)
-    if (a != null && a.fileTypes.includes(ext)) {
-      return key
+    if (a == null || !a.fileTypes.includes(ext)) {
+      continue
     }
+    return key
   }
   return ""
 }
@@ -775,7 +778,7 @@ door function devToolsSecurity(): string uses files, shell {
     return ""
   }
   try {
-    const out = shell.run("DevToolsSecurity -status", 3000)
+    const out = shell.run("DevToolsSecurity -status", { timeout: 3000, env: shell.environ() })
     return `${out.stdout}${out.stderr}`
   } catch {
     return ""
@@ -806,7 +809,7 @@ function phpDebugPreflight(): string uses files, shell {
   if (php == "") {
     return prompts.DAP_NO_PHP
   }
-  const probe = catch shell.run([php, "-m"], { timeout: 5000, env: subprocessEnv.subprocessEnv(false) })
+  const probe = catch shell.run([php, "-m"], { timeout: 5000, env: subprocessEnv.subprocessEnv("window", false) })
   return probe.ok && probe.value.code == 0 && regex.test(XDEBUG_MODULE, probe.value.stdout) ? "" : prompts.DAP_PHP_NEEDS_XDEBUG
 }
 
@@ -826,7 +829,7 @@ function bashCompatible(bash: string): bool uses files, shell {
   if (memo != null) {
     return memo
   }
-  const probe = catch shell.run([bash, "--version"], { timeout: 5000, env: subprocessEnv.subprocessEnv(false) })
+  const probe = catch shell.run([bash, "--version"], { timeout: 5000, env: subprocessEnv.subprocessEnv("window", false) })
   let compatible = false
   if (probe.ok && probe.value.code == 0) {
     const m = regex.find(BASH_VERSION, probe.value.stdout, 0)

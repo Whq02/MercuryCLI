@@ -14,9 +14,10 @@ door function noted(params: json.Value) {
 function progressHeard(params: json.Value) uses clock {
   noted(params)
   const token = wirecore.at(params, "progressToken")
-  if (token != null) {
-    heard(token.kind == "string" ? token.string : json.stringify(token), clock.now())
+  if (token == null) {
+    return
   }
+  heard(token.kind == "string" ? token.string : json.stringify(token), clock.now())
 }
 
 door function progressOf(token: string): Progress | null {

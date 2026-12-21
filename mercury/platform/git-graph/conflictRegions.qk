@@ -211,7 +211,7 @@ function refusedApply(reason: string): AppliedResolution {
 
 function staged(plan: ResolutionPlan, final: ResolutionFile[], temporary: string): string uses files, shell, random {
   const root = plan.root
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   env.set("GIT_INDEX_FILE", temporary)
   const mode = gitPlan.ran(root, ["config", "--bool", "core.filemode"], env, null)
   if (mode.status != 0 && mode.status != 1) {

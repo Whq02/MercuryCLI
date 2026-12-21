@@ -14,9 +14,10 @@ function loaded(): Loaded uses files, shell, clock, random, secrets {
   let broken = 0
   for (const row of set.healthById) {
     const health = row.health
-    if (health != null && health.outcome == "broken") {
-      broken += 1
+    if (health == null || health.outcome != "broken") {
+      continue
     }
+    broken += 1
   }
   return { broken, undecided: set.roster.entries.filter(e => extensionRoster.trustStateOf(e) == "found").length }
 }

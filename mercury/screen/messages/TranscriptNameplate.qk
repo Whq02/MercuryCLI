@@ -43,7 +43,7 @@ function operatorName(): string uses files, shell {
   if (held != null) {
     return held
   }
-  const answer = shell.run("id -un") catch {
+  const answer = shell.run("id -un", { env: shell.environ() }) catch {
     return fallback
   }
   const name = answer.code == 0 ? answer.stdout.trim() : ""
@@ -54,9 +54,9 @@ function operatorName(): string uses files, shell {
   return name
 }
 
-type CrewmatePlate = { agent: string, user: string }
+type CrewmatePlate = { agent: string, user: string, main: string }
 
-type MessageMeta = { at: int | null, agent: bool, queued: bool }
+type MessageMeta = { at: int | null, agent: bool, queued: bool, main?: bool }
 
 function clockColumnOf(zone: localtime.Zone, meta: MessageMeta): string | null {
   if (meta.queued) {
@@ -71,7 +71,7 @@ function TranscriptNameplate(tok: mercuryTokens.Tokens, zone: localtime.Zone, me
   if (column == null && crewmatePlate == null) {
     return ""
   }
-  const name = crewmatePlate != null ? (meta.agent ? crewmatePlate.agent : crewmatePlate.user) : (meta.agent ? "Mercury" : userHandle(user))
+  const name = crewmatePlate != null ? (meta.agent ? crewmatePlate.agent : meta.main == true ? crewmatePlate.main : crewmatePlate.user) : (meta.agent ? "Mercury" : userHandle(user))
   const nameColor = meta.agent ? tok.accent : tok.accentSoft
   return (column == null ? "" : color.paint(column, mercuryPalette.FAINT)) + color.paint("[", mercuryPalette.FAINT) + color.paint(name, nameColor) + color.paint("] ", mercuryPalette.FAINT)
 }

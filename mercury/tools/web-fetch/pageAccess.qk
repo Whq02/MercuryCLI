@@ -98,15 +98,17 @@ function gatedNode(root: json.Value): bool {
         names.push(kinds)
       }
       for (const name of names) {
-        if (name != null && name.kind == "string" && ["NewsArticle", "Article", "BlogPosting", "CreativeWork", "WebPage"].includes(name.string)) {
-          return true
+        if (name == null || name.kind != "string" || !["NewsArticle", "Article", "BlogPosting", "CreativeWork", "WebPage"].includes(name.string)) {
+          continue
         }
+        return true
       }
     }
     const graph = object.get("@graph")
-    if (graph != null) {
-      pending.push(graph)
+    if (graph == null) {
+      continue
     }
+    pending.push(graph)
   }
   return false
 }

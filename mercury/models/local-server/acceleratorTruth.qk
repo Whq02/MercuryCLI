@@ -26,9 +26,10 @@ function readGraphicsDrivers(): localEngineIdentity.GraphicsDrivers uses files, 
     const cells = row.split(",").map(cell => cell.trim())
     const driver = cells[0] ?? ""
     const cap = parseNumber(cells[1] ?? "")
-    if (regex.test(DRIVER, driver) && cap != null && Number.isFinite(cap) && cap > 0.0 && (best == null || cap > best.computeCap)) {
-      best = { driver, computeCap: cap }
+    if (!regex.test(DRIVER, driver) || cap == null || !Number.isFinite(cap) || !(cap > 0.0) || !(best == null || cap > best.computeCap)) {
+      continue
     }
+    best = { driver, computeCap: cap }
   }
   return { nvidia: best, vulkanDevice: parseVulkanDevice(runForOutput("vulkaninfo", ["--summary"])) }
 }

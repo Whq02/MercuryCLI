@@ -501,6 +501,9 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
   if (typed && c.mode == "prompt" && c.input.at == 0 && inputModes.isInputModeCharacter(key.text)) {
     return edited({ ...c, mode: "bash" })
   }
+  if (typed && key.text == "/" && c.mode == "prompt" && useAuthWallHold.setAside(c.input.text, c.input.at)) {
+    return edited(changed(c, input.insert(input.clear(c.input), "/")))
+  }
   const typedIn = useTextInput.onInput({ columns: width, multiline: true, disableCursorMovementForUpDownKeys: false, disablePageKeyCursorMovement: false, suppressEnterSubmit: false, fullscreen: true }, c.input.text, c.input.at, key)
   switch (typedIn.act) {
     case "historyUp":
@@ -526,7 +529,15 @@ function changed(c: useComposerState.Composer, next: input.Input): useComposerSt
   if (next.text == c.input.text) {
     return { ...c, input: next }
   }
-  return retyped({ ...c, typeahead: useTypeahead.start() }, next)
+  return retyped({ ...c, typeahead: useTypeahead.start(), deferredSpace: false }, c.deferredSpace ? spacedAfterImage(c.input, next) : next)
+}
+
+function spacedAfterImage(before: input.Input, next: input.Input): input.Input {
+  const added = next.text.slice(before.text.length)
+  if (before.at != before.text.length || before.text == "" || !next.text.startsWith(before.text) || added == "" || input.blank(added.charCodeAt(0))) {
+    return next
+  }
+  return { ...next, text: `${before.text} ${added}`, at: next.at + 1 }
 }
 
 function retyped(c: useComposerState.Composer, next: input.Input): useComposerState.Composer {

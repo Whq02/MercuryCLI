@@ -5,12 +5,18 @@ const RESUMED = 72
 const CONSOLE_BUFFER = 80
 const VIEWPORT = 88
 const RESIZE = 96
+const KEPT = 104
+const ENDING = 112
+const OUT = 120
+const LEAVE_WAITS = 4
 const FRAME_MS = 16
+const ENDS_WITHIN_S = 5
+const NOTICE_MS = 250
 
 function state(h: block): int {
   let current = load(h + layout.SCREEN)
   if (current == 0) {
-    current = rt_heap.alloc(h, RESIZE + 8)
+    current = rt_heap.alloc(h, OUT + 8)
     store(current + RESUMED, 0)
     store(current + CONSOLE_BUFFER, 0)
     store(current + VIEWPORT, 0)
@@ -249,6 +255,10 @@ function raw(h: block, leave: text): int {
   rt_bytes.copy(kept + layout.TEXT + size, off + layout.TEXT, OFF)
   store(state + 48, kept)
   store(state + 56, rt_os.guard(h, load(state + 40), kept))
+  if (load(state + OUT) == 0) {
+    const out = rt_os.writer(h)
+    store(state + OUT, out < 0 ? 0 : out + 1)
+  }
   if (load(h + layout.ASKED) == 0) {
     rt_os.signalled(h)
     store(state + WATCHING, 1)
@@ -268,7 +278,9 @@ function bare(h: block): int {
   if (saved != 0) {
     const leave = load(state + 48)
     store(state + 40, 0)
-    rt_os.bare(1, leave + layout.TEXT, load(leave + layout.LENGTH))
+    if (!leaving(h, state, leave + layout.TEXT, load(leave + layout.LENGTH))) {
+      rt_os.bare(1, leave + layout.TEXT, load(leave + layout.LENGTH))
+    }
     rt_os.screen(0, saved, 2)
     rt_os.unguard(h, load(state + 56))
   }
@@ -285,7 +297,9 @@ function back(h: block, less: int): int {
   if (saved != 0) {
     const leave = load(state + 48)
     store(state + 40, 0)
-    rt_stream.send(1, leave + layout.TEXT, load(leave + layout.LENGTH) - less)
+    if (!leaving(h, state, leave + layout.TEXT, load(leave + layout.LENGTH) - less)) {
+      rt_stream.send(1, leave + layout.TEXT, load(leave + layout.LENGTH) - less)
+    }
     rt_os.screen(0, saved, 2)
     rt_os.unguard(h, load(state + 56))
     rt_heap.free(h, leave)
@@ -301,6 +315,75 @@ function back(h: block, less: int): int {
   return 0
 }
 
+function send(h: block, ptr: block, size: number): int {
+  const state = h == 0 ? 0 : load(h + layout.SCREEN)
+  let done = 0
+  while (done < size) {
+    const out = state == 0 ? 0 : load(state + OUT)
+    if (out == 0) {
+      return rt_stream.send(1, ptr + done, size - done)
+    }
+    const wrote = rt_os.offer(out - 1, ptr + done, size - done)
+    if (wrote > 0) {
+      done += wrote
+    } else if (wrote == -11) {
+      rt_os.writable(h, out - 1, NOTICE_MS)
+      noticed(h)
+    } else {
+      return -1
+    }
+  }
+  return 0
+}
+
+function leaving(h: block, state: block, ptr: block, size: number): bool {
+  const out = load(state + OUT)
+  if (out == 0) {
+    return false
+  }
+  store(state + OUT, 0)
+  let done = 0
+  let waits = 0
+  while (done < size && waits < LEAVE_WAITS) {
+    const wrote = rt_os.offer(out - 1, ptr + done, size - done)
+    if (wrote > 0) {
+      done += wrote
+    } else if (wrote == -11) {
+      rt_os.writable(h, out - 1, NOTICE_MS)
+      waits += 1
+    } else {
+      waits = LEAVE_WAITS
+    }
+  }
+  rt_os.close(out - 1)
+  return true
+}
+
+function ending(h: block, number: int): int {
+  const state = rt_screen.state(h)
+  if (load(state + ENDING) == 0) {
+    store(state + ENDING, number)
+    rt_os.stopping(h, ENDS_WITHIN_S)
+  }
+  return number
+}
+
+function noticed(h: block): int {
+  if (load(h + layout.ASKED) == 0) {
+    return NEVER
+  }
+  const state = rt_screen.state(h)
+  if (load(state + ENDING) != 0) {
+    return NEVER
+  }
+  if (load(state + WATCHING) != 0) {
+    stopped(h, state)
+  } else if (load(state + KEPT) == 0) {
+    store(state + KEPT, heard(h))
+  }
+  return NOTICE_MS
+}
+
 function stopped(h: block, state: block) {
   const number = load(state + WATCHING) == 0 ? 0 : heard(h)
   if (number != 0) {
@@ -310,11 +393,16 @@ function stopped(h: block, state: block) {
 }
 
 function heard(h: block): int {
+  const state = rt_screen.state(h)
+  const kept = load(state + KEPT)
+  if (kept != 0) {
+    store(state + KEPT, 0)
+    return kept
+  }
   const number = rt_os.signalled(h)
   if (!rt_os.pausing(number)) {
-    return number
+    return number == 0 ? 0 : ending(h, number)
   }
-  const state = rt_screen.state(h)
   const watching = load(state + WATCHING)
   if (load(state + 40) == 0) {
     rt_os.unwatch(h)
@@ -322,8 +410,8 @@ function heard(h: block): int {
     rt_os.signalled(h)
     return 0
   }
-  const kept = load(state + 48)
-  const again = rt_text.from(h, kept + layout.TEXT, load(kept + layout.LENGTH) - OFF)
+  const leave = load(state + 48)
+  const again = rt_text.from(h, leave + layout.TEXT, load(leave + layout.LENGTH) - OFF)
   cooked(h)
   rt_os.unwatch(h)
   rt_os.suspend(h, number)

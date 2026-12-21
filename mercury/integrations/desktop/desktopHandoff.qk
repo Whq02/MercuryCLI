@@ -18,9 +18,10 @@ door function keep(value: Monitor | null) {
 
 door function sampleSeen(meter: Monitor, sample: int) {
   const now = active
-  if (now != null && now.system == meter.system && now.device == meter.device && now.property == meter.property) {
-    active = { ...now, sample }
+  if (now == null || now.system != meter.system || now.device != meter.device || now.property != meter.property) {
+    return
   }
+  active = { ...now, sample }
 }
 
 door function busy(): bool {
@@ -180,22 +181,24 @@ function arm() uses files, shell {
   if (meter == null) {
     meter = openMeter(files.system()) catch { return }
   }
-  if (meter != null) {
-    const sample = meter.system == "xinput" ? 0 : reading(meter)
-    if (sample == null) {
-      release(meter) catch {}
-    } else {
-      keep({ ...meter, sample })
-    }
+  if (meter == null) {
+    return
+  }
+  const sample = meter.system == "xinput" ? 0 : reading(meter)
+  if (sample == null) {
+    release(meter) catch {}
+  } else {
+    keep({ ...meter, sample })
   }
 }
 
 function disarm() uses shell {
   const meter = held()
   keep(null)
-  if (meter != null) {
-    release(meter) catch {}
+  if (meter == null) {
+    return
   }
+  release(meter) catch {}
 }
 
 function check(): bool uses files, shell, clock {
@@ -242,7 +245,8 @@ function begins(method: string): bool {
 
 function ended() uses shell {
   const meter = held()
-  if (meter != null) {
-    keep({ ...meter, sample: reading(meter) ?? meter.sample })
+  if (meter == null) {
+    return
   }
+  keep({ ...meter, sample: reading(meter) ?? meter.sample })
 }

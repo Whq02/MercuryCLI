@@ -54,9 +54,10 @@ function parseTraceLines(text: string): Parsed {
       out.records.push({ ts: wirecore.text(rec, "ts"), tool: tool.string, surface: wirecore.text(rec, "surface"), risk: wirecore.text(rec, "risk"), sessionId: session != null && session.kind == "string" ? session.string : null, killed: flagOf(rec, "killed") == true, durationMs: countOf(rec, "durationMs"), ok: flagOf(rec, "ok") })
     }
     const event = wirecore.at(rec, "event")
-    if (wirecore.text(rec, "kind") == "compaction" && event != null && event.kind == "string") {
-      out.compaction.push({ ts: wirecore.text(rec, "ts"), event: event.string, tokensFreed: countOf(rec, "tokensFreed") })
+    if (wirecore.text(rec, "kind") != "compaction" || event == null || event.kind != "string") {
+      continue
     }
+    out.compaction.push({ ts: wirecore.text(rec, "ts"), event: event.string, tokensFreed: countOf(rec, "tokensFreed") })
   }
   return out
 }
@@ -81,10 +82,11 @@ function aggregateFold(records: FoldTrace[]): FoldAgg {
     }
     byEvent[at].count += 1
     const freed = r.tokensFreed
-    if (freed != null) {
-      byEvent[at].tokensFreed += freed
-      totalTokensFreed += freed
+    if (freed == null) {
+      continue
     }
+    byEvent[at].tokensFreed += freed
+    totalTokensFreed += freed
   }
   byEvent.sort((x, y) => y.count != x.count ? y.count - x.count : x.event.localeCompare(y.event))
   const last = records.length > 0 ? records[records.length - 1] : null
@@ -111,10 +113,11 @@ function aggregateByTool(records: InvocationTrace[]): ToolAgg[] {
       tallies[at].risk = r.risk
     }
     const ms = r.durationMs
-    if (ms != null) {
-      tallies[at].totalMs += ms
-      tallies[at].durSamples += 1
+    if (ms == null) {
+      continue
     }
+    tallies[at].totalMs += ms
+    tallies[at].durSamples += 1
   }
   let out: ToolAgg[] = tallies.map(a => ({ tool: a.tool, count: a.count, failed: a.failed, surface: a.surface, risk: a.risk, avgDurationMs: a.durSamples > 0 ? Math.round(a.totalMs * 1.0 / a.durSamples) : 0 }))
   out.sort((x, y) => y.count != x.count ? y.count - x.count : y.failed != x.failed ? y.failed - x.failed : x.tool.localeCompare(y.tool))

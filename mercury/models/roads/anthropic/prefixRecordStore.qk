@@ -149,9 +149,10 @@ function sweepPrefixRecords(liveSessionIds: string[], now: int): PrefixRecordSwe
       continue
     }
     const sessionId = wirecore.at(record, "sessionId")
-    if (sessionId != null && sessionId.kind == "string") {
-      live.push(sessionSegment(sessionId.string))
+    if (sessionId == null || sessionId.kind != "string") {
+      continue
     }
+    live.push(sessionSegment(sessionId.string))
   }
   const retentionDays = prefixRecordRetentionDays()
   for (const entry of entries) {

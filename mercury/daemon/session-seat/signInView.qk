@@ -48,9 +48,10 @@ function composeSignInView(refresh: bool): DaemonSignInView uses files, shell, c
   let catalogueTimes: Map<string, int> = new Map()
   for (const fact of typedModelIds.readModelListFacts()) {
     const at = fact.list.fetchedAtMs
-    if (fact.list.kind == "list" && at != null) {
-      catalogueTimes.set(fact.family, at)
+    if (fact.list.kind != "list" || at == null) {
+      continue
     }
+    catalogueTimes.set(fact.family, at)
   }
   let families: SignInFamilyView[] = []
   let considered: string[] = []

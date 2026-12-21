@@ -57,9 +57,10 @@ function hooksFor(generation: int, opts: rosterTypes.RosterOptions): runnerConne
     },
     onFactsMoved: s => {
       const moved = roster.rosterOptions().onFactsMoved
-      if (moved != null) {
-        moved(s)
+      if (moved == null) {
+        return
       }
+      moved(s)
     },
     onScheduleEdit: opts.onScheduleEdit,
     onCloudSeatAsk: opts.onCloudSeatAsk,
@@ -194,23 +195,26 @@ function refuseRunner(short: string, generation: int, error: wireErrors.RpcError
   }
   const h = roster.handleOf(short)
   const pid = h == null ? null : h.entry.pid
-  if (h != null && pid != null && h.child >= 0) {
-    rosterEnd.killGroup(h.child, pid, "TERM")
+  if (h == null || pid == null || !(h.child >= 0)) {
+    return
   }
+  rosterEnd.killGroup(h.child, pid, "TERM")
 }
 
 function forwardRow(short: string, row: json.Value) uses files, shell, screen, network, clock, random, secrets {
   const onRow = roster.rosterOptions().onRow
-  if (onRow != null) {
-    onRow(short, row)
+  if (onRow == null) {
+    return
   }
+  onRow(short, row)
 }
 
 function forwardApplied(short: string, params: json.Value) uses files, shell, screen, network, clock, random, secrets {
   const onApplied = roster.rosterOptions().onApplied
-  if (onApplied != null) {
-    onApplied(short, params)
+  if (onApplied == null) {
+    return
   }
+  onApplied(short, params)
 }
 
 function agentsOf(row: json.Value): int {

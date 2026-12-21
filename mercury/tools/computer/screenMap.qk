@@ -93,9 +93,10 @@ function mergedText(elements: desktopDriver.DesktopTreeElement[]): desktopDriver
   let frames: desktopDriver.DesktopBounds[] = []
   for (const element of elements) {
     const frame = element.frame
-    if (frame != null) {
-      frames.push(frame)
+    if (frame == null) {
+      continue
     }
+    frames.push(frame)
   }
   let merged = elements[0]
   merged.title = text
@@ -295,9 +296,10 @@ function textsOf(tree: desktopDriver.DesktopTree): string {
       words.push(title)
     }
     const value = element.value
-    if (value != null && hasText(value)) {
-      words.push(value)
+    if (value == null || !hasText(value)) {
+      continue
     }
+    words.push(value)
   }
   return hash.sha256Hex(json.stringify(words))
 }

@@ -17,11 +17,12 @@ function uncarriedThinkingInUsage(history: dialog.Turn[]): int {
   let outputTokens = 0
   for (let index = history.length - 1; index >= 0; index -= 1) {
     const usage = messageContextFill.getTokenUsage(history[index])
-    if (usage != null) {
-      usageIndex = index
-      outputTokens = max(0, usage.output)
-      break
+    if (usage == null) {
+      continue
     }
+    usageIndex = index
+    outputTokens = max(0, usage.output)
+    break
   }
   if (usageIndex == -1) {
     return 0

@@ -4,17 +4,19 @@ type Draw = { text: string, suffix: string, renderNs: int, diffNs: int, changedR
 function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
   clock.budget(16)
   const draw = prepare(s, now)
-  if (draw != null) {
-    present(draw, now)
-    const asking = s.state.composer.permission
-    if (asking != null && asking.paintedAt == null) {
-      s.state.composer.permission = { ...asking, paintedAt: clock.now() }
-    }
-    const hint = s.state.homeFacts.onboarding
-    if (hint != null && s.state.composer.submits == 0 && s.state.composer.input.text == "" && !composer.covered(s.state.composer) && useCrewmateView.useComposerCrewmate(s.state) == null) {
-      projectOnboarding.noteProjectOnboardingShown(hint.cwd)
-    }
+  if (draw == null) {
+    return
   }
+  present(draw, now)
+  const asking = s.state.composer.permission
+  if (asking != null && asking.paintedAt == null) {
+    s.state.composer.permission = { ...asking, paintedAt: clock.now() }
+  }
+  const hint = s.state.homeFacts.onboarding
+  if (hint == null || s.state.composer.submits != 0 || s.state.composer.input.text != "" || composer.covered(s.state.composer) || useCrewmateView.useComposerCrewmate(s.state) != null) {
+    return
+  }
+  projectOnboarding.noteProjectOnboardingShown(hint.cwd)
 }
 
 function present(draw: Draw, now: int) uses screen, clock {
@@ -91,9 +93,10 @@ function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock
   const began = clock.ticks()
   let visible = s.state
   for (const line of s.lines) {
-    if (line.landingId != null) {
-      visible.queued.push(operatorInput.line(line.input))
+    if (line.landingId == null) {
+      continue
     }
+    visible.queued.push(operatorInput.line(line.input))
   }
   const shown = FullscreenLayout.screen(visible, columns, rows)
   const composed = clock.ticks()

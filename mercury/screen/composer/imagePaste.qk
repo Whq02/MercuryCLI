@@ -1,4 +1,6 @@
 const PASTE_THRESHOLD = 800
+const CF_DIB = 8
+const CF_UNICODETEXT = 13
 const CLIPBOARD_TIMEOUT_MS = 2000
 const HEX = "0123456789abcdef"
 
@@ -63,7 +65,7 @@ function nextPasteArtifactPath(): string uses files, shell, random {
 function clipboard(command: string[], env?: Map<string, string>): shell.Output | null uses shell {
   try {
     if (env != null) return shell.run(command, { env, timeout: CLIPBOARD_TIMEOUT_MS })
-    return shell.run(command, { timeout: CLIPBOARD_TIMEOUT_MS })
+    return shell.run(command, { timeout: CLIPBOARD_TIMEOUT_MS, env: shell.environ() })
   } catch {
     return null
   }
@@ -88,11 +90,17 @@ function checkClipboardImage(platform: string): bool uses shell {
     return clipboard(["osascript", "-e", "set picture to (the clipboard as \u{ab}class PNGf\u{bb})", "-e", "return true"])?.code == 0
   }
   if (platform == "win32") {
-    return clipboard(["powershell", "-NoProfile", "-Command", "$img = Get-Clipboard -Format Image; if ($null -eq $img) { exit 1 }; exit 0"])?.code == 0
+    const held = windowWin.clipboardHolds(CF_DIB) catch {
+      return false
+    }
+    return held
   }
   for (const command of [["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"], ["wl-paste", "--list-types"]]) {
     const result = clipboard(command)
-    if (result != null && result.code == 0 && hasImageType(result.stdout)) return true
+    if (result == null || result.code != 0 || !hasImageType(result.stdout)) {
+      continue
+    }
+    return true
   }
   return false
 }
@@ -103,7 +111,13 @@ function saveClipboardImage(platform: string, path: string): bool uses files, sh
     return clipboard(["osascript", "-e", `set theFile to open for access POSIX file "${literal}" with write permission`, "-e", "write (the clipboard as \u{ab}class PNGf\u{bb}) to theFile", "-e", "close access theFile"])?.code == 0
   }
   if (platform == "win32") {
-    let env = shell.environ()
+    const dib = windowWin.clipboardBytes(CF_DIB) catch { null }
+    const bitmap = dib == null ? null : bitmapFile(dib)
+    if (bitmap != null) {
+      files.write(path, bitmap)
+      return true
+    }
+    let env = hostEnv.hostEnv("own")
     env.set("MERCURY_CLIPBOARD_IMAGE", path)
     return clipboard(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Drawing; $img = Get-Clipboard -Format Image; if ($null -eq $img) { exit 1 }; $img.Save($env:MERCURY_CLIPBOARD_IMAGE, [System.Drawing.Imaging.ImageFormat]::Png); exit 0"], env)?.code == 0
   }
@@ -119,17 +133,55 @@ function saveClipboardImage(platform: string, path: string): bool uses files, sh
 }
 
 function readClipboardText(): string uses shell {
+  const native = windowWin.clipboardText(null) catch { null }
+  if (native != null && native != "") {
+    return native
+  }
+  const text = windowWin.clipboardHolds(CF_UNICODETEXT) catch { true }
+  if (!text) {
+    return ""
+  }
   const result = clipboard(["powershell", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Console]::Out.Write((Get-Clipboard -Raw))"])
   return result != null && result.code == 0 ? result.stdout : ""
 }
 
 function readClipboardPathText(platform: string): string | null uses shell {
-  const commands: string[][] = platform == "darwin" ? [["osascript", "-e", "POSIX path of (the clipboard as \u{ab}class furl\u{bb})"]] : platform == "win32" ? [["powershell", "-NoProfile", "-Command", "Get-Clipboard"]] : [["xclip", "-selection", "clipboard", "-t", "text/plain", "-o"], ["wl-paste"]]
+  if (platform == "win32") {
+    const text = readClipboardText().trim()
+    return text == "" ? null : text
+  }
+  const commands: string[][] = platform == "darwin" ? [["osascript", "-e", "POSIX path of (the clipboard as \u{ab}class furl\u{bb})"]] : [["xclip", "-selection", "clipboard", "-t", "text/plain", "-o"], ["wl-paste"]]
   for (const command of commands) {
     const result = clipboard(command)
-    if (result != null && result.code == 0 && result.stdout.trim() != "") return result.stdout.trim()
+    if (result == null || result.code != 0 || result.stdout.trim() == "") {
+      continue
+    }
+    return result.stdout.trim()
   }
   return null
+}
+
+function bitmapFile(dib: string): string | null {
+  if (dib.length < 52) {
+    return null
+  }
+  const header = word(dib, 0)
+  const bits = word(dib, 14) & 0xffff
+  const compression = word(dib, 16)
+  const standard = compression == 0 || compression == 3 && word(dib, 40) == 0xff0000 && word(dib, 44) == 0xff00 && word(dib, 48) == 0xff
+  if (header < 40 || bits != 24 && bits != 32 || !standard) {
+    return null
+  }
+  const pixels = 14 + header + (compression == 3 && header == 40 ? 12 : 0) + word(dib, 32) * 4
+  return `BM${bytes32(14 + dib.length)}${bytes32(0)}${bytes32(pixels)}${dib}`
+}
+
+function word(bytes: string, at: int): int {
+  return bytes.charCodeAt(at) | bytes.charCodeAt(at + 1) << 8 | bytes.charCodeAt(at + 2) << 16 | bytes.charCodeAt(at + 3) << 24
+}
+
+function bytes32(value: int): string {
+  return String.fromCharCode(...[value & 0xff, value >> 8 & 0xff, value >> 16 & 0xff, value >> 24 & 0xff])
 }
 
 function normalizeBmp(raw: string): string fails imageProcessor.ProcessorFault {

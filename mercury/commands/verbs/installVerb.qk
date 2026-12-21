@@ -152,29 +152,62 @@ function uninstall(roots: installLayout.LayoutRoots): int uses files, shell, scr
   return 0
 }
 
+function packsFolder(destination: string): string uses files {
+  const style = filesPath.style()
+  const vendor = paths.dirname(style, paths.dirname(style, destination))
+  const parent = files.realpath(paths.dirname(style, vendor)) catch {
+    return vendor
+  }
+  const here = files.realpath(".") catch {
+    return vendor
+  }
+  const folder = paths.join(style, parent, paths.basename(style, vendor))
+  if (!paths.within(style, here, folder)) {
+    return folder
+  }
+  return paths.relative(style, here, folder) ?? folder
+}
+
+function nodeHelpers(): string uses files, shell, clock {
+  documentHost.prepare(pdfText.WORKER, pdfText.PACK) catch (e: documentHost.Failed) {
+    return e.message
+  }
+  const entry = grammarHost.installedEntry()
+  return entry.script == "" ? entry.reason : ""
+}
+
 function packsAction(from: string): int uses files, shell, network, clock, screen, random, memory {
-  let failed = false
-  for (const row of optionalAdapters.layOut(from)) {
-    if (row.key == "node" && row.state != "failed") {
-      try {
-        documentHost.prepare(pdfText.WORKER, pdfText.PACK)
-      } catch (e: documentHost.Failed) {
-        screen.error(prompts.packLaid(row.title, row.version, "failed", e.message))
-        failed = true
-        continue
-      }
-      const entry = grammarHost.installedEntry()
-      if (entry.script == "") {
-        screen.error(prompts.packLaid(row.title, row.version, "failed", entry.reason))
-        failed = true
-        continue
-      }
+  const missing = optionalAdapters.missingPacks()
+  let failed = 0
+  if (missing.length > 0) {
+    let bytes = 0
+    for (const plan of missing) {
+      bytes += plan.bytes
     }
-    screen.print(prompts.packLaid(row.title, row.version, row.state, row.note))
-    failed = failed || row.state == "failed"
+    screen.error(prompts.packsComing(optionalAdapters.sourceOf(from).kind != "folder", bytes, packsFolder(missing[0].destination)))
+  }
+  for (const plan of missing) {
+    screen.error(prompts.packComing(plan.title, plan.version))
+    const fault = optionalAdapters.layOutFrom(plan, from)
+    if (fault != "") {
+      screen.error(prompts.packFault(fault))
+      failed += 1
+    }
+  }
+  const node = optionalAdapters.optionalAdapterPlan("node")
+  if (node != null && optionalAdapters.installedEntry(node) != null) {
+    const fault = nodeHelpers()
+    if (fault != "") {
+      screen.error(prompts.packComing(node.title, node.version))
+      screen.error(prompts.packFault(fault))
+      failed += 1
+    }
+  }
+  if (failed > 0) {
+    screen.error(prompts.packsLater(failed))
   }
   startupProfiler.profileReport()
-  return failed ? 1 : 0
+  return failed > 0 ? 1 : 0
 }
 
 function collectAction(folder: string, dryRun: bool): int uses files, shell, network, screen, clock, random {
@@ -306,13 +339,9 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
   if (packs == null) {
     return 0
   }
-  const laid = shell.run([installLayout.commandPathOf(roots, result.version), "install", "--packs", packs]) catch (e: shell.NotStarted) {
+  const laid = shell.run([installLayout.commandPathOf(roots, result.version), "install", "--packs", packs], { inherit: true, env: shell.environ() }) catch (e: shell.NotStarted) {
     screen.error(`${e.command} could not start (${e.code})`)
     return 1
-  }
-  screen.write(laid.stdout)
-  if (laid.stderr != "") {
-    screen.error(laid.stderr.trimEnd())
   }
   return laid.code
 }

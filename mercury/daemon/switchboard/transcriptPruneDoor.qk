@@ -60,9 +60,10 @@ function safeSessionDir(transcriptPath: string, sessionId: string): string | nul
 
 function settleParkedRecordsOf(sessionId: string) uses files, shell, clock, random, screen {
   for (const rec of concourseStore.readSessionWorkers().values()) {
-    if (rec.sessionId == sessionId && rec.parkedAt != null && rec.endedAt == null) {
-      settle.settleConcourseWorker(rec.runnerId) catch { }
+    if (rec.sessionId != sessionId || rec.parkedAt == null || rec.endedAt != null) {
+      continue
     }
+    settle.settleConcourseWorker(rec.runnerId) catch { }
   }
 }
 
@@ -127,14 +128,15 @@ function pruneOne(candidate: PruneCandidate, mut receipt: PruneReceipt) uses fil
     receipt.bytesFreed += snapBytes
   }
   const sessionDir = safeSessionDir(candidate.transcriptPath, candidate.sessionId)
-  if (sessionDir != null) {
-    const subagentsDir = `${sessionDir}/subagents`
-    if (kindOf(subagentsDir) == "folder") {
-      const subagentsBytes = folderBytes(subagentsDir)
-      folders.remove(subagentsDir) catch {}
-      receipt.bytesFreed += subagentsBytes
-      files.remove(sessionDir) catch { }
-    }
+  if (sessionDir == null) {
+    return
+  }
+  const subagentsDir = `${sessionDir}/subagents`
+  if (kindOf(subagentsDir) == "folder") {
+    const subagentsBytes = folderBytes(subagentsDir)
+    folders.remove(subagentsDir) catch {}
+    receipt.bytesFreed += subagentsBytes
+    files.remove(sessionDir) catch { }
   }
 }
 

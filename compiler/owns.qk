@@ -210,26 +210,27 @@ function frames(mut t: schema.Tree, b: schema.Table) {
       t.cells.set(decl, -1)
     }
     let owner = -1
-    if (arrows != null) {
-      for (const arrow of arrows) {
-        if (far.has(arrow)) {
-          const call = flow.arguments.get(arrow)
-          const pinned = flow.carriers.get(arrow) == flow.blocks.get(decl) || call != null && !emitcall.writes(t, b, call, decl)
-          const last = flow.used.get(decl)
-          const made = flow.madeAt.get(arrow)
-          const sole = arrows.length == 1 && (last == null || made != null && last < made || pinned) && flow.region.get(arrow) == flow.region.get(decl)
-          if (owner != -1 || (!sole && flow.terminal.get(arrow) != flow.owners.get(decl))) {
-            owner = -2
-            break
-          }
-          owner = arrow
+    if (arrows == null) {
+      continue
+    }
+    for (const arrow of arrows) {
+      if (far.has(arrow)) {
+        const call = flow.arguments.get(arrow)
+        const pinned = flow.carriers.get(arrow) == flow.blocks.get(decl) || call != null && !emitcall.writes(t, b, call, decl)
+        const last = flow.used.get(decl)
+        const made = flow.madeAt.get(arrow)
+        const sole = arrows.length == 1 && (last == null || made != null && last < made || pinned) && flow.region.get(arrow) == flow.region.get(decl)
+        if (owner != -1 || (!sole && flow.terminal.get(arrow) != flow.owners.get(decl))) {
+          owner = -2
+          break
         }
+        owner = arrow
       }
-      if (owner != -2) {
-        t.cells.set(decl, owner)
-        if (flow.arguments.has(owner)) {
-          t.anchors.set(owner, true)
-        }
+    }
+    if (owner != -2) {
+      t.cells.set(decl, owner)
+      if (flow.arguments.has(owner)) {
+        t.anchors.set(owner, true)
       }
     }
   }
@@ -1107,9 +1108,10 @@ function call(mut r: Run, i: int, name: string, n: int) {
     } else if (kind(last) == VALUE && roots(last) != 0) {
       for (const token of r.sets[roots(last)]) {
         const line = r.owed.get(token)
-        if (line != null) {
-          told(r, `the value stored at line ${line} takes the place of one let go here, and nothing holds it`)
+        if (line == null) {
+          continue
         }
+        told(r, `the value stored at line ${line} takes the place of one let go here, and nothing holds it`)
       }
       kill(r, roots(last), false)
     }

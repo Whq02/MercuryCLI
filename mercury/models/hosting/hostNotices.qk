@@ -111,9 +111,10 @@ function deliverHostNotices(sessionId: string, now: int) uses files, shell, cloc
 
 function stopHostNotices(watch: NoticeWatch) uses files {
   const dir = watch.directory
-  if (dir != null) {
-    watchRoot.stopWatch(dir)
+  if (dir == null) {
+    return
   }
+  watchRoot.stopWatch(dir)
 }
 
 function watchHostNotices(mut watch: NoticeWatch, sessionId: string, now: int) uses files, shell, clock, random, screen {

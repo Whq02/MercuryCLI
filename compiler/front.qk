@@ -194,9 +194,10 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     next.changed = tree.changed
     for (const site of b.floating.keys()) {
       const cause = b.floating.get(site)
-      if (cause != null) {
-        next.floated.set(site, cause)
+      if (cause == null) {
+        continue
       }
+      next.floated.set(site, cause)
     }
     needs.close(tree, b)
     statements.revisit(tree, b, retry, next.floated)
@@ -204,9 +205,10 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     for (const site of b.inferred.keys()) {
       const added = b.inferred.get(site)
       const held = next.inferred.get(site)
-      if (added != null) {
-        next.inferred.set(site, syntax.sorted(syntax.members(held == null ? added : `${held} or ${added}`)).join(" or "))
+      if (added == null) {
+        continue
       }
+      next.inferred.set(site, syntax.sorted(syntax.members(held == null ? added : `${held} or ${added}`)).join(" or "))
     }
     return again(next, tree, timing)
   }
@@ -286,7 +288,7 @@ function unit(t: schema.Tree, b: schema.Table, from: int, to: int, first: int, l
   const shared = tree.shared.size + tree.changed.size
   for (let i = first; i < last && tree.error == ""; i += 4) {
     lexer.body(tree, tree.bodies[i + 1], tree.bodies[i + 2])
-    tree.nodes[tree.bodies[i]].kids[3] = stmtparse.block(tree)
+    tree.nodes[tree.bodies[i]].kids[3] = stmtparse.routine(tree)
   }
   for (let i = from; i < to && tree.error == "" && table.error == ""; i += 1) {
     statements.judge(tree, table, table.functions[i])

@@ -7,9 +7,10 @@ function fastLoadRecipes(): recipes.HostRecipe[] uses files, shell, clock, rando
   let saved = hostBank.bankedHostRecipes(hostBank.bankFolder()).filter(recipe => !copyeditTable.isCopyeditModel(recipe.model))
   for (const volume of hostBank.keptOrNone()) {
     const row = volume.recipeRow
-    if (volume.state != "gone" && row != null && hostVolumes.matchesVolume(volume, row)) {
-      saved.push(row)
+    if (volume.state == "gone" || row == null || !hostVolumes.matchesVolume(volume, row)) {
+      continue
     }
+    saved.push(row)
   }
   for (const recipe of saved) {
     if (!current.some(row => row.id == recipe.id)) {
@@ -190,11 +191,12 @@ function bankTable(folder: string, models: recipes.HostRecipe[], volumes: hostVo
   let price = 0.0
   for (const volume of volumes) {
     const matching = models.find(row => hostVolumes.matchesVolume(volume, row))
-    if (volume.state == "kept" && matching != null) {
-      kept += 1
-      keptGb += matching.weightsGb
-      price += volume.price
+    if (volume.state != "kept" || matching == null) {
+      continue
     }
+    kept += 1
+    keptGb += matching.weightsGb
+    price += volume.price
   }
   const totals = `Banked: ${count} of ${models.length} models${itemGap.GAP}${hostBank.bytesWords(bytes)}` + (kept > 0 ? `${itemGap.GAP}volumes: ${kept}${itemGap.GAP}${hostBank.sizeWords(keptGb)}${itemGap.GAP}$${spendSpelling.fixed(price, 2)}/month` : "")
   const free = hostBank.bankFree(folder)

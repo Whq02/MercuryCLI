@@ -34,9 +34,10 @@ function refusalsOf(reply: dialog.Reply): toolCallGate.RefusedToolCall[] {
   let refused: toolCallGate.RefusedToolCall[] = []
   for (const part of reply.parts) {
     const refusal = refusalOf(part)
-    if (refusal != null) {
-      refused.push(refusal)
+    if (refusal == null) {
+      continue
     }
+    refused.push(refusal)
   }
   return refused
 }

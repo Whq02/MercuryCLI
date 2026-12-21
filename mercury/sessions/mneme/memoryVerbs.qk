@@ -256,9 +256,10 @@ function recallQuery(query: string, limit: int, readings: mnemeRetrieval.Library
     const used = pool.map(c => ({ ...c, useCount: c.seq >= 0 && c.dir == own ? usage.get(`${c.seq}`)?.count ?? 0 : c.useCount }))
     for (const id of mnemeLinks.liftRulingLinks(mnemeLookup.fuseRecallRankings(query, used, hits.map(hit => hit.id), now, own), used, primary, mnemeFootnotes.currentLedger(), processState.getSessionId())) {
       const hit = byId.get(id)
-      if (hit != null) {
-        ordered.push(hit)
+      if (hit == null) {
+        continue
       }
+      ordered.push(hit)
     }
     hits = ordered
   }
@@ -395,10 +396,11 @@ function readDoc(id: string, slug: string, dirs: string[], own: string | null): 
     let shownSeqs: int[] = []
     for (const line of kept) {
       const entry = mnemeTopicDocs.parseEntryLine(line)
-      if (entry != null && entry.supersededBy == null && live.includes(entry.seq)) {
-        noteSeen(entry.seq)
-        shownSeqs.push(entry.seq)
+      if (entry == null || entry.supersededBy != null || !live.includes(entry.seq)) {
+        continue
       }
+      noteSeen(entry.seq)
+      shownSeqs.push(entry.seq)
     }
     if (dir == own) {
       mnemeUsage.bumpUsage(shownSeqs, dir, clock.now(), true)
@@ -411,9 +413,10 @@ function readDoc(id: string, slug: string, dirs: string[], own: string | null): 
     let dropped: int[] = []
     for (const line of lines.slice(kept.length)) {
       const entry = mnemeTopicDocs.parseEntryLine(line)
-      if (entry != null && entry.supersededBy == null && !dropped.includes(entry.seq)) {
-        dropped.push(entry.seq)
+      if (entry == null || entry.supersededBy != null || dropped.includes(entry.seq)) {
+        continue
       }
+      dropped.push(entry.seq)
     }
     const named = dropped.length == 0 ? "no live rows" : `${dropped.slice(0, 12).map(seq => `seq:${seq}`).join(", ")}${dropped.length > 12 ? ` \u{2026} and ${dropped.length - 12} more` : ""}`
     return { found: true, id, slug, content, renderedContent: rendered, note: `TRUNCATED: the doc is ${result.content.length} chars, past the ${DOC_RENDER_BUDGET_CHARS}-char render budget \u{2014} showing lines 1\u{2013}${kept.length} of ${lines.length}. DROPPED ${lines.length - kept.length} line(s) carrying ${dropped.length} live row(s): ${named}. Dropped rows are NOT marked seen \u{2014} read one with read:"seq:<n>" before amending it`, footnotes: {} }
@@ -440,9 +443,10 @@ function readPending(id: string, dirs: string[], own: string | null): MemoryRead
 }
 
 function opened(ids: string[], own: string | null) {
-  if (own != null && ids.length > 0) {
-    mnemeSignal.noteMemoryOpened(ids, own)
+  if (own == null || !(ids.length > 0)) {
+    return
   }
+  mnemeSignal.noteMemoryOpened(ids, own)
 }
 
 function readMemoryRecord(id: string, dirs: string[], sessions: ledger.Entry[]): MemoryReadResult uses files, shell, clock, random {
@@ -456,10 +460,11 @@ function readMemoryRecord(id: string, dirs: string[], sessions: ledger.Entry[]):
   if (id.startsWith("ledger:")) {
     const ordinal = int(id.slice(7))
     for (const s of sessions) {
-      if (ordinal != null && s.ordinal == ordinal) {
-        opened([id], own)
-        return { found: true, id, slug: "", content: mnemeFootnotes.renderLedgerEntry(s, sessions.length), renderedContent: "", note: "", footnotes: {} }
+      if (ordinal == null || s.ordinal != ordinal) {
+        continue
       }
+      opened([id], own)
+      return { found: true, id, slug: "", content: mnemeFootnotes.renderLedgerEntry(s, sessions.length), renderedContent: "", note: "", footnotes: {} }
     }
     return notFound(id, sessions.length == 0 ? "the ledger has no session yet" : `no session ${ordinal ?? 0} in the ledger (${sessions.length} so far)`)
   }

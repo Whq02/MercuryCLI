@@ -80,9 +80,10 @@ function codemodel(file: string, root: string, files: Set<string>, mut scope: wo
       current.sources = sources
       for (const dep of row.dependencies ?? []) {
         const name = names.get(dep.id)
-        if (name != null) {
-          current.deps.push(manifests.named(name))
+        if (name == null) {
+          continue
         }
+        current.deps.push(manifests.named(name))
       }
       targets.set(target.name, current)
     }
@@ -163,11 +164,12 @@ function cmakeTargets(root: string, files: Set<string>, mut scope: workspaceScop
     const name = words[0] ?? ""
     for (const dep of words.slice(1)) {
       const owner = literal.get(name)
-      if (name != "" && literal.has(dep) && owner != null) {
-        let linked = owner
-        linked.deps.push(manifests.named(dep))
-        literal.set(name, linked)
+      if (name == "" || !literal.has(dep) || owner == null) {
+        continue
       }
+      let linked = owner
+      linked.deps.push(manifests.named(dep))
+      literal.set(name, linked)
     }
   }
   targets = targets.concat(literal.values())

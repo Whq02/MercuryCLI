@@ -248,9 +248,10 @@ function parseArgumentNames(value: json.Value): string[] {
     }
   } else if (value.kind == "list") {
     for (const item of value.list) {
-      if (item != null && item.kind == "string") {
-        entries.push(item.string)
+      if (item == null || item.kind != "string") {
+        continue
       }
+      entries.push(item.string)
     }
   } else {
     return []
@@ -399,10 +400,11 @@ door function preparingReload() {
   }
   for (const name of activatedSkillNames) {
     const current = dynamicSkills.get(name)
-    if (current != null && !examined.values().some(dir => dir.entries.some(entry => entry.skill.skillRoot == current.skillRoot))) {
-      dynamicSkills.delete(name)
-      skillsMoved()
+    if (current == null || examined.values().some(dir => dir.entries.some(entry => entry.skill.skillRoot == current.skillRoot))) {
+      continue
     }
+    dynamicSkills.delete(name)
+    skillsMoved()
   }
 }
 
@@ -538,9 +540,10 @@ door function examinedAt(dir: string, state: string, now: int, entries: DynamicE
 
 door function touchExamined(dir: string, now: int) {
   const had = examined.get(dir)
-  if (had != null) {
-    examined.set(dir, { ...had, examinedAt: now })
+  if (had == null) {
+    return
   }
+  examined.set(dir, { ...had, examinedAt: now })
 }
 
 door function getDynamicSkills(): Skill[] {
@@ -613,10 +616,11 @@ door function seatDynamic(dir: string, entries: DynamicEntry[], seen: Seen[] | n
         }
       }
       const pending = pendingConditional.get(old.name)
-      if (pending != null && pending.skillRoot == old.skill.skillRoot) {
-        pendingConditional.delete(old.name)
-        conditionalBases.delete(old.name)
+      if (pending == null || pending.skillRoot != old.skill.skillRoot) {
+        continue
       }
+      pendingConditional.delete(old.name)
+      conditionalBases.delete(old.name)
     }
   }
   for (const entry of entries) {

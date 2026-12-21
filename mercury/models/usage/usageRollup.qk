@@ -99,6 +99,9 @@ function scanned(path: string): Scanned uses files, clock {
   let byUuid: Map<string, CountedRow> = new Map()
   let seq = 0
   historyParts.allHistoryLines(path, line => {
+    if (!line.includes("\"output\"")) {
+      return false
+    }
     for (const entry of transcriptDecode.decodeTranscriptBuffer(line).entries) {
       seq += 1
       if (entryCodec.str(entry.get("type")) != "assistant") {

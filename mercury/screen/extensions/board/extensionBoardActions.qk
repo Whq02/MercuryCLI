@@ -125,17 +125,19 @@ function factsOf(set: activeExtensions.ActiveSet, pending: bool): ExtensionsBoar
   let health: Map<string, extensionHealth.Health> = new Map()
   for (const row of set.healthById) {
     const h = row.health
-    if (h != null) {
-      health.set(row.id, h)
+    if (h == null) {
+      continue
     }
+    health.set(row.id, h)
   }
   const sources = extensionSources.listSources(now)
   let blocked: Map<string, string> = new Map()
   for (const row of sources) {
     const match = extensionBlocklist.matchBlock([row.label, extensionRecords.text(row.record, "where")])
-    if (match != null) {
-      blocked.set(row.label, match.by)
+    if (match == null) {
+      continue
     }
+    blocked.set(row.label, match.by)
   }
   const session = focusedConnector.focusedSessionId()
   const states = session != "" ? daemonConnector.stampedKit(session)?.extensions ?? new Map() : kitStore.extensionStatesForWorkspace(processState.getOriginalCwd())
@@ -254,9 +256,10 @@ function startOptionsWalk(s: ExtensionsBoard.State, id: string, root: string): E
   }
   let keys: string[] = []
   for (const [key, option] of schema) {
-    if (option != null && option.kind == "map" && extensionRecords.flag(option.map, "required") && !extensionOptions.isOptionSet(id, schema, key)) {
-      keys.push(key)
+    if (option == null || option.kind != "map" || !extensionRecords.flag(option.map, "required") || extensionOptions.isOptionSet(id, schema, key)) {
+      continue
     }
+    keys.push(key)
   }
   if (keys.length == 0) {
     return null
@@ -719,9 +722,10 @@ function routed(s: ExtensionsBoard.State, route: ExtensionsBoard.Route): Extensi
       let offering: string[] = []
       for (const row of s.facts.sources) {
         const catalogue = row.catalogue
-        if ((label == null || row.label == label) && catalogue != null && catalogue.extensions.some(e => e.name == name)) {
-          offering.push(row.label)
+        if (!(label == null || row.label == label) || catalogue == null || !catalogue.extensions.some(e => e.name == name)) {
+          continue
         }
+        offering.push(row.label)
       }
       if (offering.length == 0) {
         return ExtensionsBoard.noted(s, `no source offers ${name} \u{2014} the sources section lists what you have`)

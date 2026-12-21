@@ -105,9 +105,10 @@ function readForWrite(): RememberedServer[] uses files, shell, clock, random, sc
   let kept: RememberedServer[] = []
   for (const row of rows.list) {
     const entry = entryOf(row)
-    if (entry != null) {
-      kept.push(entry)
+    if (entry == null) {
+      continue
     }
+    kept.push(entry)
   }
   return kept
 }

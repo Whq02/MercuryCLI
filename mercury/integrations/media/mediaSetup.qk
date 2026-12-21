@@ -364,7 +364,7 @@ function runMediaSetup(args: string[], onProgress: (event: MediaProgress) => voi
     runMediaSetup(args, onProgress, stopped, local)
     return
   }
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   for (const [key, value] of mediaSettings.mediaEnvironment(given)) {
     env.set(key, value)
   }
@@ -437,9 +437,10 @@ function mediaAddPlan(source: string, root: string, given: mediaSettings.MediaSe
     const name = wirecore.at(model, "name")
     const bytes = wirecore.at(model, "bytes")
     const remote = wirecore.at(model, "remote")
-    if (event.event == "done" && name != null && name.kind == "string" && bytes != null && bytes.kind == "int" && bytes > 0 && remote != null && remote.kind == "bool") {
-      info = { name: name.string, bytes, remote: remote.bool }
+    if (event.event != "done" || name == null || name.kind != "string" || bytes == null || bytes.kind != "int" || !(bytes > 0) || remote == null || remote.kind != "bool") {
+      return
     }
+    info = { name: name.string, bytes, remote: remote.bool }
   }
   runMediaSetup(["inspect-model", source], heard, stopped, given)
   const found = info

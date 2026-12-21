@@ -175,9 +175,10 @@ function recoveryNotes(plan: changeSetContracts.ChangeSetPlan): string[] {
   let notes: string[] = []
   for (const t of plan.targets) {
     const note = t.staleRecovery
-    if (note != null) {
-      notes.push(`note: ${note}`)
+    if (note == null) {
+      continue
     }
+    notes.push(`note: ${note}`)
   }
   return notes
 }
@@ -501,9 +502,10 @@ function validateInput(input: ChangeSetTool.Input, cwd: string): resultText.Pair
   for (const change of input.changes ?? []) {
     touched.push(change.file_path)
     const moved = change.new_path
-    if (change.op == "move" && moved != null && moved != "") {
-      touched.push(moved)
+    if (change.op != "move" || moved == null || moved == "") {
+      continue
     }
+    touched.push(moved)
   }
   for (const path of touched) {
     const pathRefusal = filesPath.controlCharacterPathRefusal(path)
@@ -514,9 +516,10 @@ function validateInput(input: ChangeSetTool.Input, cwd: string): resultText.Pair
       return resultText.format(changeResultWords.LOCAL, [["path", `${path}`]])
     }
     const memory = memoryFileDetection.memoryWriteRefusal(filesPath.expandPath(path, cwd))
-    if (memory != null) {
-      return resultText.data(memory)
+    if (memory == null) {
+      continue
     }
+    return resultText.data(memory)
   }
   const changes = input.changes
   const hasChanges = changes != null && changes.length > 0
@@ -618,10 +621,11 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
     remotePaths.push(c.file_path)
     named.push(filesPath.expandPath(c.file_path, cwd))
     const moved = c.new_path
-    if (c.op == "move" && moved != null) {
-      remotePaths.push(moved)
-      named.push(filesPath.expandPath(moved, cwd))
+    if (c.op != "move" || moved == null) {
+      continue
     }
+    remotePaths.push(moved)
+    named.push(filesPath.expandPath(moved, cwd))
   }
   const planId = input.plan_id ?? ""
   const plan = planId == "" ? null : changeSetStore.getChangeSetPlan(seat, planId)
@@ -635,9 +639,10 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   }
   for (const path of remotePaths) {
     const remote = filesystem.checkUncPathPermission(path, context, "edit")
-    if (remote != null && remote.behavior != "allow") {
-      return remote
+    if (remote == null || remote.behavior == "allow") {
+      continue
     }
+    return remote
   }
   if (input.op != "apply") {
     return { behavior: "allow", message: "", updatedInput: given }
@@ -675,9 +680,10 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
       needsAsk = true
     }
     const why = decision.decisionReason
-    if (decision.behavior == "ask" && why != null && why.type == "safetyCheck" && safetyAsk == null) {
-      safetyAsk = decision
+    if (decision.behavior != "ask" || why == null || why.type != "safetyCheck" || safetyAsk != null) {
+      continue
     }
+    safetyAsk = decision
   }
   if (needsAsk) {
     const words = `Apply this change set (${paths.length} file${paths.length == 1 ? "" : "s"})? One decision covers every path; any denied path means zero writes.${safetyAsk == null ? "" : ` ${safetyAsk.message}`}${creations.length > 0 ? `\n${creations.join("\n")}` : ""}`

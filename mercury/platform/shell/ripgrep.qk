@@ -614,9 +614,6 @@ function rules(path: string, entries: files.Entry[], above: bool): Dir uses file
   let dir: Dir = { base, custom: null, plain: null, git: null, exclude: null, hasGit: false, anyGit: above }
   for (const entry of entries) {
     const name = entry.name
-    if (name > ".rgignore") {
-      break
-    }
     if (name == ".git") {
       dir.hasGit = true
       dir.anyGit = true
@@ -927,9 +924,10 @@ function spread(mut run: Run, mut re: regexscan.Scanner, ready: Ready, from: int
       }
       at = found[s].ends[k]
       const counts = found[s].counts.get(shares[s].paths[k])
-      if (counts != null) {
-        run.counts.set(shares[s].paths[k], counts)
+      if (counts == null) {
+        continue
       }
+      run.counts.set(shares[s].paths[k], counts)
     }
   }
 }

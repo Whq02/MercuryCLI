@@ -16,9 +16,10 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
     const adapter = input.adapter ?? dapAdapters.inferAdapter(input.program ?? "", cwd)
     for (const pack of dapAdapters.carriedPacks(adapter)) {
       const line = optionalAdapters.fetchLine(pack)
-      if (line != null) {
-        chat.say(line)
+      if (line == null) {
+        continue
       }
+      chat.say(line)
     }
   }
   const allowed = toolExecution.liveAllowed(use.allowed, use.seat)

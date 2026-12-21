@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-cd "${0%/*}"
+case $0 in */*) cd "${0%/*}" ;; esac
 d=.mercury
 mkdir -p "$d/bin"
 
@@ -16,7 +16,7 @@ done
 echo $$ > "$lock/pid"
 trap 'rm -rf "$lock"' EXIT
 
-gate=/tmp/quicksilver-builds
+gate=/tmp/quicksilver-builds-$(id -u)
 builds=${QUICKSILVER_BUILDS:-$(( ($(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4) + 1) / 2 ))}
 mkdir -p "$gate"
 ticket=$gate/$(date +%s)$(printf '%07d' $$).$$
@@ -39,7 +39,7 @@ done
 quick=$d/quick
 from=$d/quick.src
 if [ ! -x "$quick" ] || [ ! -d "$from" ]; then
-    home=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+    home=$( { [ -e .git ] && git worktree list --porcelain 2>/dev/null; } | sed -n '1s/^worktree //p')
     if [ -n "$home" ] && [ -x "$home/$d/quick" ] && [ -d "$home/$d/quick.src" ]; then
         quick=$home/$d/quick
         from=$home/$d/quick.src
@@ -47,7 +47,8 @@ if [ ! -x "$quick" ] || [ ! -d "$from" ]; then
         quick=quick
         from=compiler
     else
-        seed/build
+        echo 'the build makes the compiler' >&2
+        sh seed/build
         quick=$d/seed/quick
         from=compiler
     fi

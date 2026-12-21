@@ -190,9 +190,10 @@ function matches(state: interviewContracts.InterviewSessionState, toolUseId: str
   }
   for (const qid of state.questionOrder) {
     const qs = state.questions.get(qid)
-    if (qs != null && (declared.includes(qs.question.id) || declared.includes(qs.question.decisionId))) {
-      return true
+    if (qs == null || !(declared.includes(qs.question.id) || declared.includes(qs.question.decisionId))) {
+      continue
     }
+    return true
   }
   return false
 }

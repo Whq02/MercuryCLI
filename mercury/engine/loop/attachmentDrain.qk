@@ -69,9 +69,10 @@ function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
   if (pastes != null) {
     for (const id of ids) {
       const paste = pastes.get(id)
-      if (paste != null) {
-        parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: paste.content, stored: paste.stored })
+      if (paste == null) {
+        continue
       }
+      parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: paste.content, stored: paste.stored })
     }
   }
   return parts
@@ -85,9 +86,10 @@ function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses c
   for (const cmd of taken) {
     const line = commandQueue.asOperator(cmd)
     parts = parts.concat(queuedParts(cmd.uuid == null && line != null ? { ...cmd, uuid: transcriptMessages.mint() } : cmd, now))
-    if (line != null) {
-      words.push({ input: line.value, at: cmd.sentAt ?? now })
+    if (line == null) {
+      continue
     }
+    words.push({ input: line.value, at: cmd.sentAt ?? now })
   }
   if (seat == "") {
     const notes = crew.noted()
@@ -128,9 +130,10 @@ function atToolBoundary(seat: string, sleepRan: bool, mut awaitingReply: json.Va
   const drained = drainQueuedCommands(seat, sleepRan)
   for (const part of drained) {
     const mark = replyMarkOf(part, clock.now())
-    if (mark != null) {
-      awaitingReply.push(mark)
+    if (mark == null) {
+      continue
     }
+    awaitingReply.push(mark)
   }
   return seat == "" ? drained.concat(modeNoticeParts()) : drained
 }

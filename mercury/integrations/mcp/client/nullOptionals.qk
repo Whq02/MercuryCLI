@@ -40,9 +40,10 @@ function objectSchemaOf(schema: json.Value): json.Value {
   }
   for (const branch of wirecore.list(schema, "anyOf").concat(wirecore.list(schema, "oneOf")).concat(wirecore.list(schema, "allOf"))) {
     const found = objectSchemaOf(branch)
-    if (wirecore.at(found, "properties") != null) {
-      return found
+    if (wirecore.at(found, "properties") == null) {
+      continue
     }
+    return found
   }
   return schema
 }
@@ -69,9 +70,10 @@ function withoutNullOptionals(args: json.Value, inputSchema: json.Value): json.V
   const schema = objectSchemaOf(inputSchema)
   let required: string[] = []
   for (const key of wirecore.list(schema, "required")) {
-    if (key != null && key.kind == "string") {
-      required.push(key.string)
+    if (key == null || key.kind != "string") {
+      continue
     }
+    required.push(key.string)
   }
   const properties = wirecore.at(schema, "properties")
   let out: Map<string, json.Value> = new Map()

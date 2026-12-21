@@ -19,9 +19,9 @@ door function chatBox(rows: string[], width: int, height: int, edge: style.Style
   return result
 }
 
-function centre(a: Args, shown: AppStateStore.AppState, width: int, height: int): Centre {
+function centre(a: Args, shown: AppStateStore.AppState, crew: useCrewmateModel.CrewmateIdentity | null, width: int, height: int): Centre {
   if (!a.cockpit) {
-    const band = a.isCompact ? CompactIdentityBand.rows(a.state, width, a.rows) : []
+    const band = a.isCompact ? CompactIdentityBand.rows(a.state, crew, width, a.rows) : []
     const room = max(0, height - band.length)
     const drawn = pane.draw(shown, width, room)
     const lead = max(0, min(1, room - drawn.rows.length))
@@ -63,7 +63,7 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
     columns.push(lanes.rows)
     helm.lanes = lanes.published
   }
-  const middle = centre(a, shown, centreW, height)
+  const middle = centre(a, shown, a.isCompact && !a.cockpit ? useCrewmateModel.useCrewmateIdentity(a.state) : null, centreW, height)
   columns.push(middle.rows)
   if (vitalsW > 0) {
     const vitals = HelmVitalsRail.drawn(a.state, vitalsW, height)
@@ -154,7 +154,7 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
   const drawn = click.readScreen(rows)
   const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
   const framed = raster(lit, a.columns, a.rows, row, caret != null ? caret.column : below.column, mercuryTokens.estateGroundBg(tokens, depth), depth)
-  const searched = { ...framed, rows: useChatSearch.highlighted(framed.rows, drawn.zones, a.state, pane.shifted(middle.pane, lanesW), a.columns) }
+  const searched = { ...framed, rows: useChatSearch.highlighted(framed.rows, drawn.zones, shown, pane.shifted(middle.pane, lanesW), a.columns) }
   const backdrop = a.state.composer.surface?.kind == "rewind" ? null : seen ?? raised
   const frame = backdrop == null || target == null ? searched : { ...searched, rows: recessBackdrop.applyRecessPass(searched.rows, a.columns, backdrop, target) }
   return { frame, zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, unfit: raised != null && !PopupGutter.fits(raised), slot: crewSlot, helm }

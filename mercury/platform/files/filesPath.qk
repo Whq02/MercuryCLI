@@ -42,7 +42,7 @@ function expandPath(path: string, baseDir: string): string uses files, shell {
   if (text.startsWith("~/")) {
     return paths.join(style(), homedir(), text.slice(2))
   }
-  return paths.join(style(), baseDir, text)
+  return paths.join(style(), baseDir, hostPaths.msysDrivePathToNative(text, false))
 }
 
 function toRelativePath(absolutePath: string, baseDir: string): string uses files {

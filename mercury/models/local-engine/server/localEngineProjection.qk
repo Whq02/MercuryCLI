@@ -55,11 +55,12 @@ function parseLlamaProjection(text: string): LlamaProjection | null {
       break
     }
     const row = regex.find(DEVICE_ROW, line, 0)
-    if (row != null) {
-      tags.push(regex.group(row, line, 1) ?? "")
-      devices.push(regex.group(row, line, 2) ?? "")
-      totalMib += int(regex.group(row, line, 3) ?? "") ?? 0
+    if (row == null) {
+      continue
     }
+    tags.push(regex.group(row, line, 1) ?? "")
+    devices.push(regex.group(row, line, 2) ?? "")
+    totalMib += int(regex.group(row, line, 3) ?? "") ?? 0
   }
   if (tags.length == 0) {
     return null
@@ -183,7 +184,7 @@ function askLlamaProjection(command: string, args: string[], env: Map<string, st
   const at = args.indexOf("--port")
   const asked = at < 0 || port == null ? args.slice() : [...args.slice(0, at + 1), `${port}`, ...args.slice(at + 2)]
   const line = spawnPlan.commandLineOf([command, ...asked, ...LLAMA_PROJECTION_ARGS])
-  const child = shell.start(line, { env: env ?? subprocessEnv.subprocessEnv(false) }) catch {
+  const child = shell.start(line, { env: env ?? subprocessEnv.subprocessEnv("own", false) }) catch {
     return null
   }
   const until = clock.now() + LLAMA_PROJECTION_WAIT_MS

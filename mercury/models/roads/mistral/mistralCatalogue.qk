@@ -12,9 +12,10 @@ function decodeMistralModel(raw: json.Value): compatRoadCatalogue.Live | null {
   let aliases: string[] = []
   for (const alias of wirecore.list(raw, "aliases")) {
     const name = catalogueBody.str(alias)
-    if (name != null) {
-      aliases.push(name)
+    if (name == null) {
+      continue
     }
+    aliases.push(name)
   }
   return { id: id.trim(), created: catalogueBody.since(raw, "created"), aliases, contextWindow: catalogueBody.positive(raw, "max_context_length"), reasoning: catalogueBody.flag(capabilities, "reasoning"), vision: catalogueBody.flag(capabilities, "vision"), tools: catalogueBody.flag(capabilities, "function_calling"), deprecation: catalogueBody.str(wirecore.at(raw, "deprecation")) }
 }

@@ -17,6 +17,9 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   const hosted = landing || focusedConnector.hasFocusedSession()
   const opened = hosted ? joinedRecord(record, setting) : conversationRecovery.open(record, setting)
   if (opened == null) {
+    const why = chat.end()
+    oasisBg.exitOasisBg()
+    if (why != "") screen.error(why)
     return 70
   }
   runtimePosture.markSessionPosture("oculus")
@@ -357,6 +360,7 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
   let frameAt = clock.now()
   let missionSeen = -1
   let viewSaved = chat.expandedView()
+  let front = true
   while (wait >= 0 && chat.generation() == mine) {
     if (chat.held()) {
       pace.beat(NAP, "the window is held by a hop")
@@ -424,6 +428,11 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
       if (receipt.outcome != "applied") {
         chat.toast({ key: "background-shell", text: receipt.detail ?? "no reason given", priority: "immediate" }, clock.now())
       }
+    }
+    if (files.system() == "windows") {
+      const inFront = windowWin.consoleFront() catch { front }
+      chat.consoleFocus(front, inFront, clock.now())
+      front = inFront
     }
     if (chat.clipboardHintDue(clock.now()) && imagePaste.hasImageInClipboard()) {
       chat.clipboardHinted(clock.now())
@@ -559,9 +568,10 @@ function handlePaste(wanted: chat.Imaging, generation: int) uses files, shell, c
 
 function attachImage(image: imagePaste.ImageWithDimensions, filename: string | null, path: string | null) uses files, shell, clock, random, screen {
   const paste = chat.imagePasted(image, filename, path, clock.now())
-  if (paste != null) {
-    imageStore.storeImage(paste)
+  if (paste == null) {
+    return
   }
+  imageStore.storeImage(paste)
 }
 
 function pastedImages(wanted: chat.Imaging, generation: int) uses files, shell, clock, random, screen {
@@ -661,10 +671,11 @@ function imageParts(pastes: Map<int, configSchema.PastedContent>): dialog.Part[]
   let parts: dialog.Part[] = []
   for (const id of ids.sort((a, b) => a - b)) {
     const paste = pastes.get(id)
-    if (paste != null) {
-      const stored = imageStore.storedImageRefBlock(paste)
-      parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: stored == null ? paste.content : "", stored, pasteId: id, sourcePath: paste.sourcePath })
+    if (paste == null) {
+      continue
     }
+    const stored = imageStore.storedImageRefBlock(paste)
+    parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: stored == null ? paste.content : "", stored, pasteId: id, sourcePath: paste.sourcePath })
   }
   return parts
 }
@@ -976,9 +987,10 @@ function headMoves(dir: string): int uses files, shell, screen, clock {
 
 door function watchHead(cwd: string) uses files, shell, screen, clock {
   const dir = gitFilesystem.resolveGitDir(cwd)
-  if (dir != null) {
-    jobs.kept(spawn headMoves(dir))
+  if (dir == null) {
+    return
   }
+  jobs.kept(spawn headMoves(dir))
 }
 
 function pacingPullRequests(): int uses files, shell, screen, clock {

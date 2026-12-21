@@ -120,9 +120,10 @@ function buildVitalsModel(input: VitalsInput): VitalsModel {
       const slot = input.openrouterSlots[at]
       const note = slot.stateNote
       wrapped(`${key}:${at}`, `${slot.kindLabel}${slot.active ? " active" : ""}`, tok.textMuted)
-      if (note != null && note != "") {
-        wrapped(`${key}:${at}:note`, note, tok.textMuted)
+      if (note == null || note == "") {
+        continue
       }
+      wrapped(`${key}:${at}:note`, note, tok.textMuted)
     }
   }
   function meterRowsOf(source: providerUsage.ActiveSourceUsage, keyPrefix: string) {
@@ -147,9 +148,10 @@ function buildVitalsModel(input: VitalsInput): VitalsModel {
   }
   function creditsOf(source: providerUsage.ActiveSourceUsage, key: string) {
     const credits = providerUsage.usageCreditsLine(source.credits, now)
-    if (credits != null) {
-      wrapped(key, credits, tok.textMuted)
+    if (credits == null) {
+      return
     }
+    wrapped(key, credits, tok.textMuted)
   }
   const usageEmpty = usage.shape != "api-spend" && !anyLive(usage)
   const geminiWindows = usage.provider == "gemini" ? geminiPlanQuota.geminiPlanSessionWindows(usage.figures ?? [], { model: input.sessionModel, effort: input.sessionEffort, usedModels: geminiPlanQuota.geminiLaneModelsByLastUse() }) : []
@@ -283,9 +285,10 @@ function buildVitalsModel(input: VitalsInput): VitalsModel {
   for (const section of kept) {
     for (const spec of section.rows) {
       const row = rowOf(spec)
-      if (row != null) {
-        rows.push(row)
+      if (row == null) {
+        continue
       }
+      rows.push(row)
     }
   }
   return {

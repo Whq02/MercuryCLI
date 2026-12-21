@@ -46,9 +46,10 @@ function anthropicRow(shape: string): ClassRow | null {
   }
   for (const config of builtInModelTable.ALL_MODEL_CONFIGS) {
     const parsed = builtInModelTable.parseFirstPartyGeneration(config.firstParty)
-    if (parsed != null && parsed.spelled == generation.spelled) {
-      return { listed: true, released: config.released }
+    if (parsed == null || parsed.spelled != generation.spelled) {
+      continue
     }
+    return { listed: true, released: config.released }
   }
   return { listed: false, released: null }
 }

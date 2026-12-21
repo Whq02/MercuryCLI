@@ -161,10 +161,11 @@ function run(mut w: lspServerManager.World, env: opsTypes.OpEnv, req: opsPrepare
   }
   for (const entry of wirecore.list(edit, "documentChanges")) {
     const version = wirecore.at(wirecore.at(entry, "textDocument"), "version")
-    if (version != null && (version.kind != "int" || version != 1 || !snapshots.has(opsShared.uriToFilePath(wirecore.text(wirecore.at(entry, "textDocument"), "uri"))))) {
-      const fault = lspServerManager.failure(prompts.LSP_CONFINED_VERSION)
-      fail fault
+    if (version == null || !(version.kind != "int" || version != 1 || !snapshots.has(opsShared.uriToFilePath(wirecore.text(wirecore.at(entry, "textDocument"), "uri"))))) {
+      continue
     }
+    const fault = lspServerManager.failure(prompts.LSP_CONFINED_VERSION)
+    fail fault
   }
   const tool: filesystem.ToolLike = { name: req.uri != "" ? "LspMoveSymbol" : "LspCodeAction", path: null }
   for (const file of normalized.files) {

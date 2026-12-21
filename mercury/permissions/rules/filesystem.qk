@@ -366,9 +366,10 @@ function isSettingsFilePath(filePath: string): bool uses files, shell {
   }
   for (const source of settingSources.getEnabledSettingSources()) {
     const path = settings.getSettingsFilePathForSource(source)
-    if (path != null && normalizeCaseForComparison(expand(path)) == folded) {
-      return true
+    if (path == null || normalizeCaseForComparison(expand(path)) != folded) {
+      continue
     }
+    return true
   }
   return false
 }
@@ -515,15 +516,17 @@ function checkPathSafetyForAutoEdit(path: string, precomputed: string[] | null, 
   const resolvedForms = precomputed ?? getResolvedWorkingDirPaths(path)
   for (const resolved of resolvedForms) {
     const reached = remoteSafety(resolved)
-    if (reached != null) {
-      return reached
+    if (reached == null) {
+      continue
     }
+    return reached
   }
   for (const resolved of resolvedForms) {
     const pattern = windowsPath.suspiciousWindowsPattern(resolved)
-    if (pattern != null) {
-      return { safe: false, operatorOnly: true, message: `Mercury requested permission to write to ${path}, which contains a suspicious Windows path pattern (${pattern}) and requires manual approval.` }
+    if (pattern == null) {
+      continue
     }
+    return { safe: false, operatorOnly: true, message: `Mercury requested permission to write to ${path}, which contains a suspicious Windows path pattern (${pattern}) and requires manual approval.` }
   }
   const flow = context != null && context.mode == "flow"
   for (const resolved of resolvedForms) {
@@ -982,9 +985,10 @@ function remoteFloorRefusal(path: string, toolType: string, context: permissions
       return `Writing ${path} is refused: ${runtime} is part of Mercury\u{2019}s running runtime.`
     }
     const credential = protectedPaths.credentialStorePath(local, cwd())
-    if (credential != null && exactCredentialStoreGrant(local, credential, context) == null) {
-      return `Writing ${path} is refused: ${credential} is a protected system or credential path.`
+    if (credential == null || exactCredentialStoreGrant(local, credential, context) != null) {
+      continue
     }
+    return `Writing ${path} is refused: ${credential} is a protected system or credential path.`
   }
   return null
 }
@@ -1081,20 +1085,23 @@ function checkReadPermissionForTool(tool: ToolLike, input: json.Value, context: 
   const resolutionSet = getResolvedWorkingDirPaths(path)
   for (const resolved of resolutionSet) {
     const reached = checkUncPathPermission(resolved, context, "read")
-    if (reached != null && reached.behavior != "allow") {
-      return reached
+    if (reached == null || reached.behavior == "allow") {
+      continue
     }
+    return reached
   }
   for (const resolved of [path].concat(resolutionSet)) {
-    if (windowsPath.suspiciousWindowsPattern(resolved) != null) {
-      return asked(`${path} contains a suspicious Windows path pattern requiring manual approval.`, { type: "other", reason: "suspicious Windows path pattern" })
+    if (windowsPath.suspiciousWindowsPattern(resolved) == null) {
+      continue
     }
+    return asked(`${path} contains a suspicious Windows path pattern requiring manual approval.`, { type: "other", reason: "suspicious Windows path pattern" })
   }
   for (const resolved of resolutionSet) {
     const rule = matchingRuleForInput(resolved, context, "read", "deny")
-    if (rule != null) {
-      return ruleDecision("deny", `Reading ${path}`, context, rule, resolved, "read")
+    if (rule == null) {
+      continue
     }
+    return ruleDecision("deny", `Reading ${path}`, context, rule, resolved, "read")
   }
   const narrowedRead = toolsNarrowingDenial(path, resolutionSet, context, "read")
   if (narrowedRead != null) {
@@ -1102,9 +1109,10 @@ function checkReadPermissionForTool(tool: ToolLike, input: json.Value, context: 
   }
   for (const resolved of resolutionSet) {
     const rule = matchingRuleForInput(resolved, context, "read", "ask")
-    if (rule != null) {
-      return ruleDecision("ask", `Reading ${path}`, context, rule, resolved, "read")
+    if (rule == null) {
+      continue
     }
+    return ruleDecision("ask", `Reading ${path}`, context, rule, resolved, "read")
   }
   const envAsk = envFileReadAsk(path, context, resolutionSet)
   if (envAsk != null) {
@@ -1229,15 +1237,17 @@ function writeRuleDecision(tool: ToolLike, input: json.Value, context: permissio
   }
   for (const resolved of resolutionSet) {
     const reached = checkUncPathPermission(resolved, context, "edit")
-    if (reached != null && reached.behavior != "allow") {
-      return reached
+    if (reached == null || reached.behavior == "allow") {
+      continue
     }
+    return reached
   }
   for (const resolved of resolutionSet) {
     const rule = matchingRuleForInput(resolved, context, "edit", "deny")
-    if (rule != null) {
-      return ruleDecision("deny", `Editing ${path}`, context, rule, resolved, "edit")
+    if (rule == null) {
+      continue
     }
+    return ruleDecision("deny", `Editing ${path}`, context, rule, resolved, "edit")
   }
   const narrowedEdit = toolsNarrowingDenial(path, resolutionSet, context, "edit")
   if (narrowedEdit != null) {
@@ -1255,9 +1265,10 @@ function writeRuleDecision(tool: ToolLike, input: json.Value, context: permissio
   if (tool.name != "RecordConvention" && (context.mode == "default" || context.mode == "flow") && [path, runtimeInput].some(goal => isInstructionEstatePath(goal, context.mode == "flow"))) {
     for (const resolved of resolutionSet) {
       const rule = matchingRuleForInput(resolved, context, "edit", "ask")
-      if (rule != null) {
-        return ruleDecision("ask", `Editing ${path}`, context, rule, resolved, "edit")
+      if (rule == null) {
+        continue
       }
+      return ruleDecision("ask", `Editing ${path}`, context, rule, resolved, "edit")
     }
     const grant = instructionEstateGrant(resolutionSet, context)
     if (grant != null) {
@@ -1286,9 +1297,10 @@ function writeRuleDecision(tool: ToolLike, input: json.Value, context: permissio
   }
   for (const resolved of resolutionSet) {
     const rule = matchingRuleForInput(resolved, context, "edit", "ask")
-    if (rule != null) {
-      return ruleDecision("ask", `Editing ${path}`, context, rule, resolved, "edit")
+    if (rule == null) {
+      continue
     }
+    return ruleDecision("ask", `Editing ${path}`, context, rule, resolved, "edit")
   }
   const allowRule = allowRuleForEveryForm(resolutionSet, context, "edit")
   if (allowRule != null) {
@@ -1412,9 +1424,10 @@ function generateSuggestions(filePath: string, operationType: string, context: p
       let suggestions: permissions.PermissionUpdate[] = []
       for (const resolved of getResolvedWorkingDirPaths(parent)) {
         const suggestion = permissionUpdate.createReadRuleSuggestion(resolved, "session")
-        if (suggestion != null) {
-          suggestions.push(suggestion)
+        if (suggestion == null) {
+          continue
         }
+        suggestions.push(suggestion)
       }
       return suggestions
     }

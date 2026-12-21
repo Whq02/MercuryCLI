@@ -482,9 +482,10 @@ function finish(mut s: State, message: int[]): int[] uses network {
     for (let at = 0; at < part.length; at += 16000) {
       const piece = tlsrecord.seal(keys, 22, part.slice(at, at + 16000 < part.length ? at + 16000 : part.length))
       whole = whole && piece != null
-      if (piece != null) {
-        sealed = [...sealed, ...piece]
+      if (piece == null) {
+        continue
       }
+      sealed = [...sealed, ...piece]
     }
   }
   s.write = keys

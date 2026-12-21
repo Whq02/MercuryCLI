@@ -1,12 +1,13 @@
 function opening(mut request: dialog.Request, session: chat.Session) uses files, shell, screen, network, clock, random, secrets {
   const owner = resolveOwner.processOwnerForLane(request.seat ?? null)
   const receipt = thinkingBinding.modelSwitchReceipt(owner, request.history, request.model)
-  if (receipt != null && thinkingBinding.firstReceipt(receipt.key)) {
-    debugLog.logForDebugging(`preserved thinking: ${receipt.text}`, "debug")
-    noToolReply.noted(request, session, "suggestion", receipt.text)
-    if (!servedNotice.attended()) {
-      chat.noticed("suggestion", receipt.text)
-    }
+  if (receipt == null || !thinkingBinding.firstReceipt(receipt.key)) {
+    return
+  }
+  debugLog.logForDebugging(`preserved thinking: ${receipt.text}`, "debug")
+  noToolReply.noted(request, session, "suggestion", receipt.text)
+  if (!servedNotice.attended()) {
+    chat.noticed("suggestion", receipt.text)
   }
 }
 

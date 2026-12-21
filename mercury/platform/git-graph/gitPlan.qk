@@ -47,9 +47,10 @@ function getPlan(owner: string, id: string): gitGraphContracts.GitPlan | null {
 function findPlan(id: string): gitGraphContracts.GitPlan | null {
   for (const owner of everyOwner()) {
     const found = getPlan(owner, id)
-    if (found != null) {
-      return found
+    if (found == null) {
+      continue
     }
+    return found
   }
   return null
 }
@@ -62,9 +63,10 @@ function listPlans(owner: string): gitGraphContracts.GitPlan[] {
   }
   for (const id of owned.order) {
     const plan = owned.plans.get(id)
-    if (plan != null) {
-      out.push(plan)
+    if (plan == null) {
+      continue
     }
+    out.push(plan)
   }
   return out
 }
@@ -91,10 +93,11 @@ function remember(owner: string, plan: gitGraphContracts.GitPlan) {
 
 function keepPlan(owner: string, plan: gitGraphContracts.GitPlan) {
   let owned = peek(owner)
-  if (owned != null && owned.plans.has(plan.id)) {
-    owned.plans.set(plan.id, plan)
-    put(owner, owned)
+  if (owned == null || !owned.plans.has(plan.id)) {
+    return
   }
+  owned.plans.set(plan.id, plan)
+  put(owner, owned)
 }
 
 function parseRawPatches(raw: string): RawFilePatch[] {
@@ -180,7 +183,7 @@ function tempIndex(kind: string): string uses shell, random, files {
 
 function simulateHunkSequence(root: string, groups: gitGraphContracts.GitPlanGroup[], patches: Map<string, RawFilePatch>): string | null uses files, shell, random {
   const index = tempIndex("sim")
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   env.set("GIT_INDEX_FILE", index)
   let fault: string | null = null
   const read = ran(root, ["read-tree", "HEAD"], env, null)
@@ -387,14 +390,15 @@ function preparePlan(owner: string, root: string, given: gitGraphContracts.GitPl
       }
     }
     const hunks = g.hunks
-    if (hunks != null) {
-      for (const [file, ids] of hunks) {
-        if (!g.files.includes(file)) {
-          return refusedPlan(resultText.format(gitResultWords.HUNK_FILE, [["file", file]]))
-        }
-        if (ids.length == 0) {
-          return refusedPlan(resultText.format(gitResultWords.HUNK_EMPTY, [["file", file]]))
-        }
+    if (hunks == null) {
+      continue
+    }
+    for (const [file, ids] of hunks) {
+      if (!g.files.includes(file)) {
+        return refusedPlan(resultText.format(gitResultWords.HUNK_FILE, [["file", file]]))
+      }
+      if (ids.length == 0) {
+        return refusedPlan(resultText.format(gitResultWords.HUNK_EMPTY, [["file", file]]))
       }
     }
   }
@@ -431,11 +435,12 @@ function preparePlan(owner: string, root: string, given: gitGraphContracts.GitPl
     checkedHunkFiles = []
     for (const g of groups) {
       const hunks = g.hunks
-      if (hunks != null) {
-        for (const file of hunks.keys()) {
-          if (!checkedHunkFiles.includes(file)) {
-            checkedHunkFiles.push(file)
-          }
+      if (hunks == null) {
+        continue
+      }
+      for (const file of hunks.keys()) {
+        if (!checkedHunkFiles.includes(file)) {
+          checkedHunkFiles.push(file)
         }
       }
     }
@@ -479,9 +484,10 @@ function preparePlan(owner: string, root: string, given: gitGraphContracts.GitPl
     } else if (f.staged != "" && f.unstaged != "") {
       ambiguous.push(f.path)
     }
-    if (mercuryTouched != null) {
-      provenance.set(f.path, mercuryTouched.includes(paths.join(filesPath.style(), root, f.path)) ? "mercury" : "external")
+    if (mercuryTouched == null) {
+      continue
     }
+    provenance.set(f.path, mercuryTouched.includes(paths.join(filesPath.style(), root, f.path)) ? "mercury" : "external")
   }
   let identity: Map<string, json.Value> = { digest: status.digest, groups: wirecore.parse(json.stringify(groups)) }
   if (originalGroups != null) {
@@ -562,9 +568,10 @@ function applyPlan(owner: string, planId: string, cancelled: () => bool): Applie
   let hunkFiles: string[] = []
   for (const g of plan.groups) {
     const hunks = g.hunks
-    if (hunks != null) {
-      hunkFiles = hunkFiles.concat(hunks.keys())
+    if (hunks == null) {
+      continue
     }
+    hunkFiles = hunkFiles.concat(hunks.keys())
   }
   if (hunkFiles.length > 0) {
     for (const p of parseRawPatches(observe.tryGit(plan.root, ["diff", "--no-color", "--unified=3", "--", ...hunkFiles]) ?? "")) {
@@ -579,7 +586,7 @@ function applyPlan(owner: string, planId: string, cancelled: () => bool): Applie
       return refusedApply("cancelled", resultText.format(gitResultWords.CANCELED_LATER, [["count", `${commits.length}`], ["suffix", suffix]]), commits)
     }
     const tmpIndex = tempIndex("commit")
-    let env = subprocessEnv.subprocessEnv(false)
+    let env = subprocessEnv.subprocessEnv("own", false)
     env.set("GIT_OPTIONAL_LOCKS", "0")
     env.set("GIT_INDEX_FILE", tmpIndex)
     let fault = ""
@@ -675,7 +682,7 @@ function stageSelection(root: string, chosenFiles: string[], hunks: Map<string, 
   if (chosenFiles.length == 0) {
     return refusedIndex(gitResultWords.STAGE_EMPTY)
   }
-  const env = subprocessEnv.subprocessEnv(false)
+  const env = subprocessEnv.subprocessEnv("own", false)
   for (const file of chosenFiles) {
     const wanted = hunks == null ? null : hunks.get(file)
     if (wanted == null) {
@@ -709,7 +716,7 @@ function restoreStaged(root: string, chosenFiles: string[]): IndexOp uses files,
   if (chosenFiles.length == 0) {
     return refusedIndex(gitResultWords.RESTORE_EMPTY)
   }
-  const restored = ran(root, ["restore", "--staged", "--", ...chosenFiles], subprocessEnv.subprocessEnv(false), null)
+  const restored = ran(root, ["restore", "--staged", "--", ...chosenFiles], subprocessEnv.subprocessEnv("own", false), null)
   if (restored.status != 0) {
     return refusedIndex(resultText.data(`restore failed: ${restored.message.slice(0, 200)}`))
   }
@@ -748,7 +755,7 @@ function resolveConflict(owner: string, root: string, path: string, take: string
       }
     }
   }
-  const env = subprocessEnv.subprocessEnv(false)
+  const env = subprocessEnv.subprocessEnv("own", false)
   const target = paths.join(filesPath.style(), root, path)
   let fault = ""
   if (wide) {

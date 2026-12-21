@@ -35,8 +35,6 @@ type PackTiming = { transferUs: int, unpackUs: int, validateUs: int, publishUs: 
 
 type Installed = { path: string, timing?: PackTiming }
 
-type Laid = { key: string, title: string, version: string, state: "laid out" | "already there" | "failed", note: string }
-
 type TarMember = { raw: string, type: int, mode: int, parts: string[] }
 
 type ZipEntry = { path: string, mode: int, size: int, directory: bool, compressed: string, method: int }
@@ -107,12 +105,12 @@ const PINS: Pin[] = [
   { key: "pyright", title: "Pyright", version: "1.1.414", repository: "https://github.com/microsoft/pyright", license: "MIT", licenseFiles: ["LICENSE.txt"], licenseText: null, hosts: ["registry.npmjs.org"], entry: "langserver.index.js", assets: [
     { platform: "any", archive: "pyright-1.1.414.tgz", url: "https://registry.npmjs.org/pyright/-/pyright-1.1.414.tgz", bytes: 4226827, sha256: "bf5f473f6167c0d14175492c3263d783b4489a6956e1c06c18e15228e3a3fa42", sha512: "14f6596f9d637a90d7e1e3fb4c460378d16d984dd683092411c269bc7dff426512b23d04032dcb5eefb10784ff1560de8edb179427c5affadb5858f0bb0b97c3", unpack: "tgz", strip: 1 }
   ] },
-  { key: "rope", title: "Rope", version: "1.16.0", repository: "https://github.com/python-rope/rope", license: "LGPL-3.0-or-later", licenseFiles: ["GPL-3.0.txt"], licenseText: null, hosts: ["files.pythonhosted.org", "www.gnu.org"], entry: "rope-1.16.0-py3-none-any.whl", assets: [
+  { key: "rope", title: "Rope", version: "1.16.0", repository: "https://github.com/python-rope/rope", license: "LGPL-3.0-or-later", licenseFiles: ["GPL-3.0.txt"], licenseText: null, hosts: ["files.pythonhosted.org", "raw.githubusercontent.com"], entry: "rope-1.16.0-py3-none-any.whl", assets: [
     { platform: "any", archive: "rope-1.16.0-py3-none-any.whl", url: "https://files.pythonhosted.org/packages/5d/fe/08acb6e60f9e70ba89efde702a5d3a5ebedd74a119b81ce85b63b3d6af41/rope-1.16.0-py3-none-any.whl", bytes: 209233, sha256: "b4345d9cd7726ca98615b3310daca411552b5b5f79a65f53eee98e31ca3c3f86", sha512: "", unpack: "keep", strip: 0 },
     { platform: "any", archive: "pytoolconfig-1.4.0-py3-none-any.whl", url: "https://files.pythonhosted.org/packages/98/e9/6b397c02456939238f3b5199810b5b33466fc33a4200f1f2da35288e26b5/pytoolconfig-1.4.0-py3-none-any.whl", bytes: 18634, sha256: "00f8d2d013e6237887c8ccd38b37c07d2928c44dd125c9bdc7205c3f7819ab9d", sha512: "", unpack: "keep", strip: 0 },
     { platform: "any", archive: "packaging-26.4-py3-none-any.whl", url: "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl", bytes: 140049, sha256: "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2", sha512: "", unpack: "keep", strip: 0 },
     { platform: "any", archive: "platformdirs-4.14.10-py3-none-any.whl", url: "https://files.pythonhosted.org/packages/30/d1/e53f93d1c9aa896c5ac3519fe96f159a04b7f2c141ffe44c5791014ea0ac/platformdirs-4.14.10-py3-none-any.whl", bytes: 94491, sha256: "07e98f10d92bf06a67da3ed7c0ddaf972b44d2325294e42e63bf7ac56eb98207", sha512: "", unpack: "keep", strip: 0 },
-    { platform: "any", archive: "GPL-3.0.txt", url: "https://www.gnu.org/licenses/gpl-3.0.txt", bytes: 35149, sha256: "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986", sha512: "", unpack: "keep", strip: 0 }
+    { platform: "any", archive: "GPL-3.0.txt", url: "https://raw.githubusercontent.com/coreutils/coreutils/v9.5/COPYING", bytes: 35149, sha256: "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986", sha512: "", unpack: "keep", strip: 0 }
   ] },
   { key: "go", title: "Delve", version: "1.28.0", repository: "https://github.com/go-delve/delve", license: "MIT", licenseFiles: ["LICENSE"], licenseText: null, hosts: RELEASE_HOSTS, entry: "dlv", assets: [
     { platform: "darwin-arm64", archive: "dlv_1.28.0_darwin_arm64.tar.gz", url: "https://github.com/go-delve/delve/releases/download/v1.28.0/dlv_1.28.0_darwin_arm64.tar.gz", bytes: 11353190, sha256: "3c9ce93f1d0d265251a20da0e6ecb9f5a36c62e0866d2957ed835f1e08565c6f", sha512: "", unpack: "tgz", strip: 0 },
@@ -223,9 +221,10 @@ door function layOutCarriedBehind() uses files, shell, network, clock {
 
 function carriedLaidOut(): int uses files, shell, network, clock {
   for (const key of ["node", ...CARRIED.filter(each => each != "node")]) {
-    if (optionalAdapterPlan(key) != null && installedOptionalAdapter(key) == null) {
-      ensureCarried(key) catch (e: AdapterInstall) {}
+    if (optionalAdapterPlan(key) == null || installedOptionalAdapter(key) != null) {
+      continue
     }
+    ensureCarried(key) catch (e: AdapterInstall) {}
   }
   return 0
 }
@@ -832,7 +831,7 @@ function ensureCarried(key: string): string uses files, shell, network, clock fa
   if (ready != null) {
     return ready
   }
-  const laid = shell.run([shell.program(), "install", "--pack", key], { timeout: DOWNLOAD_TIMEOUT_MS }) catch (e: shell.NotStarted | shell.TimedOut) {
+  const laid = shell.run([shell.program(), "install", "--pack", key], { timeout: DOWNLOAD_TIMEOUT_MS, env: shell.environ() }) catch (e: shell.NotStarted | shell.TimedOut) {
     fail AdapterInstall { message: prompts.ADAPTER_FETCH_FAILED }
   }
   const entry = installedOptionalAdapter(key)
@@ -850,29 +849,32 @@ function layOutPack(key: string): string uses files, shell, network, clock fails
   return ensureFrom(plan, beside(plan)).path
 }
 
-function layOut(from: string): Laid[] uses files, shell, network, clock, memory {
-  const source: Source = from == "@origin" ? { kind: "origin", at: "" } : from.startsWith("https://") || from.startsWith("http://") ? { kind: "url", at: from } : { kind: "folder", at: from }
-  let out: Laid[] = []
+function sourceOf(from: string): Source {
+  return from == "@origin" ? { kind: "origin", at: "" } : from.startsWith("https://") || from.startsWith("http://") ? { kind: "url", at: from } : { kind: "folder", at: from }
+}
+
+function missingPacks(): OptionalAdapterPlan[] uses files, shell {
+  let out: OptionalAdapterPlan[] = []
   for (const key of CARRIED) {
     const plan = optionalAdapterPlan(key)
-    if (plan == null) {
+    if (plan == null || installedEntry(plan) != null) {
       continue
     }
-    if (installedOptionalAdapter(key) != null) {
-      out.push({ key, title: plan.title, version: plan.version, state: "already there", note: plan.destination })
-      continue
-    }
-    try {
-      const timing = ensureFrom(plan, source).timing
-      if (timing != null) {
-        startupProfiler.profileCheckpoint(`pack ${key} transfer=${timing.transferUs}us unpack=${timing.unpackUs}us validation=${timing.validateUs}us publish=${timing.publishUs}us`)
-      }
-      out.push({ key, title: plan.title, version: plan.version, state: "laid out", note: plan.destination })
-    } catch (e: AdapterInstall) {
-      out.push({ key, title: plan.title, version: plan.version, state: "failed", note: e.message })
-    }
+    out.push(plan)
   }
   return out
+}
+
+function layOutFrom(plan: OptionalAdapterPlan, from: string): string uses files, shell, network, clock, memory {
+  const laid = ensureFrom(plan, sourceOf(from)) catch (e: AdapterInstall) {
+    return e.message
+  }
+  const timing = laid.timing
+  if (timing == null) {
+    return ""
+  }
+  startupProfiler.profileCheckpoint(`pack ${plan.key} transfer=${timing.transferUs}us unpack=${timing.unpackUs}us validation=${timing.validateUs}us publish=${timing.publishUs}us`)
+  return ""
 }
 
 function collect(folder: string): int uses files, shell, network fails AdapterInstall {
@@ -942,7 +944,19 @@ function laidUnder(plan: OptionalAdapterPlan, parent: string, source: Source): I
   if (settled != null) {
     return { path: settled }
   }
+  clearStages(parent)
   return fetchInstall(plan, paths.join(filesPath.style(), parent, `.stage-${hash.sha256Hex(`${clock.now()} ${plan.sha256}`).slice(0, 12)}`), source)
+}
+
+function clearStages(parent: string) uses files {
+  const entries = files.list(parent) catch {
+    return
+  }
+  for (const entry of entries) {
+    if (entry.kind == "folder" && entry.name.startsWith(".stage-")) {
+      folders.remove(paths.join(filesPath.style(), parent, entry.name)) catch {}
+    }
+  }
 }
 
 function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source): Installed uses files, shell, network, clock fails AdapterInstall {

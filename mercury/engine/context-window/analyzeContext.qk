@@ -402,9 +402,10 @@ function buildContextGrid(categories: Category[], contextWindow: int, terminalWi
 function getCurrentUsage(history: dialog.Turn[]): ApiUsage | null {
   for (let i = history.length - 1; i >= 0; i -= 1) {
     const usage = history[i].usage
-    if (history[i].role == "assistant" && usage != null) {
-      return { input_tokens: max(0, usage.fresh), output_tokens: usage.output, cache_creation_input_tokens: usage.written, cache_read_input_tokens: usage.cached }
+    if (history[i].role != "assistant" || usage == null) {
+      continue
     }
+    return { input_tokens: max(0, usage.fresh), output_tokens: usage.output, cache_creation_input_tokens: usage.written, cache_read_input_tokens: usage.cached }
   }
   return null
 }

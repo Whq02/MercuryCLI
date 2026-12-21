@@ -169,15 +169,17 @@ function processSweepAnswer(raw: Map<string, json.Value>): string uses files, sh
     }
     let short: string | null = null
     for (const worker of roster.liveWorkerFacts()) {
-      if (short == null && worker.pid != null && worker.pid == match.pid) {
-        short = worker.short
+      if (short != null || worker.pid == null || worker.pid != match.pid) {
+        continue
       }
+      short = worker.short
     }
     if (short == null && known != null) {
       for (const [key, record] of known) {
-        if (short == null && record.pid != null && record.pid == match.pid) {
-          short = key
+        if (short != null || record.pid == null || record.pid != match.pid) {
+          continue
         }
+        short = key
       }
     }
     if (short == null || !roster.kill(short, "SIGTERM")) {

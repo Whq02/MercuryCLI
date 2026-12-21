@@ -301,10 +301,11 @@ function semanticRead(query: string, pool: LookupCandidate[], dir: string): Sema
   let all: SemanticHit[] = []
   for (const row of mnemeIndex.searchEmbedIndex(query, index, mnemeIndex.embedIndexEngineStatus(), -1)) {
     const id = byKey.get(row.key)
-    if (id != null) {
-      all.push({ id, sim: row.sim })
-      scores.set(id, row.sim)
+    if (id == null) {
+      continue
     }
+    all.push({ id, sim: row.sim })
+    scores.set(id, row.sim)
   }
   const hits = all.slice(0, SEMANTIC_POOL)
   if (hits.length == 0) {
@@ -403,9 +404,10 @@ function automaticSemanticScores(query: string, pool: LookupCandidate[], dir: st
   for (let pos = 0; pos < pool.length; pos += 1) {
     const candidate = pool[pos]
     const score = scores.get(candidate.id)
-    if (rows.get(candidate.id) == corpus.digests[pos] && score != null) {
-      valid.set(candidate.id, score)
+    if (rows.get(candidate.id) != corpus.digests[pos] || score == null) {
+      continue
     }
+    valid.set(candidate.id, score)
   }
   return valid
 }

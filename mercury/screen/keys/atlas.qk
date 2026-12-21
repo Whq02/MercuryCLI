@@ -80,12 +80,14 @@ function buildAtlas(bindings: keysTypes.ParsedBinding[], defaultCount: int, syst
       shadowed.push({ action: entries[i].binding.action, context: entries[i].binding.context, origin: entries[i].index >= defaultCount ? "user" : "default" })
     }
     rows.push({ action, description: describeAction(action), context: winner.binding.context, chord: winner.chord, origin: winner.index >= defaultCount ? "user" : "default", state: action == null ? "disabled" : "bound", shadowed, reserved: reservedFor(winner.chord, reserved), reason: "", delivery: delivery.classifyChordDelivery(winner.canonical, extendedKeys), collidesWith: null })
-    if (action != null && reservedShortcuts.words(winner.canonical).length == 1) {
-      const cls = delivery.legacyByteClass(winner.canonical)
-      if (cls != null) {
-        classed.push({ key: `${winner.binding.context} ${cls}`, chord: winner.chord, action })
-      }
+    if (action == null || reservedShortcuts.words(winner.canonical).length != 1) {
+      continue
     }
+    const cls = delivery.legacyByteClass(winner.canonical)
+    if (cls == null) {
+      continue
+    }
+    classed.push({ key: `${winner.binding.context} ${cls}`, chord: winner.chord, action })
   }
   if (!extendedKeys) {
     for (let r = 0; r < rows.length; r += 1) {
@@ -110,9 +112,10 @@ function buildAtlas(bindings: keysTypes.ParsedBinding[], defaultCount: int, syst
         continue
       }
       const sibling = list.find(e => !(e.chord == mine.chord && e.action == mine.action))
-      if (sibling != null) {
-        rows[r] = { ...row, collidesWith: { chord: sibling.chord, action: sibling.action } }
+      if (sibling == null) {
+        continue
       }
+      rows[r] = { ...row, collidesWith: { chord: sibling.chord, action: sibling.action } }
     }
   }
   for (const meta of actionGraph.ACTION_GRAPH) {
@@ -213,10 +216,11 @@ function explainResolution(key: keys.Key, contexts: string[], bindings: keysType
   let winner: keysTypes.ParsedBinding | null = null
   for (let i = 0; i < bindings.length; i += 1) {
     const binding = bindings[i]
-    if (pressed != null && contexts.includes(binding.context) && binding.chord.length == pressed.length && keysResolver.startsWithChord(binding.chord, pressed)) {
-      candidates.push({ action: binding.action, context: binding.context, origin: i >= defaultCount ? "user" : "default" })
-      winner = binding
+    if (pressed == null || !contexts.includes(binding.context) || binding.chord.length != pressed.length || !keysResolver.startsWithChord(binding.chord, pressed)) {
+      continue
     }
+    candidates.push({ action: binding.action, context: binding.context, origin: i >= defaultCount ? "user" : "default" })
+    winner = binding
   }
   let chord = ""
   if (result.type == "chord_started") {

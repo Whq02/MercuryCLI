@@ -28,9 +28,10 @@ function scoped(specs: string[], skipBare: bool, bare: string[]): string[] fails
     if (skipBare && (bare.includes("*") || bare.includes(rule.toolName))) {
       continue
     }
-    if (rule.ruleContent != null && rule.toolName != crewmate.CREWMATE_TOOL_NAME) {
-      out.push(spec)
+    if (rule.ruleContent == null || rule.toolName == crewmate.CREWMATE_TOOL_NAME) {
+      continue
     }
+    out.push(spec)
   }
   return out
 }

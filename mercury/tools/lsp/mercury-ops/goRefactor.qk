@@ -43,9 +43,9 @@ function entries(table: regex.Regex, source: string): string[] {
 }
 
 function platformNames(): PlatformNames | null uses files, shell {
-  let root = hostEnv.hostEnv().get("GOROOT") ?? ""
+  let root = hostEnv.hostEnv("window").get("GOROOT") ?? ""
   if (root == "") {
-    const go = which.whichSync("go")
+    const go = which.whichSync("go", "window")
     if (go == null) {
       return null
     }
@@ -140,9 +140,10 @@ function checkMove(mut w: lspServerManager.World, name: string, s: goSnapshot.Go
   const source = goSnapshot.importPath(s, paths.dirname(filesPath.style(), from))
   let imports: string[] = []
   for (const path of [source, goSnapshot.importPath(s, paths.dirname(filesPath.style(), to))]) {
-    if (path != null) {
-      imports.push(`"${path}"`)
+    if (path == null) {
+      continue
     }
+    imports.push(`"${path}"`)
   }
   let folders: string[] = []
   for (const file of changed.values()) {
@@ -345,7 +346,7 @@ function prepareGoMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, sourc
       return ""
     }
     const serverEnv = w.servers[server].config.env
-    const gowork = serverEnv.get("GOWORK") ?? subprocessEnv.languageServerEnv().get("GOWORK") ?? ""
+    const gowork = serverEnv.get("GOWORK") ?? subprocessEnv.languageServerEnv("window").get("GOWORK") ?? ""
     const copy = goSnapshot.copySnapshot(env.absolutePath, source, unreadable, gowork)
     snapshot = copy
     if (!goSnapshot.standsInside(copy.real, target)) {
@@ -394,9 +395,10 @@ function prepareGoMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, sourc
       }
       for (const path of check.donors) {
         const donor = goSnapshot.fileOf(copy, path)
-        if (donor != null) {
-          donors.push(donor)
+        if (donor == null) {
+          continue
         }
+        donors.push(donor)
       }
       confinedCodeAction.closeSnapshotSession(w, session)
     } catch (e: GoRefused) {

@@ -82,9 +82,10 @@ function editorDisplayName(editor: string | null): string uses files {
   }
   for (const token of candidates) {
     const known = EDITOR_DISPLAY_NAMES.get(editorBaseName(token))
-    if (known != null) {
-      return known
+    if (known == null) {
+      continue
     }
+    return known
   }
   const base = editorBaseName(tokens.length > 0 ? tokens[0] : trimmed)
   if (base == "") {
@@ -139,9 +140,10 @@ function getExternalEditor(): string | null uses files, shell {
     return WINDOWS_DEFAULT_EDITOR
   }
   for (const candidate of EDITOR_CANDIDATES) {
-    if (which.whichSync(candidate) != null) {
-      return candidate
+    if (which.whichSync(candidate, "window") == null) {
+      continue
     }
+    return candidate
   }
   return null
 }
@@ -175,7 +177,7 @@ function refused(reason: "none" | "no-op" | "missing", variable: EditorVariable,
 function resolveExternalEditor(): EditorResolution uses files, shell {
   const editor = getExternalEditor()
   const variable = editorVariable()
-  const world = which.hostLookupWorld()
+  const world = which.lookupWorld("window")
   const value = (editor ?? "").trim()
   if (value == "") {
     return refused("none", variable, "", "")
@@ -258,7 +260,7 @@ function openFileInExternalEditor(filePath: string, line: int | null): bool uses
   if (guiFamily != null) {
     const spec = hostSpawn.guiEditorSpawnSpec(resolution.editor, resolution.executable, resolution.args, guiEditorArgs(guiFamily, filePath, line))
     const quiet = files.system() == "windows" ? `start "" ${commandOf(spec)}` : `${commandOf(spec)} < /dev/null > /dev/null 2>&1 &`
-    const started = shell.run(quiet) catch {
+    const started = shell.run(quiet, { env: hostEnv.hostEnv("window") }) catch {
       return false
     }
     return started.code == 0

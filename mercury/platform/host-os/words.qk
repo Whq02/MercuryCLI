@@ -6,7 +6,7 @@ door function platformKernelLine(): string uses files, shell {
   }
   const command = files.system() == "windows" ? "ver" : "uname -sr"
   try {
-    const said = shell.run(command, 5000)
+    const said = shell.run(command, { timeout: 5000, env: shell.environ() })
     kernel = said.stdout.trim()
   } catch (e: shell.TimedOut | shell.NotStarted) {
   }

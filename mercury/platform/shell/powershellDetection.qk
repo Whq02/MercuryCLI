@@ -23,7 +23,7 @@ function isFile(path: string): bool uses files {
 
 function candidates(): string[] uses files, shell {
   if (files.system() == "windows") {
-    const env = hostEnv.hostEnv()
+    const env = hostEnv.hostEnv("window")
     let listed: string[] = []
     for (const dir of (env.get("PATH") ?? "").split(";")) {
       if (dir != "") {
@@ -31,7 +31,7 @@ function candidates(): string[] uses files, shell {
       }
     }
     listed.push(`${env.get("ProgramFiles") ?? "C:\\Program Files"}\\PowerShell\\7\\pwsh.exe`)
-    listed.push(`${env.get("SystemRoot") ?? "C:\\Windows"}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`)
+    listed.push(desktopPath(env))
     let out: string[] = []
     for (const exe of listed) {
       if (!out.includes(exe) && isFile(exe)) {
@@ -40,8 +40,8 @@ function candidates(): string[] uses files, shell {
     }
     return out
   }
-  const pwsh = which.whichSync("pwsh")
-  const powershell = which.whichSync("powershell")
+  const pwsh = which.whichSync("pwsh", "window")
+  const powershell = which.whichSync("powershell", "window")
   let out: string[] = []
   if (pwsh != null && platform.getPlatform() == "linux" && isUnderSnap(pwsh)) {
     out = LINUX_NON_SNAP_CANDIDATES.filter(candidate => isFile(candidate) && !isUnderSnap(candidate))
@@ -55,9 +55,28 @@ function candidates(): string[] uses files, shell {
   return out
 }
 
+function desktopPath(env: Map<string, string>): string {
+  return `${env.get("SystemRoot") ?? "C:\\Windows"}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`
+}
+
+function desktopModulePath(env: Map<string, string>): string {
+  return `${env.get("ProgramFiles") ?? "C:\\Program Files"}\\WindowsPowerShell\\Modules;${env.get("SystemRoot") ?? "C:\\Windows"}\\system32\\WindowsPowerShell\\v1.0\\Modules`
+}
+
+function desktopEnvironment(base: Map<string, string>): Map<string, string> {
+  let env: Map<string, string> = new Map()
+  for (const [name, value] of base) {
+    if (name != "" && !name.includes("=") && name.toUpperCase() != "PSMODULEPATH") {
+      env.set(name, value)
+    }
+  }
+  env.set("PSModulePath", desktopModulePath(base))
+  return env
+}
+
 function starts(exe: string): bool uses files, shell {
   try {
-    const child = shell.start([exe, ...powershellProvider.buildPowerShellArgs("exit")])
+    const child = shell.start([exe, ...powershellProvider.buildPowerShellArgs("exit")], { env: hostEnv.hostEnv("window") })
     shell.stop(child)
     return true
   } catch (e: shell.NotStarted) {

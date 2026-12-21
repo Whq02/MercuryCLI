@@ -88,9 +88,10 @@ function parseEditorCommandLine(editor: string, world: which.LookupWorld): Edito
       }
       for (const end of boundaries) {
         const executable = editor.slice(0, end)
-        if (programs.resolveProgramInPath(executable, world.path, world.platform) != null) {
-          return { executable, args: parseWindowsCommandArgs(editor.slice(end).trim()) }
+        if (programs.resolveProgramInPath(executable, world.path, world.platform) == null) {
+          continue
         }
+        return { executable, args: parseWindowsCommandArgs(editor.slice(end).trim()) }
       }
     }
     const tokens = parseWindowsCommandArgs(editor)

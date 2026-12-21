@@ -82,9 +82,10 @@ function patienceEnvPins(): string[] uses shell {
   const envs: flagNames.Flag[] = ["MERCURY_STREAM_IDLE_TIMEOUT_MS", "MERCURY_RECOVERY_BUDGET_MINUTES"]
   for (const env of envs) {
     const raw = flagRegistry.flagEnv(env)
-    if (raw != null && raw.trim() != "") {
-      pins.push(`${env}=${raw.trim()}`)
+    if (raw == null || raw.trim() == "") {
+      continue
     }
+    pins.push(`${env}=${raw.trim()}`)
   }
   return pins
 }

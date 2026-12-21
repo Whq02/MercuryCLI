@@ -79,11 +79,12 @@ function stopFromPlane(planeRecord: execution.ExecutionRecord) uses files, shell
     return
   }
   const latest = executionPlane.getExecution(planeRecord.spec.owner, planeRecord.spec.id)
-  if (latest != null && !execution.isTerminalExecutionState(latest.state)) {
-    try {
-      executionPlane.settleExecution(planeRecord.spec.owner, planeRecord.spec.id, "indeterminate", { outcome: { reason: out.error } })
-    } catch (e: execution.ExecutionTransitionError | executionPlane.ExecutionGenerationError) {
-      return
-    }
+  if (latest == null || execution.isTerminalExecutionState(latest.state)) {
+    return
+  }
+  try {
+    executionPlane.settleExecution(planeRecord.spec.owner, planeRecord.spec.id, "indeterminate", { outcome: { reason: out.error } })
+  } catch (e: execution.ExecutionTransitionError | executionPlane.ExecutionGenerationError) {
+    return
   }
 }

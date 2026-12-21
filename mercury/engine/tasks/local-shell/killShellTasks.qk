@@ -10,7 +10,7 @@ type Row = { pid: int, ppid: int, pgid: int }
 function processTable(): Row[] uses shell {
   let rows: Row[] = []
   try {
-    const listed = shell.run("ps -A -o pid=,ppid=,pgid=", 3000)
+    const listed = shell.run("ps -A -o pid=,ppid=,pgid=", { timeout: 3000, env: shell.environ() })
     for (const line of listed.stdout.split("\n")) {
       const parts = line.trim().split(" ").filter(p => p != "")
       if (parts.length < 3) {
@@ -19,9 +19,10 @@ function processTable(): Row[] uses shell {
       const pid = parseInt(parts[0])
       const ppid = parseInt(parts[1])
       const pgid = parseInt(parts[2])
-      if (pid != null && ppid != null && pgid != null) {
-        rows.push({ pid, ppid, pgid })
+      if (pid == null || ppid == null || pgid == null) {
+        continue
       }
+      rows.push({ pid, ppid, pgid })
     }
   } catch (e: shell.TimedOut) {
   }
@@ -68,13 +69,14 @@ function living(pids: int[]): int[] uses shell {
   }
   let alive: int[] = []
   try {
-    const listed = shell.run(`ps -o pid=,stat= -p ${pids.map(pid => `${pid}`).join(",")}`, 3000)
+    const listed = shell.run(`ps -o pid=,stat= -p ${pids.map(pid => `${pid}`).join(",")}`, { timeout: 3000, env: shell.environ() })
     for (const line of listed.stdout.split("\n")) {
       const parts = line.trim().split(" ").filter(p => p != "")
       const pid = parts.length < 2 ? null : parseInt(parts[0])
-      if (pid != null && !parts[1].startsWith("Z")) {
-        alive.push(pid)
+      if (pid == null || parts[1].startsWith("Z")) {
+        continue
       }
+      alive.push(pid)
     }
   } catch (e: shell.TimedOut) {
     return pids

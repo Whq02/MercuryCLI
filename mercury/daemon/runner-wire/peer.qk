@@ -186,20 +186,22 @@ door function open(side: PeerSide, maxLineBytes: int, badLineLimit: int): int {
 
 door function onRequest(p: int, method: string, handler: RequestHandler) {
   const found = peers.get(p)
-  if (found != null) {
-    let s: PeerState = found
-    s.requestHandlers.set(method, handler)
-    peers.set(p, s)
+  if (found == null) {
+    return
   }
+  let s: PeerState = found
+  s.requestHandlers.set(method, handler)
+  peers.set(p, s)
 }
 
 door function onNotification(p: int, method: string, handler: NotificationHandler) {
   const found = peers.get(p)
-  if (found != null) {
-    let s: PeerState = found
-    s.notificationHandlers.set(method, handler)
-    peers.set(p, s)
+  if (found == null) {
+    return
   }
+  let s: PeerState = found
+  s.notificationHandlers.set(method, handler)
+  peers.set(p, s)
 }
 
 door function closed(p: int): bool {
@@ -257,10 +259,11 @@ function signalOutput(mut state: PeerState) {
 
 door function wakeOutput(p: int) {
   let state = peers.get(p)
-  if (state != null && state.outputTicket != null) {
-    signalOutput(state)
-    peers.set(p, state)
+  if (state == null || state.outputTicket == null) {
+    return
   }
+  signalOutput(state)
+  peers.set(p, state)
 }
 
 door function listenForOutput(p: int): int {
@@ -389,11 +392,12 @@ door function send(p: int, method: string, params: json.Value, trackWrite: bool)
 
 door function notify(p: int, method: string, params: json.Value) {
   const found = peers.get(p)
-  if (found != null) {
-    let s: PeerState = found
-    put(s, notificationLine(method, params), 0, false)
-    peers.set(p, s)
+  if (found == null) {
+    return
   }
+  let s: PeerState = found
+  put(s, notificationLine(method, params), 0, false)
+  peers.set(p, s)
 }
 
 function answered(mut s: PeerState, id: int, entry: Pending, settled: Settled) {
@@ -557,26 +561,29 @@ function answerOf(p: int, id: int, method: string, deadlineMs: int | null, track
 
 door function holdScope(p: int, scope: sessionVerbs.MethodScope) {
   const found = peers.get(p)
-  if (found != null) {
-    let s: PeerState = found
-    let lane = s.lanes.get(scope) ?? { queue: [], working: false, holds: 0 }
-    lane.holds += 1
-    s.lanes.set(scope, lane)
-    peers.set(p, s)
+  if (found == null) {
+    return
   }
+  let s: PeerState = found
+  let lane = s.lanes.get(scope) ?? { queue: [], working: false, holds: 0 }
+  lane.holds += 1
+  s.lanes.set(scope, lane)
+  peers.set(p, s)
 }
 
 door function releaseScope(p: int, scope: sessionVerbs.MethodScope) {
   const found = peers.get(p)
-  if (found != null) {
-    let s: PeerState = found
-    const lane = s.lanes.get(scope)
-    if (lane != null && lane.holds > 0) {
-      lane.holds -= 1
-      s.lanes.set(scope, lane)
-      peers.set(p, s)
-    }
+  if (found == null) {
+    return
   }
+  let s: PeerState = found
+  const lane = s.lanes.get(scope)
+  if (lane == null || !(lane.holds > 0)) {
+    return
+  }
+  lane.holds -= 1
+  s.lanes.set(scope, lane)
+  peers.set(p, s)
 }
 
 function shutPeer(mut s: PeerState, reason: string) {
@@ -603,22 +610,24 @@ function shutPeer(mut s: PeerState, reason: string) {
 
 door function close(p: int, reason: string) {
   const found = peers.get(p)
-  if (found != null) {
-    let s: PeerState = found
-    shutPeer(s, reason)
-    peers.set(p, s)
+  if (found == null) {
+    return
   }
+  let s: PeerState = found
+  shutPeer(s, reason)
+  peers.set(p, s)
 }
 
 door function end(p: int, reason: string) {
   const found = peers.get(p)
-  if (found != null) {
-    let s: PeerState = found
-    shutPeer(s, reason)
-    s.ended = true
-    s.held = []
-    peers.set(p, s)
+  if (found == null) {
+    return
   }
+  let s: PeerState = found
+  shutPeer(s, reason)
+  s.ended = true
+  s.held = []
+  peers.set(p, s)
 }
 
 door function forget(p: int) {
@@ -1044,9 +1053,10 @@ function runRequest(p: int, id: int, method: string, params: json.Value) uses fi
 
 function runNotification(p: int, method: string, params: json.Value) uses files, shell, screen, network, clock, random, secrets {
   const handler = notificationHandlerOf(p, method)
-  if (handler != null) {
-    handler(params)
+  if (handler == null) {
+    return
   }
+  handler(params)
 }
 
 function runLane(p: int, scope: sessionVerbs.MethodScope): int uses files, shell, screen, network, clock, random, secrets {
@@ -1109,11 +1119,12 @@ door function rowsTaken(p: int): Dispatch[] {
 
 door function rowFaulted(p: int, what: string, at: string) {
   const found = peers.get(p)
-  if (found != null) {
-    let s: PeerState = found
-    s.log.push(`runner wire: a row was not taken: ${what} at ${at}`)
-    peers.set(p, s)
+  if (found == null) {
+    return
   }
+  let s: PeerState = found
+  s.log.push(`runner wire: a row was not taken: ${what} at ${at}`)
+  peers.set(p, s)
 }
 
 function runRow(p: int, d: Dispatch): int uses files, shell, screen, network, clock, random, secrets {

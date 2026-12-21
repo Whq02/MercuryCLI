@@ -556,11 +556,12 @@ function rowsOf(dom: htmlDom.Dom, at: int): int[][] {
 function spans(dom: htmlDom.Dom, cell: int): bool {
   for (const name of ["colspan", "rowspan"]) {
     const value = htmlDom.attribute(dom, cell, name)
-    if (value != null) {
-      const trimmed = jsSpace.trim(value)
-      if (trimmed != "" && trimmed != "1") {
-        return true
-      }
+    if (value == null) {
+      continue
+    }
+    const trimmed = jsSpace.trim(value)
+    if (trimmed != "" && trimmed != "1") {
+      return true
     }
   }
   return false

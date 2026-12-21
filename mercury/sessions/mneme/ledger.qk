@@ -116,9 +116,10 @@ function readLedger(path: string): Entry[] uses files {
   let entries: Entry[] = []
   for (const id of order) {
     const entry = found.get(id)
-    if (entry != null) {
-      entries.push(entry)
+    if (entry == null) {
+      continue
     }
+    entries.push(entry)
   }
   entries.sort((a, b) => a.ordinal - b.ordinal)
   return entries
@@ -267,9 +268,10 @@ function lastThatAsked(entries: Entry[], sessionId: string): Entry | null {
   const own = ledgerEntryOf(entries, sessionId)
   let last: Entry | null = null
   for (const entry of entries) {
-    if (entry.sessionId != sessionId && (own == null || entry.ordinal < own.ordinal) && entry.askedAt != null) {
-      last = entry
+    if (entry.sessionId == sessionId || !(own == null || entry.ordinal < own.ordinal) || entry.askedAt == null) {
+      continue
     }
+    last = entry
   }
   return last
 }
@@ -286,9 +288,10 @@ function previousNote(entries: Entry[], sessionId: string): string | null {
   let text: string | null = null
   for (const entry of entries) {
     const handoff = entry.handoff
-    if (entry.sessionId != sessionId && handoff != null) {
-      text = handoff.text
+    if (entry.sessionId == sessionId || handoff == null) {
+      continue
     }
+    text = handoff.text
   }
   return text
 }

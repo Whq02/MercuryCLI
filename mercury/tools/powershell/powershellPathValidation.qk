@@ -410,10 +410,11 @@ function checkOneCommand(command: powershellParser.ParsedCommandElement, cwd: st
       continue
     }
     const envAsk = ENV_CONTENT_CMDLETS.includes(canonical) ? filesystem.envFileReadAsk(decision.resolvedPath, context, []) : null
-    if (envAsk != null && firstAsk == null) {
-      const envReason = envAsk.decisionReason
-      firstAsk = envReason == null ? { behavior: "ask", message: envAsk.message } : { behavior: "ask", message: envAsk.message, decisionReason: envReason }
+    if (envAsk == null || firstAsk != null) {
+      continue
     }
+    const envReason = envAsk.decisionReason
+    firstAsk = envReason == null ? { behavior: "ask", message: envAsk.message } : { behavior: "ask", message: envAsk.message, decisionReason: envReason }
   }
   if (firstAsk != null) {
     return firstAsk

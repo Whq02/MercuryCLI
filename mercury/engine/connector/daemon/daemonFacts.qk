@@ -16,9 +16,10 @@ function stripped(facts: seatProjections.SessionFactsV1): seatProjections.Sessio
 
 function strip(mut s: State) {
   const facts = s.facts
-  if (facts != null) {
-    s.facts = stripped(facts)
+  if (facts == null) {
+    return
   }
+  s.facts = stripped(facts)
 }
 
 function seedAgain(mut s: State, facts: seatProjections.SessionFactsV1 | null) {
@@ -100,9 +101,10 @@ function showMode(mut s: State, mode: permissionMode.PermissionMode): seatProjec
 
 function restoreMode(mut s: State, before: seatProjections.SessionFactsV1 | null, mode: permissionMode.PermissionMode) {
   const facts = s.facts
-  if (facts != null && facts.permissionMode == mode && before != null) {
-    s.facts = before
+  if (facts == null || facts.permissionMode != mode || before == null) {
+    return
   }
+  s.facts = before
 }
 
 function usage(s: State): connectorTypes.UsageFactsV1 {

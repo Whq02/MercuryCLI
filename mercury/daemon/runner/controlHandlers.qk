@@ -42,10 +42,11 @@ function foldedPoint(record: string, id: string): OperatorPoint | null uses file
       if (kind == "user" || kind == "assistant" || (kind == "attachment" && wirecore.text(row.get("attachment"), "type") != "bound_prefix")) {
         removed += 1
       }
-      if (uuid == id && transcriptsFold.promptText(row) != null) {
-        point = { beforeFold, removed }
-        return true
+      if (uuid != id || transcriptsFold.promptText(row) == null) {
+        continue
       }
+      point = { beforeFold, removed }
+      return true
     }
     return false
   }) catch {

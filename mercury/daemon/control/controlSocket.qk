@@ -338,9 +338,10 @@ function protoToStamp(): int {
 function stamped(op: string): bool {
   for (const row of sessionVerbs.SESSION_VERBS) {
     const face = row.daemon
-    if (face != null && face.caller != "anyone" && (face.op == op || face.legacyOp == op)) {
-      return true
+    if (face == null || face.caller == "anyone" || !(face.op == op || face.legacyOp == op)) {
+      continue
     }
+    return true
   }
   return false
 }

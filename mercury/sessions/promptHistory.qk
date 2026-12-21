@@ -190,6 +190,9 @@ door function settle(now: int): bool uses files {
     } catch {
     }
     try {
+      files.writeNew(path, "", 0o600) catch {
+        files.Exists => {}
+      }
       files.append(path, text)
       pendingEntries = []
       flushFailureStreak = 0
@@ -239,9 +242,10 @@ function resolveRecord(record: HistoryRecord): configSchema.HistoryEntry {
         continue
       }
       const hash = paste.contentHash
-      if (hash != null && hash != "") {
-        pastedContents.set(id, { id: paste.id, type: paste.type, content: "", contentHash: hash, mediaType: paste.mediaType, filename: paste.filename })
+      if (hash == null || hash == "") {
+        continue
       }
+      pastedContents.set(id, { id: paste.id, type: paste.type, content: "", contentHash: hash, mediaType: paste.mediaType, filename: paste.filename })
     }
   }
   return { display: record.display, pastedContents }
@@ -313,9 +317,10 @@ function noteHashes(record: HistoryRecord, mut hashes: Map<string, bool>) {
   }
   for (const paste of stored.values()) {
     const hash = paste.contentHash
-    if (hash != null && hash != "") {
-      hashes.set(hash, true)
+    if (hash == null || hash == "") {
+      continue
     }
+    hashes.set(hash, true)
   }
 }
 

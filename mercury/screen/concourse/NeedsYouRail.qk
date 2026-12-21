@@ -21,9 +21,10 @@ function railTailParts(o: contracts.NeedsYouRowV1, budget: int, door: bool): Tai
   let kept: TailPart[] = []
   for (const g of geometry.shedToFit(geo, budget, "")) {
     const found = parts.find(p => p.key == g.id)
-    if (found != null) {
-      kept.push(found)
+    if (found == null) {
+      continue
     }
+    kept.push(found)
   }
   return kept
 }
@@ -69,9 +70,10 @@ function NeedsYouRail(snapshot: contracts.ConcourseSnapshotV1, focused: bool, se
     let right = ""
     for (const key of ["answer", "open", "dismiss"]) {
       const p = tail.find(x => x.key == key)
-      if (p != null) {
-        right += click.bare(chunkText(p, t), `rail-${key}:${o.obligationId}`)
+      if (p == null) {
+        continue
       }
+      right += click.bare(chunkText(p, t), `rail-${key}:${o.obligationId}`)
     }
     const gap = max(0, rowWidth - wrap.width(leftPart) - wrap.width(right))
     out.push(glyphs.truncateToWidth(leftPart + repeat(" ", gap).join("") + right, rowWidth))

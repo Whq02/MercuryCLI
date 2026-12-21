@@ -40,7 +40,7 @@ const FIXED = fixed()
 
 function connect(host: string, port: int, limitMs: int): Conn uses clock, network {
   let c = fresh(host, limitMs)
-  const t = secureio.connectAs(host, port, opening(), limitMs, "h2")
+  const t = secureio.connectAs(host, port, String.fromCharCode(...opening()), limitMs, "h2")
   c.tls = t
   if (t.done) {
     c.done = true
@@ -399,11 +399,12 @@ function taken(mut c: Conn, kind: int, flags: int, stream: int, payload: int[]) 
       if (key == 4) {
         for (const id of c.streams.keys()) {
           const s = c.streams.get(id)
-          if (s != null) {
-            let kept = s
-            kept.window += value - c.initial
-            c.streams.set(id, kept)
+          if (s == null) {
+            continue
           }
+          let kept = s
+          kept.window += value - c.initial
+          c.streams.set(id, kept)
         }
         c.initial = value
       } else if (key == 5 && value >= FRAME) {
@@ -419,11 +420,12 @@ function taken(mut c: Conn, kind: int, flags: int, stream: int, payload: int[]) 
     c.error = `${c.host} is going away, code ${code}${payload.length > 8 ? ": " + String.fromCharCode(...payload.slice(8, payload.length)) : ""}`
     for (const id of c.streams.keys()) {
       const s = c.streams.get(id)
-      if (s != null && id > c.last) {
-        let kept = s
-        kept.events.push(happened("reset", code))
-        c.streams.set(id, kept)
+      if (s == null || !(id > c.last)) {
+        continue
       }
+      let kept = s
+      kept.events.push(happened("reset", code))
+      c.streams.set(id, kept)
     }
   } else if (kind == 8 && payload.length == 4) {
     const more = (payload[0] & 127) << 24 | payload[1] << 16 | payload[2] << 8 | payload[3]

@@ -61,9 +61,10 @@ function TaskList(mission: tasks.Task[], seats: helmLanesModelTypes.CrewSeat[], 
     let open: string[] = []
     for (const id of task.blockedBy) {
       const blocker = byId.get(id)
-      if (blocker != null && blocker.status != "completed") {
-        open.push(id)
+      if (blocker == null || blocker.status == "completed") {
+        continue
       }
+      open.push(id)
     }
     return open
   }
@@ -171,9 +172,10 @@ function TaskList(mission: tasks.Task[], seats: helmLanesModelTypes.CrewSeat[], 
     const lead = task.status == "completed" ? color.paint(`${glyph} `, theme.success) : task.status == "in_progress" ? color.paint(`${glyph} `, theme.brand) : isBlocked ? ThemedText.dimColor(`${glyph} `) : `${glyph} `
     const look = task.status == "completed" ? { ...ThemedText.dim(), strike: true } : isBlocked ? ThemedText.dim() : { ...style.plain(), bold: task.status == "in_progress" }
     out.push(lead + style.paint(subject, look) + (ownerSuffix == "" ? "" : ThemedText.dimColor(ownerSuffix)) + (blockerSuffix == "" ? "" : ThemedText.dimColor(blockerSuffix)))
-    if (liveActivity != null) {
-      out.push(`  ${ThemedText.dimColor(glyphs.truncateToWidth(liveActivity, max(10, columns - rowIndent - 2)))}`)
+    if (liveActivity == null) {
+      continue
     }
+    out.push(`  ${ThemedText.dimColor(glyphs.truncateToWidth(liveActivity, max(10, columns - rowIndent - 2)))}`)
   }
   if (hiddenSummary != "") {
     out.push(ThemedText.dimColor(hiddenSummary))

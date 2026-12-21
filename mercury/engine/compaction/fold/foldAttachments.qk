@@ -46,9 +46,10 @@ function heldReads(seat: string): HeldReads uses files {
   let reads: HeldRead[] = []
   for (const key of [...fileStateCache.keys(seat)]) {
     const state = fileStateCache.get(seat, key)
-    if (state != null) {
-      reads.push({ key, state })
+    if (state == null) {
+      continue
     }
+    reads.push({ key, state })
   }
   return { reads, nested: nestedInstructions.loaded(seat) }
 }
@@ -80,9 +81,10 @@ function createPostFoldFileAttachments(seat: string, held: HeldReads, preserved:
   let candidates: HeldRead[] = []
   for (const each of held.reads) {
     const expanded = filesPath.expandPath(each.key, cwd)
-    if (fileStateCache.shownOf(each.state) != null && !instructionFiles.isInstructionFilePath(expanded) && !preservedReads.includes(expanded)) {
-      candidates.push(each)
+    if (fileStateCache.shownOf(each.state) == null || instructionFiles.isInstructionFilePath(expanded) || preservedReads.includes(expanded)) {
+      continue
     }
+    candidates.push(each)
   }
   candidates.sort((a, b) => b.state.timestamp - a.state.timestamp)
   let kept: dialog.Part[] = []
@@ -238,9 +240,10 @@ function pruneReadFileState(seat: string, attached: dialog.Part[], kept: dialog.
   const cwd = filesCwd.getCwd(seat)
   let keptReadPaths = collectPreservedReadPaths(kept, null, cwd)
   for (const part of attached) {
-    if (part.kind == "text" && part.attachment == "file" && part.fields != null) {
-      keptReadPaths.push(filesPath.expandPath(wirecore.text(part.fields, "filename"), cwd))
+    if (part.kind != "text" || part.attachment != "file" || part.fields == null) {
+      continue
     }
+    keptReadPaths.push(filesPath.expandPath(wirecore.text(part.fields, "filename"), cwd))
   }
   for (const key of [...fileStateCache.keys(seat)]) {
     if (!keptReadPaths.includes(filesPath.expandPath(key, cwd))) {

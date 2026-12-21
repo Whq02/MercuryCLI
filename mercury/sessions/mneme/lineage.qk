@@ -2,7 +2,7 @@ let session = ""
 let entry = ""
 let kept = ""
 
-door function join(record: string, _began: int, model: string, asked: bool, _last: string, now: int) uses files, shell, random {
+door function join(record: string, model: string, asked: bool, now: int) uses files, shell, random {
   const sessionId = processState.getSessionId()
   session = ""
   entry = ""
@@ -21,15 +21,16 @@ door function join(record: string, _began: int, model: string, asked: bool, _las
     return
   }
   const opened = ledger.openEntry(path, sessionId, model, dates.iso(now))
-  if (opened != null) {
-    session = sessionId
-    kept = path
-    if (asked && opened.askedAt == null) {
-      ledger.recordAsked(path, sessionId, dates.iso(now))
-    }
-    const left = sessionReceipts.clearOriginOf(paths.dirname(gitRoot.style(), record), sessionId)
-    entry = entryPage.composeEntryPage(ledger.readLedger(path), sessionId, localtime.load(), paths.dirname(gitRoot.style(), path), mnemePaths.libraryDirs(), key, left)
+  if (opened == null) {
+    return
   }
+  session = sessionId
+  kept = path
+  if (asked && opened.askedAt == null) {
+    ledger.recordAsked(path, sessionId, dates.iso(now))
+  }
+  const left = sessionReceipts.clearOriginOf(paths.dirname(gitRoot.style(), record), sessionId)
+  entry = entryPage.composeEntryPage(ledger.readLedger(path), sessionId, localtime.load(), paths.dirname(gitRoot.style(), path), mnemePaths.libraryDirs(), key, left)
 }
 
 door function page(): string {

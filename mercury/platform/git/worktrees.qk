@@ -3,7 +3,7 @@ type AsyncProbe = { out: string | null, failure: string | null }
 type RepoProbe = { repo: bool, failure: string | null }
 
 function tryGitAsync(root: string, args: string[]): AsyncProbe uses files, shell {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   env.set("GIT_OPTIONAL_LOCKS", "0")
   const run = git.execGit(root, ["git", ...spawnArgs.gitArgs(args, root)], env, git.PROBE_TIMEOUT_MS)
   if (run.fault != null) {

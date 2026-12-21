@@ -93,6 +93,40 @@ function getCommonDir(gitDir: string): string | null uses files {
   return raw == "" ? null : git.resolved(gitDir, raw)
 }
 
+function excludeFromGit(startPath: string, lines: string[]): bool uses files {
+  const gitDir = resolveGitDir(startPath)
+  if (gitDir == null) {
+    return true
+  }
+  const info = under(getCommonDir(gitDir) ?? gitDir, "info")
+  const exclude = under(info, "exclude")
+  let existing = ""
+  try {
+    existing = files.read(exclude)
+  } catch (e: NotFound) {
+  } catch (e: Denied) {
+    return false
+  }
+  const present = existing.split("\n").map(line => line.endsWith("\r") ? line.slice(0, line.length - 1) : line)
+  let additions: string[] = []
+  for (const line of lines) {
+    if (!present.includes(line) && !additions.includes(line)) {
+      additions.push(line)
+    }
+  }
+  if (additions.length == 0) {
+    return true
+  }
+  const separator = existing.length > 0 && !existing.endsWith("\n") ? "\n" : ""
+  try {
+    folders.make(info)
+    files.append(exclude, `${separator}${additions.join("\n")}\n`)
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+  return true
+}
+
 function resolveRefInDir(dir: string, ref: string, mut visited: string[]): string | null uses files {
   if (!isSafeRefName(ref) || visited.includes(ref)) {
     return null
@@ -218,9 +252,10 @@ function getCachedDefaultBranch(cwd: string): string uses files {
   }
   for (const candidate of ["main", "master"]) {
     let seen: string[] = []
-    if (resolveRefInDir(refsDir, `refs/remotes/origin/${candidate}`, seen) != null) {
-      return candidate
+    if (resolveRefInDir(refsDir, `refs/remotes/origin/${candidate}`, seen) == null) {
+      continue
     }
+    return candidate
   }
   return "main"
 }

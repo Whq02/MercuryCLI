@@ -107,9 +107,10 @@ function splitTypeArray(node: Map<string, json.Value>): Map<string, json.Value> 
   }
   let distinct: string[] = []
   for (const item of types.list) {
-    if (item != null && item.kind == "string" && !distinct.includes(item.string)) {
-      distinct.push(item.string)
+    if (item == null || item.kind != "string" || distinct.includes(item.string)) {
+      continue
     }
+    distinct.push(item.string)
   }
   if (distinct.length == 0) {
     return null
@@ -203,9 +204,10 @@ function walkLane(lane: string, node: json.Value, track: bool, depth: int): Walk
         for (const name of required.list) {
           let wireName: string | null = null
           for (const [wire, original] of renames) {
-            if (wireName == null && name != null && name.kind == "string" && original == name.string) {
-              wireName = wire
+            if (wireName != null || name == null || name.kind != "string" || original != name.string) {
+              continue
             }
+            wireName = wire
           }
           renamedRequired.push(wireName != null ? { kind: "string", string: wireName } : name)
         }
@@ -229,26 +231,27 @@ function walkLane(lane: string, node: json.Value, track: bool, depth: int): Walk
   }
   for (const key of ["anyOf", "oneOf", "allOf"]) {
     const branches = out.get(key)
-    if (branches != null && branches.kind == "list") {
-      let walkedBranches: json.Value[] = []
-      let any = false
-      for (const child of branches.list) {
-        const walked = walkLane(lane, child, track, depth + 1)
-        walkedBranches.push(walked.value)
-        any = any || walked.changed
-        if (track) {
-          for (const [wire, original] of walked.tree.keys) {
-            tree.keys.set(wire, original)
-          }
-          for (const [name, below] of walked.tree.children) {
-            tree.children.set(name, below)
-          }
+    if (branches == null || branches.kind != "list") {
+      continue
+    }
+    let walkedBranches: json.Value[] = []
+    let any = false
+    for (const child of branches.list) {
+      const walked = walkLane(lane, child, track, depth + 1)
+      walkedBranches.push(walked.value)
+      any = any || walked.changed
+      if (track) {
+        for (const [wire, original] of walked.tree.keys) {
+          tree.keys.set(wire, original)
+        }
+        for (const [name, below] of walked.tree.children) {
+          tree.children.set(name, below)
         }
       }
-      if (any) {
-        out.set(key, walkedBranches)
-        changed = true
-      }
+    }
+    if (any) {
+      out.set(key, walkedBranches)
+      changed = true
     }
   }
   return { value: { kind: "map", map: out }, tree, changed }
@@ -260,9 +263,10 @@ function objectBranches(branches: json.Value, intersection: bool): Map<string, j
   }
   let kept: Map<string, json.Value>[] = []
   for (const branch of branches.list) {
-    if (branch != null && branch.kind == "map" && (intersection || wirecore.text(branch, "type") != "null")) {
-      kept.push(branch.map)
+    if (branch == null || branch.kind != "map" || !(intersection || wirecore.text(branch, "type") != "null")) {
+      continue
     }
+    kept.push(branch.map)
   }
   if (kept.length == 0) {
     return null
@@ -280,9 +284,10 @@ function requiredOf(branch: Map<string, json.Value>): string[] {
   const required = branch.get("required")
   if (required != null && required.kind == "list") {
     for (const name of required.list) {
-      if (name != null && name.kind == "string") {
-        names.push(name.string)
+      if (name == null || name.kind != "string") {
+        continue
       }
+      names.push(name.string)
     }
   }
   return names

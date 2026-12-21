@@ -633,9 +633,10 @@ door function performMCPOAuthFlow(serverName: string, config: mcpServerRecords.S
 
 door function clearServerTokensFromLocalStorage(serverName: string, config: mcpServerRecords.ServerConfig) uses secrets, files, shell fails mcpOAuthSdk.AuthFailed {
   const serverKey = getServerKey(serverName, config)
-  if (readEntry(serverKey) != null && !writeEntry(serverKey, null)) {
-    fail mcpOAuthSdk.AuthFailed { message: `The credential store could not be written; the tokens of ${serverName} are still stored here. Close what holds the file, then run the command again.` }
+  if (readEntry(serverKey) == null || writeEntry(serverKey, null)) {
+    return
   }
+  fail mcpOAuthSdk.AuthFailed { message: `The credential store could not be written; the tokens of ${serverName} are still stored here. Close what holds the file, then run the command again.` }
 }
 
 function revokeOne(fetcher: mcpOAuthSdk.Fetcher, endpoint: string, token: string, hint: string, method: string, entry: StoredOAuthEntry) uses network fails mcpOAuthSdk.AuthFailed {

@@ -21,9 +21,11 @@ function asked(given: json.Value): float fails tools.Refused {
 
 function countTrackedRunningTasks(seat: string): int {
   let running = 0
-  for (const crewmate of crew.seated()) {
-    if (crewmate.name != seat && crewmate.state == "running") {
-      running += 1
+  if (seat == "") {
+    for (const crewmate of crew.seated()) {
+      if (crewmate.state == "running") {
+        running += 1
+      }
     }
   }
   if (seat != "" || processState.isRunInputClosed()) {
@@ -48,8 +50,10 @@ function sleepCall(given: json.Value, use: tool.Use): dialog.Part uses shell, cl
   }
   const ms = Math.round(wait * 1000.0)
   const start = clock.now()
+  const seen = boardSeam.seenIds(use.history)
   let interrupted = false
   let newInput = false
+  let woken = false
   let armed = countTrackedRunningTasks(use.seat) > 0
   let polling = true
   let tick = 0
@@ -64,18 +68,24 @@ function sleepCall(given: json.Value, use: tool.Use): dialog.Part uses shell, cl
       newInput = true
       break
     }
-    if (polling && clock.now() - polled >= TRACKED_SETTLE_POLL_MS) {
+    if (clock.now() - polled >= TRACKED_SETTLE_POLL_MS) {
       polled = clock.now()
-      tick += 1
-      if (!armed) {
-        if (tick > TRACKED_ARM_GRACE_TICKS) {
-          polling = false
-        } else {
-          armed = countTrackedRunningTasks(use.seat) > 0
-        }
-      }
-      if (armed && polling && countTrackedRunningTasks(use.seat) == 0) {
+      if (newInputWatch.noticeForSeat(use.seat, seen)) {
+        woken = true
         break
+      }
+      if (polling) {
+        tick += 1
+        if (!armed) {
+          if (tick > TRACKED_ARM_GRACE_TICKS) {
+            polling = false
+          } else {
+            armed = countTrackedRunningTasks(use.seat) > 0
+          }
+        }
+        if (armed && polling && countTrackedRunningTasks(use.seat) == 0) {
+          break
+        }
       }
     }
     const left = ms - (clock.now() - start)
@@ -88,7 +98,7 @@ function sleepCall(given: json.Value, use: tool.Use): dialog.Part uses shell, cl
   const sleptSeconds = Math.round(elapsedFloat / 1000.0)
   const settledEarly = armed && !interrupted && elapsed < ms - TRACKED_SETTLE_POLL_MS
   let out: Map<string, json.Value> = new Map()
-  out.set("message", jsonvalue.text(interrupted ? newInput ? prompts.sleepInterruptedBy(sleptSeconds, prompts.SLEEP_NEW_INPUT_REASON) : prompts.sleepInterrupted(sleptSeconds) : settledEarly ? prompts.sleepSettledEarly(sleptSeconds) : prompts.sleptFor(sleptSeconds)))
+  out.set("message", jsonvalue.text(interrupted ? newInput ? prompts.sleepInterruptedBy(sleptSeconds, prompts.SLEEP_NEW_INPUT_REASON) : prompts.sleepInterrupted(sleptSeconds) : woken ? prompts.sleepWoken(sleptSeconds) : settledEarly ? prompts.sleepSettledEarly(sleptSeconds) : prompts.sleptFor(sleptSeconds)))
   out.set("slept_seconds", contextOnlyTool.whole(sleptSeconds))
   out.set("interrupted", { kind: "bool", bool: interrupted })
   if (clamped != "") {

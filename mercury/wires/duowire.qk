@@ -213,10 +213,11 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   }
   for (const name of ["runMCPTool", "run_mcp_tool"]) {
     const tool = nested(frame, name)
-    if (tool != null) {
-      called(state, out, id, name, tool)
-      return out
+    if (tool == null) {
+      continue
     }
+    called(state, out, id, name, tool)
+    return out
   }
   return out
 }

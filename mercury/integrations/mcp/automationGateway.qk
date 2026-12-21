@@ -436,7 +436,7 @@ function consent(row: Pending, warning: string | null): listener.Answer {
   const name = escape(row.client.name)
   const targets = row.client.send.length
   const reach = `${name} can send outside reports to ${targets} session${targets == 1 ? "" : "s"}${row.client.run ? " and read reports in its own sessions, which spends your model usage. It cannot enter your sessions or approve anything." : ". It cannot start work, approve anything or spend your model usage."}`
-  return html(200, `Connect ${name} to Mercury`, `<p>${reach}</p><p>Enter the approval code shown by <code>mercury mcp-server</code>.</p>${warning != null ? `<p>${escape(warning)}</p>` : ""}<form method="post" action="/oauth/authorize"><input type="hidden" name="request" value="${row.id}"><label>Approval code <input name="code" inputmode="numeric" autocomplete="one-time-code" required></label> <button name="decision" value="approve">Approve</button> <button name="decision" value="deny" formnovalidate>Deny</button></form>`)
+  return html(200, `Connect ${name} to Mercury`, `<p>${reach}</p><p>Enter the approval code shown by <code>${product.binaryName()} mcp-server</code>.</p>${warning != null ? `<p>${escape(warning)}</p>` : ""}<form method="post" action="/oauth/authorize"><input type="hidden" name="request" value="${row.id}"><label>Approval code <input name="code" inputmode="numeric" autocomplete="one-time-code" required></label> <button name="decision" value="approve">Approve</button> <button name="decision" value="deny" formnovalidate>Deny</button></form>`)
 }
 
 function authorize(g: Gateway, mut waiting: Map<string, Pending>, query: Pairs): listener.Answer uses screen, clock, random {
@@ -468,9 +468,10 @@ function authorize(g: Gateway, mut waiting: Map<string, Pending>, query: Pairs):
   const now = clock.now()
   for (const id of waiting.keys()) {
     const row = waiting.get(id)
-    if (row != null && (row.client.name == client.name || row.expiresAt <= now)) {
-      waiting.delete(id)
+    if (row == null || !(row.client.name == client.name || row.expiresAt <= now)) {
+      continue
     }
+    waiting.delete(id)
   }
   const row: Pending = { id: fresh(), client, redirectUri, state, challenge, approval: approvalCode(), attempts: 0, expiresAt: now + APPROVAL_SECONDS * 1000 }
   waiting.set(row.id, row)

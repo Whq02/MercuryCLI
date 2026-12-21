@@ -146,7 +146,7 @@ function armedRestartBeat() uses files, shell, screen, clock {
 
 function spawnSuccessorDaemon(workspace: string): int | null uses files, shell, screen, clock, secrets {
   let env: Map<string, string> = new Map()
-  for (const [name, value] of shell.environ()) {
+  for (const [name, value] of hostEnv.hostEnv("own")) {
     if (!flagRegistry.flagSpellings("MERCURY_DAEMON_HANDOVER_FROM").includes(name)) {
       env.set(name, value)
     }

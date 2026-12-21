@@ -29,9 +29,10 @@ door function credential(id: string, preferred: bool, held: string | null = null
     if (!preferred) {
       for (const name of variables(id)) {
         const set = secrets.env(name)
-        if (set != null) {
-          return set
+        if (set == null) {
+          continue
         }
+        return set
       }
     }
     const kept = held ?? secrets.get(id)

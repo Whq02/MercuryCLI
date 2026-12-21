@@ -270,10 +270,11 @@ function restoreBoundPrefixFromMessages(messages: dialog.Turn[], opts: RecordOpt
     record = newest
     for (let i = records.length - 1; i >= 0; i -= 1) {
       const sections = records[i].sections
-      if (sections != null && sections.length > 0) {
-        record = records[i]
-        break
+      if (sections == null || !(sections.length > 0)) {
+        continue
       }
+      record = records[i]
+      break
     }
   }
   const recordedSections = record?.sections ?? []

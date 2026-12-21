@@ -10,7 +10,7 @@ function keeperMain(args: string[]): int uses shell, screen {
   }
   let child = -1
   try {
-    child = shell.start([command, ...args.slice(2)])
+    child = shell.start([command, ...args.slice(2)], { env: shell.environ() })
   } catch (e: shell.NotStarted) {
     return 127
   }

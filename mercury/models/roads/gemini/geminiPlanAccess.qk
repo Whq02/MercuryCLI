@@ -55,15 +55,17 @@ function decodeLoadCodeAssist(raw: json.Value): GeminiPlanAccessAnswer {
   let allowed: GeminiPlanTier[] = []
   for (const each of wirecore.list(raw, "allowedTiers")) {
     const tier = tierOf(each)
-    if (tier != null) {
-      allowed.push(tier)
+    if (tier == null) {
+      continue
     }
+    allowed.push(tier)
   }
   let ineligible: GeminiPlanIneligibleTier[] = []
   for (const row of wirecore.list(raw, "ineligibleTiers")) {
-    if (row != null && row.kind == "map") {
-      ineligible.push({ tierId: str(wirecore.at(row, "tierId")), reasonMessage: str(wirecore.at(row, "reasonMessage")), validationUrl: str(wirecore.at(row, "validationUrl")) })
+    if (row == null || row.kind != "map") {
+      continue
     }
+    ineligible.push({ tierId: str(wirecore.at(row, "tierId")), reasonMessage: str(wirecore.at(row, "reasonMessage")), validationUrl: str(wirecore.at(row, "validationUrl")) })
   }
   return { currentTier: tierOf(wirecore.at(raw, "currentTier")), paidTier: tierOf(wirecore.at(raw, "paidTier")), allowedTiers: allowed, ineligibleTiers: ineligible, projectId: str(wirecore.at(raw, "cloudaicompanionProject")) }
 }
@@ -117,9 +119,10 @@ function decodeFetchAvailableModels(raw: json.Value): GeminiPlanRoster | null {
   }
   let images: string[] = []
   for (const id of wirecore.list(raw, "imageGenerationModelIds")) {
-    if (id != null && id.kind == "string" && id.string != "") {
-      images.push(id.string)
+    if (id == null || id.kind != "string" || id.string == "") {
+      continue
     }
+    images.push(id.string)
   }
   return { models, imageModelIds: images, endpoint: "", fetchedAtMs: 0 }
 }
@@ -219,10 +222,11 @@ function ineligibility(answer: GeminiPlanAccessAnswer): string | null {
   }
   for (const t of answer.ineligibleTiers) {
     const reason = t.reasonMessage
-    if (t.tierId == GEMINI_PLAN_FREE_TIER_ID && reason != null) {
-      const url = t.validationUrl
-      return url != null ? `${reason} \u{2014} ${url}` : reason
+    if (t.tierId != GEMINI_PLAN_FREE_TIER_ID || reason == null) {
+      continue
     }
+    const url = t.validationUrl
+    return url != null ? `${reason} \u{2014} ${url}` : reason
   }
   return null
 }

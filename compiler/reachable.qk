@@ -96,9 +96,10 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
     if (names != null) {
       for (const name of names) {
         const found = w.ids.get(name)
-        if (found != null) {
-          order.push(found.id)
+        if (found == null) {
+          continue
         }
+        order.push(found.id)
       }
     }
     while (root < t.roots.length && syntax.unit(t, t.nodes[t.roots[root]].tok) == unit) {
@@ -539,10 +540,11 @@ function placed(t: schema.Tree, pieces: schema.Piece[]): schema.Piece[] {
         const code = word & 127
         if (code != opcode.CALL && code != opcode.FUNC) { continue }
         const id = slots.get(ilist.text(p, word))
-        if (id != null && !assigned[id]) {
-          assigned[id] = true
-          batch.push(id)
+        if (id == null || assigned[id]) {
+          continue
         }
+        assigned[id] = true
+        batch.push(id)
       }
     }
   }

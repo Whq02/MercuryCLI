@@ -154,9 +154,10 @@ function dedupeHooks(hooks: hooksConfigSnapshot.LayeredHook[]): MatchedHook[] {
   let out: MatchedHook[] = []
   for (const identity of order) {
     const matched = byIdentity.get(identity)
-    if (matched != null) {
-      out.push(matched)
+    if (matched == null) {
+      continue
     }
+    out.push(matched)
   }
   return out
 }

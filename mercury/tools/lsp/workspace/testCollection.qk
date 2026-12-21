@@ -447,9 +447,10 @@ function nodeRuns(mut c: Collection, graph: workspaceGraph.Graph, mut scope: wor
   let calls: Call[] = []
   for (const entry of scripts) {
     const line = entry[1]
-    if (line != null && line.kind == "string") {
-      calls = calls.concat(scriptCalls(line.string))
+    if (line == null || line.kind != "string") {
+      continue
     }
+    calls = calls.concat(scriptCalls(line.string))
   }
   const inline = jsonvalue.mapOf(data.get("jest") ?? null)
   let made: Collecting[] = []

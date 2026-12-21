@@ -668,10 +668,10 @@ function tasklistMemoryBytes(stdout: string): int | null {
 function rssBytes(pid: int): int | null uses files, shell {
   try {
     if (processes.processQueryTool() == "tasklist") {
-      const ran = shell.run(["tasklist", "/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { timeout: 3000 })
+      const ran = shell.run(["tasklist", "/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { timeout: 3000, env: shell.environ() })
       return ran.code == 0 ? tasklistMemoryBytes(ran.stdout) : null
     }
-    const ran = shell.run(["ps", "-o", "rss=", "-p", `${pid}`], { timeout: 3000 })
+    const ran = shell.run(["ps", "-o", "rss=", "-p", `${pid}`], { timeout: 3000, env: shell.environ() })
     const kib = int(ran.stdout.trim())
     return ran.code == 0 && kib != null && (kib ?? 0) > 0 ? (kib ?? 0) * 1024 : null
   } catch (e: shell.TimedOut | shell.NotStarted) {
@@ -682,10 +682,10 @@ function rssBytes(pid: int): int | null uses files, shell {
 function isLlamaServer(pid: int): bool uses files, shell {
   try {
     if (processes.processQueryTool() == "tasklist") {
-      const ran = shell.run(["tasklist", "/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { timeout: 3000 })
+      const ran = shell.run(["tasklist", "/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { timeout: 3000, env: shell.environ() })
       return ran.code == 0 && regex.test(LLAMA_SERVER_NAME, ran.stdout)
     }
-    const ran = shell.run(["ps", "-o", "command=", "-p", `${pid}`], { timeout: 3000 })
+    const ran = shell.run(["ps", "-o", "command=", "-p", `${pid}`], { timeout: 3000, env: shell.environ() })
     return ran.code == 0 && ran.stdout.includes("llama-server")
   } catch (e: shell.TimedOut | shell.NotStarted) {
     return false
@@ -964,7 +964,7 @@ function innerProps(port: int): json.Value uses network {
 
 function childEnv(): Map<string, string> uses files, shell {
   let out: Map<string, string> = new Map()
-  for (const [key, value] of subprocessEnv.subprocessEnv(false)) {
+  for (const [key, value] of subprocessEnv.subprocessEnv("own", false)) {
     if (!key.startsWith("LLAMA_ARG_") && key != "LLAMA_API_KEY") {
       out.set(key, value)
     }
@@ -983,9 +983,10 @@ function readChildRecords(port: int): ChildRecord[] uses files, shell {
   let records: ChildRecord[] = []
   for (let at = 0; at < lines.length; at += 2) {
     const pid = int(lines[at].trim())
-    if (pid != null && (pid ?? 0) > 0) {
-      records.push({ pid: pid ?? 0, token: (lines.at(at + 1) ?? "").trim() })
+    if (pid == null || !((pid ?? 0) > 0)) {
+      continue
     }
+    records.push({ pid: pid ?? 0, token: (lines.at(at + 1) ?? "").trim() })
   }
   return records
 }
@@ -1017,7 +1018,7 @@ function settleStaleChild(stale: ChildRecord): string uses files, shell {
   if (live == null) {
     return "unread"
   }
-  if (live != stale.token) {
+  if (processSweep.tokenBinding(stale.token, live) != "bound") {
     return "gone"
   }
   if (!isLlamaServer(stale.pid)) {

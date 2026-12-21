@@ -10,9 +10,10 @@ function turnOwningSource(querySource: string | null): bool {
 function lastRealUserMessage(history: dialog.Turn[]): RootRequest | null {
   for (let i = history.length - 1; i >= 0; i -= 1) {
     const text = operatorTurns.operatorText(history[i])
-    if (text != null) {
-      return { id: history[i].id ?? null, text }
+    if (text == null) {
+      continue
     }
+    return { id: history[i].id ?? null, text }
   }
   return null
 }

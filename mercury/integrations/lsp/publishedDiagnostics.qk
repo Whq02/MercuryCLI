@@ -24,9 +24,10 @@ function openOn(w: lspServerManager.World, i: int): string[] {
   let uris: string[] = []
   for (const [uri, perDoc] of w.documents) {
     const doc = perDoc.get(name) ?? null
-    if (doc != null && doc.openGeneration == w.servers[i].generation && !doc.quiet) {
-      uris.push(uri)
+    if (doc == null || doc.openGeneration != w.servers[i].generation || doc.quiet) {
+      continue
     }
+    uris.push(uri)
   }
   return uris
 }
@@ -84,10 +85,11 @@ function sendDue(mut w: lspServerManager.World, i: int) uses shell, network, clo
     }
     w.servers[i].publications.delete(uri)
     const doc = lspServerManager.tracking(w, uri, name)
-    if (doc != null && doc.openGeneration == w.servers[i].generation && pullable(w.servers[i])) {
-      const id = lspClient.post(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
-      w.servers[i].pullsInFlight.set(id, { uri, version: doc.version, generation: doc.openGeneration })
+    if (doc == null || doc.openGeneration != w.servers[i].generation || !pullable(w.servers[i])) {
+      continue
     }
+    const id = lspClient.post(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
+    w.servers[i].pullsInFlight.set(id, { uri, version: doc.version, generation: doc.openGeneration })
   }
 }
 

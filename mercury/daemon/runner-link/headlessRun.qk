@@ -48,10 +48,11 @@ function sweptRoleSpellings(): string[] {
 function scrubDaemonRoleEnv(): string[] uses shell {
   let removed: string[] = []
   for (const name of sweptRoleSpellings()) {
-    if (shell.env(name) != null) {
-      shell.setenv(name, null)
-      removed.push(name)
+    if (shell.env(name) == null) {
+      continue
     }
+    shell.setenv(name, null)
+    removed.push(name)
   }
   return removed
 }
@@ -124,7 +125,7 @@ function buildRunnerInvocation(spec: RunnerChildSpec, respawn: bool): RunnerInvo
   argv = argv.concat(respawn ? spec.respawnExtraArgv ?? spec.extraArgv : spec.extraArgv)
   argv = argv.concat(sessionPinArgv(spec.sessionPin))
   let env: Map<string, string> = new Map()
-  for (const [name, value] of shell.environ()) {
+  for (const [name, value] of hostEnv.hostEnv("own")) {
     if (!spec.stripEnv.includes(name)) {
       env.set(name, value)
     }
@@ -161,7 +162,7 @@ function spawnRunnerChild(spec: RunnerChildSpec, respawn: bool): RunnerChild use
 }
 
 function runTaskHeadless(short: string, prompt: string, cwd: string, allowedTools: string[]): int uses files, shell, secrets fails shell.NotStarted {
-  let env = shell.environ()
+  let env = hostEnv.hostEnv("own")
   for (const name of sweptRoleSpellings()) env.delete(name)
   env.set(WORKER_PARENT_PID_ENV, `${shell.self()}`)
   env.set(SPAWNED_BY_ENV, `daemon-fire:${short}#${shell.self()}`)

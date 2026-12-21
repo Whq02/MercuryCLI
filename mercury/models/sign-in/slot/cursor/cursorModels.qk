@@ -76,9 +76,10 @@ function usableModels(run: slotSignIn.Run, token: string, release: string): Usab
   try {
     for (const entry of cursorProto.all(cursorFrames.unframed(answer.text), 1)) {
       const usable = usableOf(entry.data)
-      if (usable != null) {
-        listed.set(usable.id, usable)
+      if (usable == null) {
+        continue
       }
+      listed.set(usable.id, usable)
     }
   } catch (e: cursorProto.ProtoError) {
     fail slotSignIn.Failed { message: `Cursor's model list could not be read: ${e.message}` }

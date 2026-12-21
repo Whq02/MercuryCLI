@@ -112,9 +112,10 @@ door function markTreeSuspectAfterTurn() {
   digestCache = new Map()
   for (const cwd of treeScanRecords.keys()) {
     const known = treeScanRecords.get(cwd)
-    if (known != null && known.rec == null) {
-      treeScanRecords.delete(cwd)
+    if (known == null || known.rec != null) {
+      continue
     }
+    treeScanRecords.delete(cwd)
   }
 }
 
@@ -191,7 +192,7 @@ function scanRecord(cwd: string): TreeScanRecord | null uses files, shell {
   }
   let rec: TreeScanRecord | null = null
   try {
-    const env = subprocessEnv.subprocessEnv(false)
+    const env = subprocessEnv.subprocessEnv("own", false)
     const lines = gitText(cwd, env, SHAPE_PROBE).split("\n").map(line => line.trim())
     const objects = lines.length > 1 ? lines[1] : ""
     const gitDir = lines.length > 2 ? lines[2] : ""
@@ -229,7 +230,7 @@ function scanRecord(cwd: string): TreeScanRecord | null uses files, shell {
 }
 
 function scanEnv(rec: TreeScanRecord): Map<string, string> uses files, shell {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   env.set("GIT_INDEX_FILE", rec.indexFile)
   env.set("GIT_OBJECT_DIRECTORY", rec.objectsDir)
   env.set("GIT_ALTERNATE_OBJECT_DIRECTORIES", rec.repoObjects)
@@ -279,9 +280,10 @@ function scanTree(cwd: string, mut rec: TreeScanRecord): string | null uses file
 }
 
 function told(said: string | null) uses files, shell, clock, random, screen {
-  if (said != null) {
-    debugLog.logForDebugging(`[verify] ${said}`, "warn")
+  if (said == null) {
+    return
   }
+  debugLog.logForDebugging(`[verify] ${said}`, "warn")
 }
 
 function withinBudget(rec: TreeScanRecord, now: int): bool {
@@ -563,9 +565,10 @@ door function forgetMeasured(cwd: string | null) {
   digestCache.delete(cwd)
   verifiableCache.delete(cwd)
   const known = treeScanRecords.get(cwd)
-  if (known != null && known.rec == null) {
-    treeScanRecords.delete(cwd)
+  if (known == null || known.rec != null) {
+    return
   }
+  treeScanRecords.delete(cwd)
 }
 
 function effectiveOwner(owner: string | null): string uses files, shell, random {
@@ -1288,9 +1291,10 @@ function recordShellCommandOutcome(command: string, exitCode: int, cwd: string, 
     return
   }
   const cls = classifyVerificationCommand(command, cwd, exitCode, pipelineStatus)
-  if (cls != null) {
-    recordEvidence(cwd, command, (cls.exitCode ?? exitCode) == 0, cls, owner, start)
+  if (cls == null) {
+    return
   }
+  recordEvidence(cwd, command, (cls.exitCode ?? exitCode) == 0, cls, owner, start)
 }
 
 function evidenceRecordsFor(owner: string | null): EvidenceRecord[] uses files, shell, random {
@@ -1399,9 +1403,10 @@ function verificationSummary(cwd: string, skipDigest: bool, owner: string | null
     status = "partial"
   }
   for (const note of [treeScanNote(cwd), verifyPatternNote()]) {
-    if (note != null && note != "") {
-      notes.push(note)
+    if (note == null || note == "") {
+      continue
     }
+    notes.push(note)
   }
   return { state: status, detail: notes.filter(note => note != "").join(itemGap.GAP), receipt, latest, outstanding }
 }

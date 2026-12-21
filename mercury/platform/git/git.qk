@@ -108,7 +108,7 @@ function execGit(cwd: string, argv: string[], env: Map<string, string>, timeout:
 }
 
 function getBranch(cwd: string): string uses files, shell {
-  const result = execGit(cwd, [gitExe.gitExe(), "rev-parse", "--abbrev-ref", "HEAD"], subprocessEnv.subprocessEnv(false), PROBE_TIMEOUT_MS)
+  const result = execGit(cwd, [gitExe.gitExe(), "rev-parse", "--abbrev-ref", "HEAD"], subprocessEnv.subprocessEnv("own", false), PROBE_TIMEOUT_MS)
   if (result.fault != null || result.status != 0) {
     return "HEAD"
   }
@@ -117,7 +117,7 @@ function getBranch(cwd: string): string uses files, shell {
 }
 
 function getDefaultBranch(cwd: string): string uses files, shell {
-  const env = subprocessEnv.subprocessEnv(false)
+  const env = subprocessEnv.subprocessEnv("own", false)
   const symbolic = execGit(cwd, [gitExe.gitExe(), "symbolic-ref", "refs/remotes/origin/HEAD"], env, PROBE_TIMEOUT_MS)
   let named = ""
   if (symbolic.fault == null && symbolic.status == 0) {
@@ -147,7 +147,7 @@ function redactGitRemoteCredentials(url: string): string {
 }
 
 function runGitProbe(cwd: string, args: string[], extraEnv: Map<string, string>): ProbeOutcome uses files, shell {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   for (const key of extraEnv.keys()) {
     env.set(key, extraEnv.get(key) ?? "")
   }
@@ -245,9 +245,10 @@ door function keepClean(clean: bool) {
 
 function faulted(key: string, fault: string) uses files, shell, clock, random, screen {
   const notice = failed(key, clock.now(), fault)
-  if (notice != null) {
-    debugLog.logForDebugging(`[git] ${notice}`, "warn")
+  if (notice == null) {
+    return
   }
+  debugLog.logForDebugging(`[git] ${notice}`, "warn")
 }
 
 function readUpstream(cwd: string): UpstreamFact uses files, shell, clock, random, screen {

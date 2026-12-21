@@ -9,9 +9,10 @@ function kitDeltasOf(project: Map<string, json.Value>): KitDeltasV1 {
   const skills = project.get("skillStates")
   if (skills != null && skills.kind == "map") {
     for (const [name, state] of skills.map) {
-      if (state != null && state.kind == "string" && (state.string == "off" || state.string == "invocable")) {
-        skillStates.set(name, state.string)
+      if (state == null || state.kind != "string" || !(state.string == "off" || state.string == "invocable")) {
+        continue
       }
+      skillStates.set(name, state.string)
     }
   }
   let extensionsOff: string[] = []
@@ -85,9 +86,10 @@ function extensionStatesForWorkspace(workspaceDir: string): Map<string, string> 
   const states = configProjectConfig.getProjectConfigForWorkspace(workspaceDir).get("extensionStates")
   if (states != null && states.kind == "map") {
     for (const [name, state] of states.map) {
-      if (state != null && state.kind == "string" && (state.string == "on" || state.string == "off")) {
-        out.set(name, state.string)
+      if (state == null || state.kind != "string" || !(state.string == "on" || state.string == "off")) {
+        continue
       }
+      out.set(name, state.string)
     }
   }
   return out

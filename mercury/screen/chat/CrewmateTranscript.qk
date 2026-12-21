@@ -26,6 +26,9 @@ function placed(mut state: AppStateStore.AppState) {
   if (viewKey == state.transcriptSwap.shown) {
     return
   }
+  if (state.messages.expanded) {
+    useChatSearch.exit(state)
+  }
   let memories = state.transcriptSwap.memories
   if (!memories.has(state.transcriptSwap.shown) && memories.size >= VIEWS_KEPT) {
     for (const oldest of memories.keys()) {
@@ -52,7 +55,7 @@ function TranscriptSwap(state: AppStateStore.AppState): AppStateStore.AppState {
     fold: null,
     notices: [],
     shown: [],
-    crewmatePlate: { agent: crewmate.name, user: crewmateWords.operatorPlateName(crewmate.name) },
+    crewmatePlate: { agent: crewmate.name, user: crewmateWords.operatorPlateName(crewmate.name), main: crewmateWords.mainPlateName(crewmate.name) },
     queued: transcript.queued,
     transcriptNote: transcript.state == "ready" ? "" : transcript.state == "reading" ? useCrewmateTranscript.CREWMATE_TRANSCRIPT_READING : (transcript.error ?? useCrewmateTranscript.CREWMATE_TRANSCRIPT_EMPTY)
   }

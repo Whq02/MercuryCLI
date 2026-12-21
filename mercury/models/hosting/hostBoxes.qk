@@ -157,9 +157,10 @@ function listBoxes(): HostBox[] uses files, shell {
       continue
     }
     const box = boxRead(text)
-    if (box != null) {
-      boxes.push(box)
+    if (box == null) {
+      continue
     }
+    boxes.push(box)
   }
   return boxes
 }

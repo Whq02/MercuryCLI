@@ -1,6 +1,6 @@
 type Key = { keys: string, label: string }
 
-type BoardSelectionClass = "live" | "paused" | "attached" | "queued" | "parked" | "stopped" | "door" | "none"
+type BoardSelectionClass = "live" | "paused" | "attached" | "windowed" | "queued" | "parked" | "stopped" | "door" | "none"
 
 type CloseChordRung = "withdraw" | "stop" | "resend-stop" | "archive" | "arm-delete" | "delete" | "none"
 
@@ -111,8 +111,7 @@ function boardSelectionClassOf(row: contracts.ConcourseRowV1 | null): BoardSelec
     "parked" => "parked",
     "attached" => "attached",
     "stopped" => "stopped",
-    "paused" => "paused",
-    _ => "live"
+    _ => row.inAnotherWindow == true ? "windowed" : row.state == "paused" ? "paused" : "live"
   }
 }
 
@@ -175,9 +174,10 @@ function keep(names: string[]): Key[] {
   let out: Key[] = []
   for (const name of names) {
     const found = LIST_KEYS.find(k => k.keys == name)
-    if (found != null) {
-      out.push(found)
+    if (found == null) {
+      continue
     }
+    out.push(found)
   }
   return out
 }
@@ -208,6 +208,7 @@ function listRowsFor(selection: BoardSelectionClass, o: RegionOpts): Key[] {
   return match (selection) {
     "live" | "paused" => stageFilter([...keep(["\u{21b5}\u{21b5}"]), { keys: "i", label: "interrupt" }, { keys: "p", label: selection == "paused" ? "resume" : "pause" }, { keys: "m", label: "model" }, { keys: "e", label: "effort" }, ...keep(["r", "\u{2192}", "/"]), ...chordRow(selection, staged), ...keep(["n", "space", "s"])], o.newSession),
     "attached" => stageFilter([...keep(["\u{21b5}\u{21b5}", "n", "r", "\u{2192}", "/"]), ...chordRow(selection, staged), ...keep(["space", "s"])], o.newSession),
+    "windowed" => stageFilter([...keep(["\u{21b5}\u{21b5}", "n", "\u{2192}", "/"]), ...chordRow(selection, staged), ...keep(["space", "s"])], o.newSession),
     "queued" => stageFilter([...keep(["n", "m", "/"]), ...chordRow(selection, staged), ...keep(["space", "s"])], o.newSession),
     "parked" => stageFilter([{ keys: o.parkedAs ?? "parked", label: "  \u{21b5} brings it back" }, ...keep(["n", "r", "/"]), ...chordRow(selection, staged), ...keep(["space", "s"])], o.newSession),
     "stopped" => stageFilter([...keep(["n", "/"]), ...chordRow(selection, staged), ...keep(["space", "s"])], o.newSession),

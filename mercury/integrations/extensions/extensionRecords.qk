@@ -77,9 +77,10 @@ function installedProblem(value: json.Value): string | null {
   const record = value.map
   for (const key of ["name", "label", "version"]) {
     const problem = checkText(record, key, false, false)
-    if (problem != null) {
-      return problem
+    if (problem == null) {
+      continue
     }
+    return problem
   }
   const commit = checkText(record, "commit", true, false)
   if (commit != null) {
@@ -87,9 +88,10 @@ function installedProblem(value: json.Value): string | null {
   }
   for (const key of ["contentHash", "contributionsHash", "installedAt", "updatedAt", "path"]) {
     const problem = checkText(record, key, false, false)
-    if (problem != null) {
-      return problem
+    if (problem == null) {
+      continue
     }
+    return problem
   }
   for (const key of ["previous", "approval"]) {
     const nested = record.get(key)
@@ -128,9 +130,10 @@ function readRecordsFile(path: string, what: string, keyed: string, check: (valu
     if (problem != null) {
       return { ok: false, data: empty, exists: true, error: `${what}: "${key}": ${problem}`, path, problem: "" }
     }
-    if (value != null && value.kind == "map") {
-      data.set(key, value.map)
+    if (value == null || value.kind != "map") {
+      continue
     }
+    data.set(key, value.map)
   }
   return { ok: true, data, exists: true, error: "", path, problem: "" }
 }
@@ -220,9 +223,10 @@ function readRosterInstalled(reconcile: (installed: Map<string, Map<string, json
     let unchanged: Map<string, Map<string, json.Value>> = new Map()
     for (const [id, record] of current.data) {
       const next = data.get(id)
-      if (next != null && next == record) {
-        unchanged.set(id, record)
+      if (next == null || next != record) {
+        continue
       }
+      unchanged.set(id, record)
     }
     return { ...current, data: unchanged, problem: `installed.json could not be updated: EACCES: permission denied, open '${e.path}'` }
   }

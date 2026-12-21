@@ -37,5 +37,5 @@ door function takeTesterDoor(): string | null uses files, shell, clock, random {
 
 function farewellWithTesterDoor(message: string): string uses files, shell, clock, random {
   const line = takeTesterDoor()
-  return line == null ? message : `${message}\n${line}`
+  return line == null ? message : message == "" ? line : `${message}\n${line}`
 }

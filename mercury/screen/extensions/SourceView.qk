@@ -31,9 +31,10 @@ function sourceActions(kb: extensionBindings.ExtensionsBindings): SourceAction[]
   let out: SourceAction[] = []
   const act = (action: string, label: string, verb: string, when: (r: EntryRow) => bool) => {
     const char = kb.chars.get(`extensions:${action}`)
-    if (char != null) {
-      out.push({ action: { key: char, label, hint: char == " " ? `space ${label}` : "", when }, verb })
+    if (char == null) {
+      return
     }
+    out.push({ action: { key: char, label, hint: char == " " ? `space ${label}` : "", when }, verb })
   }
   act("install", "install", "install", r => r.installed == null)
   act("update", "update", "update", r => r.installed != null && r.installed?.availableVersion != null)

@@ -88,9 +88,10 @@ function verdictOf(seq: int, record: foldStore.FoldRecord, waitedMs: int, outcom
 
 function stopWhenAsked(ports: foldContracts.FoldPorts) fails foldContracts.Stopped {
   const seat = ports.seat
-  if (seat != null && crew.halted(seat)) {
-    fail foldContracts.Stopped { words: STOPPED }
+  if (seat == null || !crew.halted(seat)) {
+    return
   }
+  fail foldContracts.Stopped { words: STOPPED }
 }
 
 function step(mut run: Run, name: foldContracts.FoldStep, patch: Patch) uses files, clock fails foldContracts.Stopped {
@@ -1038,9 +1039,10 @@ function foldRecover(from: string): foldContracts.FoldVerdict[] uses files, shel
       break
     }
     const verdict = recoverHead(store, lane, {})
-    if (verdict != null) {
-      verdicts.push(verdict)
+    if (verdict == null) {
+      continue
     }
+    verdicts.push(verdict)
   }
   return verdicts
 }

@@ -68,9 +68,10 @@ function chatBody(body: Map<string, json.Value>, upstream: string): Map<string, 
     for (const call of calls != null && calls.kind == "list" ? calls.list : []) {
       const id = textAt(call, "id")
       const name = textAt(wirecore.at(call, "function"), "name")
-      if (id != null && name != null) {
-        named.set(id, name)
+      if (id == null || name == null) {
+        continue
       }
+      named.set(id, name)
     }
   }
   const model = body.get("model")

@@ -177,7 +177,7 @@ function parseInterpreterProbe(command: string, behindShim: bool, ok: bool, stdo
 }
 
 function probeInterpreter(command: string): InterpreterProbe uses files, shell {
-  const env = subprocessEnv.subprocessEnv(false)
+  const env = subprocessEnv.subprocessEnv("window", false)
   const platform = files.system()
   const program = programs.resolveProgramInPath(command, env.get("PATH") ?? env.get("Path") ?? "", platform)
   const behindShim = platform == "windows" && program != null && regex.test(BATCH_SHIM, program)
@@ -200,12 +200,12 @@ function probeInterpreter(command: string): InterpreterProbe uses files, shell {
 }
 
 function selectionKey(root: string): string uses files, shell {
-  return [root, optionalAdapters.installedOptionalAdapter("python") ?? "", flagRegistry.flagEnv("MERCURY_PYTHON") ?? "", shell.env("VIRTUAL_ENV") ?? "", shell.env("CONDA_PREFIX") ?? "", shell.env("PATH") ?? ""].join("\x00")
+  return [root, optionalAdapters.installedOptionalAdapter("python") ?? "", flagRegistry.flagEnv("MERCURY_PYTHON") ?? "", hostEnv.windowVar("VIRTUAL_ENV") ?? "", hostEnv.windowVar("CONDA_PREFIX") ?? "", hostEnv.windowVar("PATH") ?? ""].join("\x00")
 }
 
 function pythonEnvironmentInterpreters(root: string): InterpreterCandidate[] uses files, shell {
-  const virtualEnv = shell.env("VIRTUAL_ENV") ?? ""
-  const condaPrefix = shell.env("CONDA_PREFIX") ?? ""
+  const virtualEnv = hostEnv.windowVar("VIRTUAL_ENV") ?? ""
+  const condaPrefix = hostEnv.windowVar("CONDA_PREFIX") ?? ""
   let candidates: InterpreterCandidate[] = []
   if (virtualEnv != "") {
     candidates.push({ command: venvPythonPath(virtualEnv), envKind: "active-venv", source: `$VIRTUAL_ENV (${virtualEnv})` })

@@ -214,9 +214,10 @@ function splitPathInFrontmatter(input: json.Value): string[] {
   if (input.kind == "list") {
     let out: string[] = []
     for (const entry of input.list) {
-      if (entry != null && entry.kind == "string") {
-        out = out.concat(splitPathInFrontmatter(entry))
+      if (entry == null || entry.kind != "string") {
+        continue
       }
+      out = out.concat(splitPathInFrontmatter(entry))
     }
     return out
   }

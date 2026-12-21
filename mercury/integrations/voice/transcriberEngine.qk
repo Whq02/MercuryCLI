@@ -18,7 +18,7 @@ let readyRecorder: Recorder | null = null
 let recorderEpoch = 0
 
 function launchRecorder(path: string, epoch: int): Recorder uses shell fails transcribe.TranscribeError {
-  const child = shell.start([shell.program(), listen.FLAG, path, "hold"]) catch (e: shell.NotStarted) {
+  const child = shell.start([shell.program(), listen.FLAG, path, "hold"], { env: shell.environ() }) catch (e: shell.NotStarted) {
     fail transcribe.TranscribeError { message: "the on-device transcriber could not be started" }
   }
   return { child, path, epoch, stale: 0 }
@@ -99,11 +99,14 @@ door function release() uses shell {
   recorderEpoch += 1
   const parked = readyRecorder
   readyRecorder = null
-  if (parked != null) { shell.stop(parked.child) }
+  if (parked == null) {
+    return
+  }
+  shell.stop(parked.child)
 }
 
 function launch(path: string, mode: string): int uses files, shell fails transcribe.TranscribeError {
-  return shell.start([shell.program(), listen.FLAG, path, mode]) catch (e: shell.NotStarted) {
+  return shell.start([shell.program(), listen.FLAG, path, mode], { env: shell.environ() }) catch (e: shell.NotStarted) {
     fail transcribe.TranscribeError { message: "the on-device transcriber could not be started" }
   }
 }

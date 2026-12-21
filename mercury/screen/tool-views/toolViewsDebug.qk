@@ -21,9 +21,10 @@ function renderToolUseMessage(input: json.Value, verbose: bool): string | null {
     let lines: string[] = []
     const given = wirecore.at(input, "lines")
     for (const line of given != null && given.kind == "list" ? given.list : wirecore.list(input, "breakpoints").map(b => wirecore.at(b, "line"))) {
-      if (line != null && line.kind == "int") {
-        lines.push(`${line.int}`)
+      if (line == null || line.kind != "int") {
+        continue
       }
+      lines.push(`${line.int}`)
     }
     parts.push(`${file}:${lines.join(",")}`)
   }
@@ -56,9 +57,10 @@ function renderToolUseMessage(input: json.Value, verbose: bool): string | null {
 function strings(values: json.Value[]): string[] {
   let out: string[] = []
   for (const value of values) {
-    if (value != null && value.kind == "string") {
-      out.push(value.string)
+    if (value == null || value.kind != "string") {
+      continue
     }
+    out.push(value.string)
   }
   return out
 }

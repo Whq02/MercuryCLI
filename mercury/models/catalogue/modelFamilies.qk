@@ -26,9 +26,10 @@ function modelFamilyWords(): string[] {
       words.push(alias)
     }
     const prefix = space.qualifiedPrefix
-    if (prefix != null) {
-      words.push(prefix.slice(0, prefix.length - 1))
+    if (prefix == null) {
+      continue
     }
+    words.push(prefix.slice(0, prefix.length - 1))
   }
   let unique: string[] = []
   for (const word of words) {

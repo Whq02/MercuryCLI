@@ -216,9 +216,10 @@ function overlapping(checkout: string, changes: foldGit.TreeChange[]): string[] 
       continue
     }
     const standing = standingIn(checkout, change.path, leaving)
-    if (standing != null && !overlap.includes(standing)) {
-      overlap.push(standing)
+    if (standing == null || overlap.includes(standing)) {
+      continue
     }
+    overlap.push(standing)
   }
   return overlap.sort()
 }
@@ -271,9 +272,10 @@ function namedEntries(stderr: string): string[] {
   let named: string[] = []
   for (const found of regex.all(NAMED_ENTRY, stderr)) {
     const entry = regex.group(found, stderr, 1)
-    if (entry != null) {
-      named.push(entry)
+    if (entry == null) {
+      continue
     }
+    named.push(entry)
   }
   return named
 }

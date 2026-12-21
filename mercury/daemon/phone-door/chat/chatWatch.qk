@@ -68,9 +68,10 @@ function remembered(mut chat: OpenChat) uses files, shell, clock, random {
   const moved = chatKnown.movedOf(chat.id)
   const mark = markOf(chat) ?? (moved == null ? chat.log.before : moved.every ? chat.log.count : chatLog.rebased(chat.log, moved.seen))
   const kept = chatLog.kept(chat.log, mark)
-  if (kept != null && kept.head >= (chatKnown.of(chat.id)?.head ?? 0)) {
-    chatKnown.keep(chat.id, kept)
+  if (kept == null || !(kept.head >= (chatKnown.of(chat.id)?.head ?? 0))) {
+    return
   }
+  chatKnown.keep(chat.id, kept)
 }
 
 function coveredTo(mut chat: OpenChat, n: int) uses files, shell, clock, random {
@@ -180,9 +181,10 @@ function burst(mut chat: OpenChat, mut sights: Map<string, Sight>, watcher: Watc
 function windowFields(start: chatLog.WindowStart, mut out: Map<string, json.Value>) {
   out.set("first", { kind: "int", int: start.first })
   const within = start.within
-  if (within != null) {
-    out.set("within", { kind: "map", map: { turn: jsonvalue.text(within.turn), n: { kind: "int", int: within.n }, at: jsonvalue.text(within.at) } })
+  if (within == null) {
+    return
   }
+  out.set("within", { kind: "map", map: { turn: jsonvalue.text(within.turn), n: { kind: "int", int: within.n }, at: jsonvalue.text(within.at) } })
 }
 
 function unfinished(open: OpenChat, watcher: Watcher): bool {
@@ -260,15 +262,16 @@ function leave(mut chats: Map<string, OpenChat>, mut watching: Map<int, string>,
   }
   watching.delete(from)
   const held = chats.get(id)
-  if (held != null) {
-    let chat: OpenChat = held
-    chat.watchers.delete(from)
-    if (chat.watchers.size == 0) {
-      chat.tail = null
-      chat.tailStat = null
-    }
-    chats.set(id, chat)
+  if (held == null) {
+    return
   }
+  let chat: OpenChat = held
+  chat.watchers.delete(from)
+  if (chat.watchers.size == 0) {
+    chat.tail = null
+    chat.tailStat = null
+  }
+  chats.set(id, chat)
 }
 
 door function unwatchSocket(from: int) {
@@ -308,7 +311,10 @@ function waitingIn(chat: OpenChat): string[] uses files, shell {
   let lines: string[] = []
   for (const line of facts?.queue ?? []) {
     const uuid = line.uuid
-    if (uuid != null) lines.push(chatEntries.lineIdOf(chat.name.session, uuid))
+    if (uuid == null) {
+      continue
+    }
+    lines.push(chatEntries.lineIdOf(chat.name.session, uuid))
   }
   return lines
 }

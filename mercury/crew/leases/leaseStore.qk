@@ -38,9 +38,10 @@ door function setLifetime(key: string, lifetime: LaneLifetime) {
 
 door function leasesGranted(key: string, strict: bool, untilSettled: bool) {
   const held = lifetimes.get(key)
-  if (held != null) {
-    lifetimes.set(key, { ...held, strict, untilSettled })
+  if (held == null) {
+    return
   }
+  lifetimes.set(key, { ...held, strict, untilSettled })
 }
 
 door function nextRun(): int {
@@ -170,24 +171,7 @@ function hiddenFromGit(route: leaseRoutes.StoreRoute) uses files {
   if (!route.git) {
     return
   }
-  const gitDir = gitFilesystem.resolveGitDir(route.root)
-  if (gitDir == null) {
-    return
-  }
-  const style = gitRoot.style()
-  const info = paths.join(style, gitFilesystem.getCommonDir(gitDir) ?? gitDir, "info")
-  const exclude = paths.join(style, info, "exclude")
-  const existing = files.read(exclude) catch {
-    ""
-  }
-  const lines = existing.split("\n").map(line => line.endsWith("\r") ? line.slice(0, line.length - 1) : line)
-  const additions = leaseKeys.LEASE_STORAGE_NAMES.map(name => `/${projectConfig.MERCURY_PROJECT_DIR}/${name}`).filter(line => !lines.includes(line))
-  if (additions.length == 0) {
-    return
-  }
-  const separator = existing.length > 0 && !existing.endsWith("\n") ? "\n" : ""
-  folders.make(info) catch {}
-  files.write(exclude, `${existing}${separator}${additions.join("\n")}\n`) catch {}
+  gitFilesystem.excludeFromGit(route.root, leaseKeys.LEASE_STORAGE_NAMES.map(name => `/${projectConfig.MERCURY_PROJECT_DIR}/${name}`))
 }
 
 function inStore<D, F>(route: leaseRoutes.StoreRoute, create: bool, change: (store: leaseDb.Store) => leaseDb.Store uses D fails F): int uses files, shell, clock, random, D fails F | leaseDb.StoreFault {

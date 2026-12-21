@@ -53,7 +53,7 @@ function reachAtGlance(s: Status): phoneDoorGlance.PhoneReach {
 }
 
 function tailscaleProgram(): string uses files, shell fails Lacking {
-  const found = which.whichSync("tailscale")
+  const found = which.whichSync("tailscale", "own")
   if (found != null) {
     return found
   }
@@ -73,7 +73,7 @@ function run(args: string[], timeout: int): Ran uses files, shell fails Lacking 
   const program = tailscaleProgram()
   const words = [program].concat(args).map(word => shellQuote.quote([word])).join(" ")
   try {
-    const out = shell.run(`TAILSCALE_BE_CLI=1 ${words} < /dev/null`, timeout)
+    const out = shell.run(`TAILSCALE_BE_CLI=1 ${words} < /dev/null`, { timeout: timeout, env: shell.environ() })
     return { code: out.code, stdout: out.stdout, stderr: out.stderr, timedOut: out.timedOut }
   } catch (e: shell.NotStarted) {
     return { code: -1, stdout: "", stderr: "", timedOut: false }
@@ -127,7 +127,10 @@ function selfOf(port: int): Self uses files, shell fails Lacking {
   }
   let addresses: string[] = []
   for (const ip of ips.list) {
-    if (ip != null && ip.kind == "string") addresses.push(ip.string)
+    if (ip == null || ip.kind != "string") {
+      continue
+    }
+    addresses.push(ip.string)
   }
   return { address: `https://${dns}${port == 443 ? "" : `:${port}`}`, login, addresses, id: wirecore.text(me, "ID") }
 }
@@ -243,9 +246,10 @@ function funnels(part: json.Value, port: string): bool {
   const allow = wirecore.at(part, "AllowFunnel")
   for (const name of keysOf(allow)) {
     const on = wirecore.at(allow, name)
-    if (on != null && on.kind == "bool" && on.bool && name.endsWith(`:${port}`)) {
-      return true
+    if (on == null || on.kind != "bool" || !on.bool || !name.endsWith(`:${port}`)) {
+      continue
     }
+    return true
   }
   return false
 }
@@ -432,7 +436,10 @@ door function note(changes: { transport?: string, localId?: string, owner?: stri
   if (changes.localId != null) localId = changes.localId ?? ""
   if (changes.owner != null) owner = changes.owner ?? ""
   if (changes.clearOwner == true) owner = ""
-  if (changes.enabled != null) enabled = changes.enabled ?? false
+  if (changes.enabled == null) {
+    return
+  }
+  enabled = changes.enabled ?? false
 }
 
 door function settled(glance: phoneDoorGlance.PhoneGlance, now: int) {
@@ -467,9 +474,10 @@ function switchTo(next: Serve | null) uses files, shell, clock, random, network 
     requests.dropOrigin(was.address)
     pairing.disconnected()
   }
-  if (next != null) {
-    requests.ownOrigin(next.address, next.kind, next.id, next.login)
+  if (next == null) {
+    return
   }
+  requests.ownOrigin(next.address, next.kind, next.id, next.login)
 }
 
 function forwarderOf(sourcePort: int): Forwarder uses files, shell {

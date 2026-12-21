@@ -6,7 +6,7 @@ type ProcessTreeKillReceipt = { ended: int, survivors: int[] }
 type PosixTableRow = { pid: int, ppid: int, pgid: int }
 
 function listPosixProcessTable(): PosixTableRow[] uses shell {
-  const listed = shell.run("ps -A -o pid=,ppid=,pgid=", 5000) catch {
+  const listed = shell.run("ps -A -o pid=,ppid=,pgid=", { timeout: 5000, env: shell.environ() }) catch {
     return []
   }
   if (listed.code != 0) {
@@ -21,9 +21,10 @@ function listPosixProcessTable(): PosixTableRow[] uses shell {
     const pid = parseInt(parts[0])
     const ppid = parseInt(parts[1])
     const pgid = parseInt(parts[2])
-    if (pid != null && ppid != null && pgid != null) {
-      rows.push({ pid, ppid, pgid })
+    if (pid == null || ppid == null || pgid == null) {
+      continue
     }
+    rows.push({ pid, ppid, pgid })
   }
   return rows
 }
@@ -83,7 +84,7 @@ function filterOutZombies(pids: int[]): int[] uses shell {
   if (pids.length == 0) {
     return []
   }
-  const listed = shell.run(`ps -o pid=,stat= -p ${pids.map(pid => String(pid)).join(",")}`, 5000) catch {
+  const listed = shell.run(`ps -o pid=,stat= -p ${pids.map(pid => String(pid)).join(",")}`, { timeout: 5000, env: shell.environ() }) catch {
     return pids
   }
   let alive: int[] = []
@@ -93,9 +94,10 @@ function filterOutZombies(pids: int[]): int[] uses shell {
       continue
     }
     const pid = parseInt(parts[0])
-    if (pid != null && !parts[1].startsWith("Z")) {
-      alive.push(pid)
+    if (pid == null || parts[1].startsWith("Z")) {
+      continue
     }
+    alive.push(pid)
   }
   return pids.filter(pid => alive.includes(pid))
 }
@@ -117,7 +119,7 @@ function endProcessTree(pid: int, signal: string): ProcessTreeKillReceipt uses f
   }
   if (files.system() == "windows") {
     try {
-      shell.run(`taskkill.exe /PID ${pid} /T /F`, 5000)
+      shell.run(`taskkill.exe /PID ${pid} /T /F`, { timeout: 5000, env: shell.environ() })
     } catch (e: shell.TimedOut | shell.NotStarted) {
       shell.signal(pid, signal)
     }

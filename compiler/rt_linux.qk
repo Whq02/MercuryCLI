@@ -58,6 +58,10 @@ function unreserve(base: block, size: number): int {
   return syscall(UNMAP_PAGES, base, size, 0, 0, 0, 0)
 }
 
+function censusPath(h: block, into: block, room: number): int {
+  return rt_posixstore.censusPath(h, into, room)
+}
+
 function asked(h: block): int {
   return rt_posixstore.asked(h)
 }
@@ -247,6 +251,20 @@ function write(fd: handle, ptr: block, size: number): int {
 }
 
 function bare(fd: handle, ptr: block, size: number): int {
+  return write(fd, ptr, size)
+}
+
+function writer(h: block): int {
+  return high(syscall(OPEN, HERE, literal("/proc/self/fd/1") + layout.TEXT, 0x80901, 0, 0, 0))
+}
+
+function writable(h: block, fd: handle, ms: number): int {
+  const cell = stackBytes(24)
+  store(cell, fd | 4 << 32)
+  return waitMany(h, cell, 1, ms) > 0 ? 1 : 0
+}
+
+function offer(fd: handle, ptr: block, size: number): int {
   return write(fd, ptr, size)
 }
 
@@ -474,7 +492,7 @@ function screen(fd: handle, saved: block, how: int): int {
     }
     return retrying(IOCTL, fd, 0x5404, next, 0)
   }
-  return retrying(IOCTL, fd, how == 0 ? 0x5401 : 0x5403, saved, 0)
+  return retrying(IOCTL, fd, how == 0 ? 0x5401 : 0x5402, saved, 0)
 }
 
 function reclaim(h: block): int {
@@ -527,7 +545,7 @@ function guardian(h: block, fd: handle, saved: int, leave: text) {
   syscall(MOVE, quiet, 1, 0, 0, 0, 0)
   close(quiet)
   if (read(2, cell, 1) == 0) {
-    const back = retrying(OPEN, HERE, tty, 0x102, 0)
+    const back = retrying(OPEN, HERE, tty, 0x902, 0)
     write(back, leave + layout.TEXT, load(leave + layout.LENGTH))
     retrying(IOCTL, back, 0x5402, saved, 0)
   }
@@ -2054,11 +2072,11 @@ function signalled(h: block): int {
   let fd = load(h + layout.ASKED) - 1
   if (fd < 0) {
     store(cell, 0x384003)
-    syscall(SIGNAL_MASK, 0, cell, 0, 8, 0, 0)
     fd = high(syscall(SIGNAL_FD, -1, cell, 8, 0x80800, 0, 0))
     if (fd < 0) {
       return 0
     }
+    syscall(SIGNAL_MASK, 0, cell, 0, 8, 0, 0)
     store(h + layout.ASKED, fd + 1)
   }
   store(cell + 8, 0)
@@ -2188,6 +2206,20 @@ function pausing(number: int): bool {
 
 function suspend(h: block, number: int): int {
   return syscall(KILL, syscall(SELF, 0, 0, 0, 0, 0, 0), number, 0, 0, 0, 0)
+}
+
+const ALARM = 0x670026
+
+function stopping(h: block, seconds: int): int {
+  const cell = stackBytes(8)
+  store(cell, 0x4003)
+  syscall(SIGNAL_MASK, 1, cell, 0, 8, 0, 0)
+  const timer = stackBytes(32)
+  store(timer, 0)
+  store(timer + 8, 0)
+  store(timer + 16, seconds)
+  store(timer + 24, 0)
+  return syscall(ALARM, 0, timer, 0, 0, 0, 0)
 }
 
 function unwatch(h: block) {

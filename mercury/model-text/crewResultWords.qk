@@ -68,6 +68,8 @@ const URGENT_PAUSED: resultText.Pair = { today: "The operator has paused it, and
 
 const URGENT_UNSEEN: resultText.Pair = { today: "Nothing on the board was waiting for it, so its turn was not cut.", text: "No board post waited for this seat. Its turn continued." }
 
+const URGENT_IDLE: resultText.Pair = { today: "It had no turn running, so there was nothing to cut.", text: "This seat was not in a turn. Nothing was interrupted." }
+
 const URGENT_STOPPING: resultText.Pair = { today: "It was already being stopped, so the urgent post did not cut it.", text: "A stop was already in progress. The urgent post did not interrupt this seat." }
 
 const CLOUD_NO_CAPTAIN: resultText.Pair = { today: "A cloud seat cannot be appointed captain.", text: "A cloud seat cannot be a captain." }
@@ -319,8 +321,6 @@ const RANGE_ERROR: resultText.Pair = { today: "write [firstLine, lastLine], both
 
 const REVIEW_REALPATH: resultText.Pair = { today: "ENOENT: no such file or directory, realpath '{path}'", text: "ENOENT: no such file or directory, realpath '{path}'" }
 
-const REVIEW_BWRAP: resultText.Pair = { today: "Reviewer verification needs filesystem confinement: bubblewrap is unavailable; no command ran.", text: "Reviewer verification needs filesystem confinement. No bubblewrap available. No command ran." }
+const REVIEW_BWRAP: resultText.Pair = { today: "Reviewer verification needs filesystem confinement: bubblewrap is unavailable; no command ran.", text: "A reviewer runs a program only in its sandbox, and bubblewrap, which makes the sandbox on Linux, is not installed. No command ran." }
 
-const REVIEW_PLATFORM: resultText.Pair = { today: "Reviewer verification needs filesystem confinement, unavailable on this platform; no command ran.", text: "Reviewer verification needs filesystem confinement. This platform does not support it. No command ran." }
-
-const REVIEW_CHANGED: resultText.Pair = { today: "Reviewer verification changed after admission; no command ran.", text: "Reviewer verification changed after reviewer admission. No command ran." }
+const REVIEW_PLATFORM: resultText.Pair = { today: "Reviewer verification needs filesystem confinement, unavailable on this platform; no command ran.", text: "A reviewer runs a program only in its sandbox, and this system has no sandbox for it. No command ran." }

@@ -16,9 +16,10 @@ door function enrolled(batch: int) {
 
 door function include(batch: int, model: string, seat: string) {
   const started = enrolling.get(batch)
-  if (started != null && !started.includes(model)) {
-    slots.set(seat, { batch, model, first: false, ticket: 0 })
+  if (started == null || started.includes(model)) {
+    return
   }
+  slots.set(seat, { batch, model, first: false, ticket: 0 })
 }
 
 door function arrival(seat: string): int {
@@ -55,11 +56,12 @@ door function release(seat: string) {
   }
   for (const name of slots.keys()) {
     const slot = slots.get(name)
-    if (slot != null && slot.batch == entry.batch && slot.model == entry.model) {
-      slots.delete(name)
-      if (slot.ticket != 0) {
-        jobs.wake(slot.ticket)
-      }
+    if (slot == null || slot.batch != entry.batch || slot.model != entry.model) {
+      continue
+    }
+    slots.delete(name)
+    if (slot.ticket != 0) {
+      jobs.wake(slot.ticket)
     }
   }
 }

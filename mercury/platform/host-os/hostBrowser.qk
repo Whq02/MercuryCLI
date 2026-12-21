@@ -9,7 +9,7 @@ function desktopOpenPathCommand(filePath: string): OpenCommand uses files {
 }
 
 function desktopOpenUrlCommand(url: string): OpenCommand uses files, shell {
-  const browserEnv = hostEnv.hostEnv().get("BROWSER") ?? ""
+  const browserEnv = hostEnv.hostEnv("own").get("BROWSER") ?? ""
   if (browserEnv != "") {
     return { file: browserEnv, args: [url] }
   }
@@ -22,7 +22,7 @@ function desktopOpenUrlCommand(url: string): OpenCommand uses files, shell {
 
 function ran(command: OpenCommand): bool uses files, shell {
   if (files.system() != "windows") {
-    const done = shell.run(shellQuote.quote([command.file, ...command.args]), { timeout: 10000 }) catch {
+    const done = shell.run(shellQuote.quote([command.file, ...command.args]), { timeout: 10000, env: shell.environ() }) catch {
       return false
     }
     return done.code == 0

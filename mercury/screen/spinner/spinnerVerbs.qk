@@ -20,9 +20,10 @@ function readCustomVerbs() uses files, shell {
   const listed = wirecore.at(setting, "verbs")
   if (listed != null && listed.kind == "list") {
     for (const entry of listed.list) {
-      if (entry != null && entry.kind == "string") {
-        verbs.push(hiddenCodePoints.escapeControlCharacters(entry, false))
+      if (entry == null || entry.kind != "string") {
+        continue
       }
+      verbs.push(hiddenCodePoints.escapeControlCharacters(entry, false))
     }
   }
   noteCustomVerbs({ replace: wirecore.text(setting, "mode") == "replace" && verbs.length > 0, verbs })

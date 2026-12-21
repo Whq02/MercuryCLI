@@ -34,9 +34,10 @@ function unseenProjectConfig(config: Map<string, json.Value>): Map<string, json.
   }
   let states: Map<string, json.Value> = new Map()
   for (const name of names.list) {
-    if (name != null && name.kind == "string") {
-      states.set(name.string, "off")
+    if (name == null || name.kind != "string") {
+      continue
     }
+    states.set(name.string, "off")
   }
   record.set("skillStates", { kind: "map", map: states })
   return record

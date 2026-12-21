@@ -98,9 +98,10 @@ function failingComponentOf(componentStack: string | null): string | null {
     const text = line.trim()
     const m = regex.find(COMPONENT_LINE, text, 0)
     const name = m != null ? regex.group(m, text, 1) : null
-    if (name != null && name != "") {
-      return name
+    if (name == null || name == "") {
+      continue
     }
+    return name
   }
   return null
 }
@@ -228,9 +229,10 @@ function projectDirsOf(cwd: string | null, opts: CrashTranscriptOptions): string
       continue
     }
     const dir = opts.projectDirOf(at)
-    if (dir != null && !dirs.includes(dir)) {
-      dirs.push(dir)
+    if (dir == null || dirs.includes(dir)) {
+      continue
     }
+    dirs.push(dir)
   }
   return dirs
 }
@@ -341,9 +343,10 @@ function resolveCrashTranscript(report: CrashReportSummary, opts: CrashTranscrip
       const registryDirs = registered.cwd != null ? projectDirsOf(registered.cwd, opts) : dirs
       for (const dir of registryDirs.concat(dirs)) {
         const path = transcriptIfPresent(dir, registeredId)
-        if (path != null) {
-          return { sessionId: registeredId, transcriptPath: path, road: "registry" }
+        if (path == null) {
+          continue
         }
+        return { sessionId: registeredId, transcriptPath: path, road: "registry" }
       }
     }
   }

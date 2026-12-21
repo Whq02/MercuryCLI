@@ -14,9 +14,10 @@ function hasSuccessfulToolCall(history: dialog.Turn[], toolName: string): bool {
   let id = ""
   for (const turn of history) {
     const call = turn.parts.find(part => part.kind == "call" && part.name == toolName)
-    if (call != null && call.kind == "call") {
-      id = call.id
+    if (call == null || call.kind != "call") {
+      continue
     }
+    id = call.id
   }
   if (id == "") {
     return false

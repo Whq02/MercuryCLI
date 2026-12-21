@@ -218,9 +218,10 @@ function nousCataloguePricing(asked: Asked): ResolvedModelPricing | null {
   const prompt = asked.promptTokens
   let tier: compatRoadCatalogue.PriceTier | null = null
   for (const row of base.tiers ?? []) {
-    if (prompt != null && prompt >= row.minPromptTokens && (tier == null || row.minPromptTokens > tier.minPromptTokens)) {
-      tier = row
+    if (prompt == null || !(prompt >= row.minPromptTokens) || !(tier == null || row.minPromptTokens > tier.minPromptTokens)) {
+      continue
     }
+    tier = row
   }
   const input = tier?.input ?? base.input
   const output = tier?.output ?? base.output

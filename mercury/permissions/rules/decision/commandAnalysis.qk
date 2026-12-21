@@ -26,9 +26,10 @@ function prepareShellCScripts(parsed: reading.ParseForSecurityResult, depth: int
   }
   for (const command of parsed.commands) {
     const script = extractShellCScript(command)
-    if (script != null) {
-      prepareShellCScripts(bashAst.parseForSecurity(script), depth + 1)
+    if (script == null) {
+      continue
     }
+    prepareShellCScripts(bashAst.parseForSecurity(script), depth + 1)
   }
 }
 
@@ -40,11 +41,12 @@ function shellCCommands(commands: reading.SimpleCommand[], depth: int): reading.
   for (const command of commands) {
     out.push(command)
     const script = extractShellCScript(command)
-    if (script != null) {
-      const inner = bashAst.preparedSecurityParse(script)
-      if (inner.kind == "simple") {
-        out = out.concat(shellCCommands(inner.commands, depth + 1))
-      }
+    if (script == null) {
+      continue
+    }
+    const inner = bashAst.preparedSecurityParse(script)
+    if (inner.kind == "simple") {
+      out = out.concat(shellCCommands(inner.commands, depth + 1))
     }
   }
   return out

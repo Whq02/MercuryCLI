@@ -8,9 +8,10 @@ door function fireworksRecordHeaders(headers: Map<string, string>, status: int, 
   let figures: providerUsage.UsageFigureView[] = []
   for (const [name, label] of LIMITS) {
     const value = providerUsageShared.stateNumber(headers, name)
-    if (value != null) {
-      figures.push({ key: name, label, value: `${value}`, observedAtMs: now, source: "headers", freshForMs: providerUsageShared.FRESH_HEADERS_MS })
+    if (value == null) {
+      continue
     }
+    figures.push({ key: name, label, value: `${value}`, observedAtMs: now, source: "headers", freshForMs: providerUsageShared.FRESH_HEADERS_MS })
   }
   const wait = status == 429 ? retryAfter.retryAfterHeaderMs(retryAfter.headerValue(headers, "retry-after"), now) : null
   if (figures.length > 0 || status == 429 || (status >= 200 && status < 300)) {

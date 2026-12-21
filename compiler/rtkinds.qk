@@ -189,10 +189,11 @@ function settle(t: schema.Tree, fn: int, sites: int[]): Map<int, Kind> {
     for (const decl of seen.keys()) {
       const kind = seen.get(decl)
       const before = locals.get(decl)
-      if (kind != null && (before == null || before.word != kind.word)) {
-        moving = true
-        locals.set(decl, kind)
+      if (kind == null || !(before == null || before.word != kind.word)) {
+        continue
       }
+      moving = true
+      locals.set(decl, kind)
     }
   }
   return locals

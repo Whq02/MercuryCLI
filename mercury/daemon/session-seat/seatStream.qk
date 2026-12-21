@@ -93,6 +93,10 @@ function publishTailNow(mut seat: seatState.SeatState, now: int) uses files, she
   }
   seat.tailDirty = false
   seat.livenessDirty = false
+  if (seat.tailPieces.length > 0) {
+    seat.tail = `${seat.tail ?? ""}${seat.tailPieces.join("")}`
+    seat.tailPieces = []
+  }
   const turnOutputTokens = seat.turnOutputTokens
   const tailBlock = seat.tailBlock
   let tail: seatProjections.SessionTailV1 = { schema: 1, sessionId, atMs: now, text: seat.tail }
@@ -139,6 +143,8 @@ function scheduleTailPublish(mut seat: seatState.SeatState, now: int) uses files
 
 function setSeatTail(mut seat: seatState.SeatState, words: string | null, now: int) uses files, shell, clock, random, screen {
   seat.tail = words
+  seat.tailPieces = []
+  seat.tailSize = words == null ? 0 : words.length
   if (words == null) {
     seat.tailBlock = null
     seat.tailBlockAt = 0
@@ -230,9 +236,15 @@ function onSeatPartialRow(mut seat: seatState.SeatState, row: json.Value, now: i
     const block = number(row, "block")
     if (block != null && block != seat.tailBlock) {
       seat.tailBlock = block
-      seat.tailBlockAt = (seat.tail ?? "").length
+      seat.tailBlockAt = seat.tailSize
     }
-    setSeatTail(seat, `${seat.tail ?? ""}${piece}`, now)
+    seat.tailPieces.push(piece)
+    seat.tailSize += piece.length
+    if (seat.tail == null) {
+      seat.tail = ""
+    }
+    seat.tailWithdrawn = null
+    scheduleTailPublish(seat, now)
     return
   }
   if (kind == "reasoning_delta" && piece != null) {
@@ -242,10 +254,11 @@ function onSeatPartialRow(mut seat: seatState.SeatState, row: json.Value, now: i
     return
   }
   const input = text(row, "json")
-  if (kind == "tool_input_delta" && input != null) {
-    seat.turnChars += input.length
-    scheduleTailPublish(seat, now)
+  if (kind != "tool_input_delta" || input == null) {
+    return
   }
+  seat.turnChars += input.length
+  scheduleTailPublish(seat, now)
 }
 
 function onSeatStepRow(mut seat: seatState.SeatState, row: json.Value, now: int) uses files, shell, clock, random, screen {
@@ -323,10 +336,11 @@ function clearSeatProgress(mut seat: seatState.SeatState, now: int) uses files, 
 function onSeatToolCall(mut seat: seatState.SeatState, row: json.Value) {
   const callId = text(row, "call_id")
   const tool = text(row, "tool")
-  if (callId != null && tool != null) {
-    const input = wirecore.at(row, "input")
-    seat.calls.set(callId, { tool, input: input == null ? "{}" : json.stringify(input) })
+  if (callId == null || tool == null) {
+    return
   }
+  const input = wirecore.at(row, "input")
+  seat.calls.set(callId, { tool, input: input == null ? "{}" : json.stringify(input) })
 }
 
 function onSeatToolStart(mut seat: seatState.SeatState, row: json.Value, now: int) uses files, shell, clock, random, screen {
@@ -391,9 +405,10 @@ function onSeatToolUpdate(mut seat: seatState.SeatState, row: json.Value, now: i
   if (hook != null && hook.kind == "map") entry.set("hookWait", hook)
   for (const [from, to] of [["line", "latestLine"], ["elapsed_s", "elapsedTimeSeconds"], ["lines", "totalLines"], ["bytes", "totalBytes"], ["progress", "mcpProgress"], ["total", "mcpTotal"], ["budget_ms", "budgetMs"]]) {
     const value = row.map.get(from)
-    if (value != null && (value.kind == "int" || value.kind == "decimal" || (from == "line" && value.kind == "string"))) {
-      entry.set(to, value)
+    if (value == null || !(value.kind == "int" || value.kind == "decimal" || (from == "line" && value.kind == "string"))) {
+      continue
     }
+    entry.set(to, value)
   }
   seat.progress.set(key, { kind: "map", map: entry })
   if (source == "hook") {

@@ -192,9 +192,10 @@ function pinnedSuggestions(setup: SetupMachine): Suggestions uses files, shell, 
   let said: string | null = null
   for (const recipe of recipes.HOST_RECIPES) {
     const manifest = recipe.weightManifest
-    if (recipe.engine == "llamacpp" && recipe.weightFile != null && manifest != null && recipe.weightsGb * 1000000000 < setup.machine.limitBytes) {
-      models.push(ggufModels.hubGgufModel(recipe.model, manifest.revision, recipe, options, sizing()))
+    if (recipe.engine != "llamacpp" || recipe.weightFile == null || manifest == null || !(recipe.weightsGb * 1000000000 < setup.machine.limitBytes)) {
+      continue
     }
+    models.push(ggufModels.hubGgufModel(recipe.model, manifest.revision, recipe, options, sizing()))
   }
   for (const pin of boxRecipes.BOX_RECIPES) {
     const pinned = pin.files
@@ -214,9 +215,10 @@ function pinnedSuggestions(setup: SetupMachine): Suggestions uses files, shell, 
     }
   }
   for (const model of models) {
-    if (model.header == null && model.error != null) {
-      said = said ?? model.error
+    if (model.header != null || model.error == null) {
+      continue
     }
+    said = said ?? model.error
   }
   return { models, said }
 }
@@ -234,9 +236,10 @@ function hubRows(models: ggufModels.GgufModel[], repoOf: (model: ggufModels.Gguf
   let rows: SetupRow[] = []
   for (const model of models) {
     const row = ggufRow(`hub:${model.recipe.id}`, "hub", model, { kind: "gguf", pick: repoOf(model) }, "pull", setup)
-    if (row != null) {
-      rows.push(row)
+    if (row == null) {
+      continue
     }
+    rows.push(row)
   }
   return rows
 }
@@ -320,9 +323,10 @@ function connectSetupAddress(text: string): string uses files, shell, network, c
   let answered: localDiscovery.LocalServerRecord[] = []
   for (const kind of ADDRESS_KINDS) {
     const found = localDiscovery.probeTarget({ kind, root })
-    if (found != null && found.root == root) {
-      answered.push(found)
+    if (found == null || found.root != root) {
+      continue
     }
+    answered.push(found)
   }
   const server = answered.find(row => row.models.length > 0) ?? (answered.length > 0 ? answered[0] : null)
   if (server == null) {

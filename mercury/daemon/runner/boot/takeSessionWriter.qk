@@ -1,26 +1,33 @@
-function take(record: string): string | null uses files, clock, shell, screen {
+type Refused = { words: string, kind: wireErrors.RefusalKind }
+
+function take(record: string): Refused | null uses files, clock {
   if (processState.isSessionPersistenceDisabled()) return null
-  let waiting = false
-  while (true) {
-    try {
-      sessionWriter.claimSessionWriter(record)
-      if (waiting) screen.error(`[runner] file access to ${record} returned`)
-      return null
-    } catch (e: sessionWriter.AlreadyOpen) {
-      return e.words
-    } catch (e: storeHealth.StoreUnwritable | files.NotFound | files.Denied) {
-      if (!waiting) screen.error(`[runner] the session writer for ${record} could not be opened; waiting for file access to return`)
-      waiting = true
-      if (runnerPorts.state().inputClosed || ownSignals.signalled() != 0 || shell.asked() != null) return `could not open ${record}`
-      pace.beat(250, "another runner holds the session's writer")
-    }
+  try {
+    sessionWriter.claimSessionWriter(record)
+    return null
+  } catch (e: sessionWriter.AlreadyOpen) {
+    return { words: e.words, kind: "claim" }
+  } catch (e: storeHealth.StoreUnwritable | files.NotFound | files.Denied) {
+    return { words: `cannot write ${unwritableFolder(record)}: repair its owner or permissions`, kind: "record" }
   }
-  return null
 }
 
-function atBoot(record: string, resuming: bool): bool uses files, clock, shell, screen {
-  const reason = take(record)
-  if (reason == null) return true
-  screen.error(resuming ? `Failed to resume session: ${reason}` : reason)
+function unwritableFolder(record: string): string uses files {
+  const style = filesPath.style()
+  let folder = paths.dirname(style, record)
+  while (paths.dirname(style, folder) != folder) {
+    files.stat(folder) catch {
+      folder = paths.dirname(style, folder)
+      continue
+    }
+    return folder
+  }
+  return folder
+}
+
+function atBoot(record: string, resuming: bool): bool uses files, clock, screen {
+  const refused = take(record)
+  if (refused == null) return true
+  screen.error(resuming ? `Failed to resume session: ${refused.words}` : refused.words)
   return false
 }

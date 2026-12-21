@@ -37,9 +37,10 @@ function linkFrom(mut edges: MeshEdge[], id: string, notes: mnemeFootnotes.Footn
   if (ruling != null && ruling != "") {
     edges.push({ from: id, to: ruling, kind: "ruling" })
   }
-  if (notes.session != null) {
-    edges.push({ from: id, to: `ledger:${notes.session}`, kind: "session" })
+  if (notes.session == null) {
+    return
   }
+  edges.push({ from: id, to: `ledger:${notes.session}`, kind: "session" })
 }
 
 function memoryMesh(dir: string, sessions: ledger.Entry[], projectRoot: string | null): MemoryMesh uses files, shell, clock {

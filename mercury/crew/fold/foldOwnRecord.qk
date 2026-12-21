@@ -66,9 +66,10 @@ function ownRecord(commonDir: string, record: foldStore.FoldRecord): foldStore.F
     return null
   }
   for (const name of [record.target, record.home?.branch]) {
-    if (name != null && !regex.test(BRANCH, name)) {
-      return null
+    if (name == null || regex.test(BRANCH, name)) {
+      continue
     }
+    return null
   }
   if (!sameFolder(record.commonDir, commonDir) || !sameFolder(record.repository, commonDir)) {
     return null
@@ -76,9 +77,10 @@ function ownRecord(commonDir: string, record: foldStore.FoldRecord): foldStore.F
   let roots: string[] = []
   for (const root of foldGit.worktreeRoots(commonDir)) {
     const real = realOf(root)
-    if (real != null) {
-      roots.push(real)
+    if (real == null) {
+      continue
     }
+    roots.push(real)
   }
   const lane = ownWorktree(commonDir, roots, record.request.worktreePath)
   if (record.laneId != foldContracts.laneIdOf(record.request.worktreePath) || (lane == null && !gone(record.request.worktreePath))) {

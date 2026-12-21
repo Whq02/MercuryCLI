@@ -228,9 +228,10 @@ function opened(mut c: MemoryCentreView.Centre, rowId: string, lib: centreRows.L
     return
   }
   const entry = row.entry
-  if (row.kind == "journal" && entry != null) {
-    openPageOf(c, journalPage(entry, width, c.zone))
+  if (row.kind != "journal" || entry == null) {
+    return
   }
+  openPageOf(c, journalPage(entry, width, c.zone))
 }
 
 function failedAction(verb: string, detail: string): centreRefs.Note {

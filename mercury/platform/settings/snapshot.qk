@@ -98,9 +98,10 @@ function getSettingsSnapshot(): SettingsSnapshot uses files, shell {
   let perSource: SourceSettings[] = []
   for (const source of settingSources.getEnabledSettingSources()) {
     const held = settings.getSettingsForSource(source)
-    if (held != null && held.kind == "map" && held.map.size > 0) {
-      perSource.push({ source, settings: held })
+    if (held == null || held.kind != "map" || !(held.map.size > 0)) {
+      continue
     }
+    perSource.push({ source, settings: held })
   }
   return { settings: whole.settings, errors: whole.errors, revision: revisionFor(json.stringify(whole.settings)), provenance: computeProvenance(whole.settings, perSource) }
 }

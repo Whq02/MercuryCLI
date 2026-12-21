@@ -221,7 +221,7 @@ function runSetup(platform: string, executablePath: string) uses files, shell {
   if (!folders.exists(`${dir}\\setup.exe`)) {
     return
   }
-  shell.run(`${owners.shellQuoted(`${dir}\\setup.exe`)} --configure-browser-in-directory=${owners.shellQuoted(dir)}`)
+  shell.run(`${owners.shellQuoted(`${dir}\\setup.exe`)} --configure-browser-in-directory=${owners.shellQuoted(dir)}`, { env: shell.environ() })
 }
 
 function install(platform: string, buildId: string, cacheDir: string, buildDir: string, executablePath: string) uses files, shell, network, clock fails failures.Failed {

@@ -36,11 +36,12 @@ function assembleSessionGraph(): SessionGraph uses files, shell, clock, random, 
     }
     addNode(nodes, node)
     const worktree = member.worktreeRef
-    if (worktree != null && worktree != "") {
-      addNode(nodes, { id: `worktree:${worktree}`, kind: "worktree", label: worktree })
-      addEdge(edges, { kind: "worktree", from: `agent:${member.agentId}`, to: `worktree:${worktree}`, owner: member.presence.source })
-      byWorktree.set(worktree, (byWorktree.get(worktree) ?? []).concat([member.agentId]))
+    if (worktree == null || worktree == "") {
+      continue
     }
+    addNode(nodes, { id: `worktree:${worktree}`, kind: "worktree", label: worktree })
+    addEdge(edges, { kind: "worktree", from: `agent:${member.agentId}`, to: `worktree:${worktree}`, owner: member.presence.source })
+    byWorktree.set(worktree, (byWorktree.get(worktree) ?? []).concat([member.agentId]))
   }
   for (const [worktree, agents] of byWorktree) {
     for (let i = 1; i < agents.length; i += 1) {
@@ -58,9 +59,10 @@ function assembleSessionGraph(): SessionGraph uses files, shell, clock, random, 
       addEdge(edges, { kind: "spawned-by", from: `session:${session.sessionId}`, to: `session:${parent}`, owner: "crew-identity" })
     }
     const mission = session.missionRef
-    if (mission != null) {
-      addEdge(edges, { kind: "depends-on", from: `session:${session.sessionId}`, to: mission, owner: "crew-identity" })
+    if (mission == null) {
+      continue
     }
+    addEdge(edges, { kind: "depends-on", from: `session:${session.sessionId}`, to: mission, owner: "crew-identity" })
   }
   const conversations = conversations.listConversations()
   let windowed = conversations.sorted((a, b) => b.updatedAt - a.updatedAt).slice(0, 60)

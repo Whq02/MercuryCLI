@@ -74,7 +74,7 @@ function handleImagePaste(c: useComposerState.Composer, image: imagePaste.ImageW
   const before = { ...allocated.composer, pastedContents: pastes }
   const imageRef = promptHistory.formatImageRef(id)
   const inserted = insertAtomic(before, imageRef)
-  return { ...inserted, pasting: false, buffer: useInputUndo.pushAtomic(c.buffer, c.input.text, c.input.at, c.pastedContents), notifications: notificationQueue.enqueueNotification(c.notifications, { key: `image-attached-${id}`, text: `${imageRef} attached \u{2014} ${imageResizer.describeAttachedImage(image.dimensions, image.byteLength)}`, priority: "low", timeoutMs: IMAGE_ATTACHED_MS }, now) }
+  return { ...inserted, pasting: false, deferredSpace: true, buffer: useInputUndo.pushAtomic(c.buffer, c.input.text, c.input.at, c.pastedContents), notifications: notificationQueue.enqueueNotification(c.notifications, { key: `image-attached-${id}`, text: `${imageRef} attached \u{2014} ${imageResizer.describeAttachedImage(image.dimensions, image.byteLength)}`, priority: "low", timeoutMs: IMAGE_ATTACHED_MS }, now) }
 }
 
 function handleImageError(c: useComposerState.Composer, message: string, now: int): useComposerState.Composer {
@@ -122,7 +122,7 @@ function hasImageCandidate(text: string, windows: bool): bool {
 }
 
 function handleTextPaste(before: useComposerState.Composer, raw: string, rows: int): useComposerState.Composer {
-  const c = { ...before, pasting: false }
+  const c = { ...before, pasting: false, deferredSpace: false }
   const stored = composerText.stripControls(composerDocument.normalizePastedLines(raw))
   const display = composerText.expandTabs(stored)
   const lineCount = promptHistory.getPastedTextRefNumLines(display)

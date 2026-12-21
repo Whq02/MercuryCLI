@@ -44,9 +44,10 @@ function commandFromSettings(settings: json.Value, family: string): string | nul
     }
     for (const name of [family, `compat/${endpoint}`, endpoint == "default" ? "openai-compat" : ""]) {
       const mapped = wirecore.at(commands, name)
-      if (name != "" && mapped != null) {
-        return mapped.kind == "string" ? worded(mapped.string) : null
+      if (name == "" || mapped == null) {
+        continue
       }
+      return mapped.kind == "string" ? worded(mapped.string) : null
     }
     return null
   }
@@ -88,9 +89,10 @@ function configuredProviderKeyCommand(family: string): string | null uses files,
   let command: string | null = null
   for (const source of allowedSources(family)) {
     const value = commandFromSettings(settings.getSettingsForSource(source), family)
-    if (value != null) {
-      command = value
+    if (value == null) {
+      continue
     }
+    command = value
   }
   return command
 }
@@ -114,7 +116,7 @@ function failed(message: string, at: int): Outcome uses files, shell, clock, ran
 function runCommandSync(command: string, label: string, timedOut: string): Outcome uses files, shell, clock, random, screen {
   const now = clock.now()
   try {
-    const result = shell.run({ command, timeout: KEY_COMMAND_TIMEOUT_MS, env: subprocessEnv.subprocessEnv(false) })
+    const result = shell.run({ command, timeout: KEY_COMMAND_TIMEOUT_MS, env: subprocessEnv.subprocessEnv("own", false) })
     if (result.code != 0) {
       const stderr = result.stderr.trim()
       return failed(`${label} exited with code ${result.code}${stderr == "" ? "" : `: ${stderr}`}`, now)

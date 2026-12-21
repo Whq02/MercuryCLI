@@ -163,11 +163,12 @@ function readSelfHostedLiveness(plan: ServerRead, status: int, slots: json.Value
   const slot = pinned % slots.list.length
   for (const row of slots.list) {
     const id = wirecore.at(row, "id")
-    if (id != null && id.kind == "int" && id.int == slot) {
-      const processing = wirecore.at(row, "is_processing")
-      const words = plan.server + ` reports slot ${slot}`
-      return processing != null && processing.kind == "bool" && processing.bool ? { state: "working", answered: true, words: words + " processing" } : { state: "dead", answered: true, words: words + " idle: nothing on the server is working on this request" }
+    if (id == null || id.kind != "int" || id.int != slot) {
+      continue
     }
+    const processing = wirecore.at(row, "is_processing")
+    const words = plan.server + ` reports slot ${slot}`
+    return processing != null && processing.kind == "bool" && processing.bool ? { state: "working", answered: true, words: words + " processing" } : { state: "dead", answered: true, words: words + " idle: nothing on the server is working on this request" }
   }
   return { state: "unknown", answered: true, words: plan.server + ` lists no slot ${slot}, so this silence runs to the idle budget` }
 }
@@ -275,9 +276,10 @@ function levelOf(value: json.Value): string {
   }
   for (const field of ["effort", "value", "level"]) {
     const found = wirecore.at(value, field)
-    if (found != null && found.kind == "string") {
-      return found.string.trim()
+    if (found == null || found.kind != "string") {
+      continue
     }
+    return found.string.trim()
   }
   return ""
 }
@@ -339,18 +341,19 @@ function inspectCompatServer(endpoint: compatEndpoints.CompatEndpoint, key: stri
     const defaultLevel = wirecore.at(row, "default_reasoning_level") ?? wirecore.at(reasoning, "default_effort") ?? wirecore.at(capabilitiesOfModel, "defaultReasoningEffort") ?? wirecore.at(metadata, "default_reasoning_level")
     const unlisted = (options != null && options.kind == "list" && effortOption == null) || boolAt(capabilitiesOfModel, "supportsReasoningEffort") == false
     const values: json.Value[] | null = levels != null && levels.kind == "list" ? levels.list : unlisted ? [] : defaultLevel != null && defaultLevel.kind == "string" ? [defaultLevel] : null
-    if (values != null) {
-      let found: string[] = []
-      for (const value of values) {
-        const level = levelOf(value)
-        if (level != "" && !found.includes(level)) {
-          found.push(level)
-        }
+    if (values == null) {
+      continue
+    }
+    let found: string[] = []
+    for (const value of values) {
+      const level = levelOf(value)
+      if (level != "" && !found.includes(level)) {
+        found.push(level)
       }
-      efforts.set(id, found)
-      if (found.length > 0) {
-        capabilities.set(id, { ...(capabilities.get(id) ?? NONE), reasoning: true })
-      }
+    }
+    efforts.set(id, found)
+    if (found.length > 0) {
+      capabilities.set(id, { ...(capabilities.get(id) ?? NONE), reasoning: true })
     }
   }
   const sglang = detect || endpoint.dialect == "sglang" ? sglangModelInfo(endpoint, key, root) : null
@@ -420,9 +423,10 @@ function inspectCompatServer(endpoint: compatEndpoints.CompatEndpoint, key: stri
         contextWindows.set(id, tokens)
       }
       const perModel = windowTokens(wirecore.at(props, "total_slots"))
-      if (perModel != null) {
-        rememberSlots(`${llamacppEndpointKey(endpoint, base)}?model=${percent.encode(id)}`, perModel)
+      if (perModel == null) {
+        return
       }
+      rememberSlots(`${llamacppEndpointKey(endpoint, base)}?model=${percent.encode(id)}`, perModel)
     }
     if (models.length == 1 && (vision != null || slots != null)) {
       fill(models[0], llama)
@@ -468,9 +472,10 @@ function inspectCompatServer(endpoint: compatEndpoints.CompatEndpoint, key: stri
           }
         }
       }
-      if (tokens != null) {
-        contextWindows.set(id, tokens)
+      if (tokens == null) {
+        continue
       }
+      contextWindows.set(id, tokens)
     }
   }
   rememberImages(base, { projector: dialect == "llamacpp" ? imagesAt(base)?.projector : null, models: capabilities })

@@ -95,12 +95,13 @@ function resolveBinary(entry: CatalogueEntry, cwd: string): string[] uses files,
       }
     }
   }
-  const path = shell.env("PATH") ?? ""
+  const path = hostEnv.windowVar("PATH") ?? ""
   for (const bin of entry.binaries) {
     const found = programs.resolveProgramInPath(bin, path, platform)
-    if (found != null) {
-      return [found, "path"]
+    if (found == null) {
+      continue
     }
+    return [found, "path"]
   }
   return []
 }

@@ -291,9 +291,10 @@ function ignorePatterns(dirs: string[]): regex.Regex[] uses files {
           continue
         }
         const re = globToRegExp(line)
-        if (re != null) {
-          patterns.push(re)
+        if (re == null) {
+          continue
         }
+        patterns.push(re)
       }
     }
   }
@@ -343,7 +344,7 @@ function walkFiles(windows: bool): string[] uses files, shell, clock {
 function refresh() uses files, shell, clock {
   const windows = files.system() == "windows"
   const extra = configFiles(windows)
-  const root = shell.run("git rev-parse --show-toplevel", GIT_TRACKED_TIMEOUT_MS) catch {
+  const root = shell.run("git rev-parse --show-toplevel", { timeout: GIT_TRACKED_TIMEOUT_MS, env: shell.environ() }) catch {
     buildIndexFrom(surviving(walkFiles(windows), ignorePatterns(["."])), extra, clock.now())
     settled()
     return
@@ -354,7 +355,7 @@ function refresh() uses files, shell, clock {
     return
   }
   let patterns = ignorePatterns(root.stdout.trim() == "" ? ["."] : [root.stdout.trim(), "."])
-  const tracked = shell.run("git -c core.quotepath=false ls-files --recurse-submodules", GIT_TRACKED_TIMEOUT_MS) catch {
+  const tracked = shell.run("git -c core.quotepath=false ls-files --recurse-submodules", { timeout: GIT_TRACKED_TIMEOUT_MS, env: shell.environ() }) catch {
     settled()
     return
   }
@@ -365,7 +366,7 @@ function refresh() uses files, shell, clock {
   }
   const trackedOnly = surviving(listed(tracked.stdout, windows), patterns)
   buildIndexFrom(trackedOnly, extra, clock.now())
-  const others = shell.run(honourGitignore() ? "git -c core.quotepath=false ls-files --others --exclude-standard" : "git -c core.quotepath=false ls-files --others", GIT_UNTRACKED_TIMEOUT_MS) catch {
+  const others = shell.run(honourGitignore() ? "git -c core.quotepath=false ls-files --others --exclude-standard" : "git -c core.quotepath=false ls-files --others", { timeout: GIT_UNTRACKED_TIMEOUT_MS, env: shell.environ() }) catch {
     settled()
     return
   }

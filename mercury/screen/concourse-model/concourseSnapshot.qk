@@ -101,9 +101,10 @@ function tailActivity(sessionId: string, workspaceId: string): TailActivity | nu
       if (content != null && content.kind == "list") {
         for (const block of content.list) {
           const id = wirecore.at(block, "tool_use_id")
-          if (wirecore.text(block, "type") == "tool_result" && (id != null && id.kind == "string")) {
-            landed.push(id.string)
+          if (wirecore.text(block, "type") != "tool_result" || (id == null || id.kind != "string")) {
+            continue
           }
+          landed.push(id.string)
         }
       }
       continue
@@ -128,11 +129,12 @@ function tailActivity(sessionId: string, workspaceId: string): TailActivity | nu
         return { label: olderChats.sanitizeLabel(cut56(`${name.string}${hint.length > 0 ? `${itemGap.GAP}${hint}` : ""}`)), kind: "tool", at, settled: (id != null && id.kind == "string") && landed.includes(id.string) }
       }
       const text = wirecore.at(b, "text")
-      if (wirecore.text(b, "type") == "text" && (text != null && text.kind == "string")) {
-        const words = sentinel.withoutMissionMetSentinel(text.string).trim()
-        if (words.length > 0) {
-          return { label: olderChats.sanitizeLabel(cut56(olderChats.collapseSpace(words))), kind: "text", at, settled: false }
-        }
+      if (wirecore.text(b, "type") != "text" || (text == null || text.kind != "string")) {
+        continue
+      }
+      const words = sentinel.withoutMissionMetSentinel(text.string).trim()
+      if (words.length > 0) {
+        return { label: olderChats.sanitizeLabel(cut56(olderChats.collapseSpace(words))), kind: "text", at, settled: false }
       }
     }
   }
@@ -209,18 +211,20 @@ function readDraftFile(): DraftFile uses files, shell {
   const cleared = wirecore.at(raw, "parkedCleared")
   if (cleared != null && cleared.kind == "map") {
     for (const [id, at] of cleared.map) {
-      if (id.length > 0 && id.length <= 128 && (at != null && at.kind == "int")) {
-        parkedCleared.push(id)
+      if (!(id.length > 0) || !(id.length <= 128) || (at == null || at.kind != "int")) {
+        continue
       }
+      parkedCleared.push(id)
     }
   }
   let sessionSeenAt: Map<string, int> = new Map()
   const seen = wirecore.at(raw, "sessionSeenAt")
   if (seen != null && seen.kind == "map") {
     for (const [id, at] of seen.map) {
-      if (id.length > 0 && id.length <= 128 && (at != null && at.kind == "int")) {
-        sessionSeenAt.set(id, at.int)
+      if (!(id.length > 0) || !(id.length <= 128) || (at == null || at.kind != "int")) {
+        continue
       }
+      sessionSeenAt.set(id, at.int)
     }
   }
   return { draft, draftCaret, parkedCleared: parkedCleared.slice(max(0, parkedCleared.length - PARKED_CLEARED_CAP)), sessionSeenAt }
@@ -230,9 +234,10 @@ function hostedLastUsedAt(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: i
   let latest = 0
   const activity = rec.activity
   for (const t of [rec.lastDeliveryAt, rec.lastTurnSettledAt, activity == null ? null : activity.lastTurnAt]) {
-    if (t != null && t > latest) {
-      latest = t
+    if (t == null || !(t > latest)) {
+      continue
     }
+    latest = t
   }
   if (latest > 0) {
     return latest
@@ -293,8 +298,24 @@ function recordRowOf(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int, s
     workspaceDir: rec.workspaceId,
     modelId,
     worktreeBranch,
-    transcriptPath
+    transcriptPath,
+    inAnotherWindow: shownInAnotherWindow(rec)
   }
+}
+
+function shownInAnotherWindow(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses shell {
+  let elsewhere = false
+  for (const stamp of concourseRecord.terminalStampsOf(rec)) {
+    const pid = concourseRecord.stampedTerminalPid(stamp)
+    if (pid == shell.self()) {
+      return false
+    }
+    if (pid == null || !ownerWatch.isProcessAlive(pid)) {
+      continue
+    }
+    elsewhere = true
+  }
+  return elsewhere
 }
 
 function olderChatsRow(projectDir: string, projectLabel: string, older: int): contracts.ConcourseRowV1 {
@@ -585,9 +606,10 @@ function markDraftMap(field: string, sessionId: string, now: int, cap: int) uses
   let entries: [string, int][] = []
   if (held != null && held.kind == "map") {
     for (const [id, at] of held.map) {
-      if (id != sessionId && at != null && at.kind == "int") {
-        entries.push([id, at.int])
+      if (id == sessionId || at == null || at.kind != "int") {
+        continue
       }
+      entries.push([id, at.int])
     }
   }
   entries.push([sessionId, now])
@@ -598,6 +620,7 @@ function markDraftMap(field: string, sessionId: string, now: int, cap: int) uses
   }
   raw.set(field, entryCodec.value(kept))
   raw.set("updatedAtMs", now)
+  files.writeNew(path, "", 0o600) catch {}
   diskFlush.write(path, json.stringify(entryCodec.value(raw)))
 }
 
@@ -629,9 +652,11 @@ function draftRaw(): Map<string, json.Value> uses files, shell {
 
 function writeDraftRaw(raw: Map<string, json.Value>) uses files, shell {
   const path = draftPath()
-  if (path != null) {
-    files.write(path, json.stringify(entryCodec.value(raw)))
+  if (path == null) {
+    return
   }
+  files.writeNew(path, "", 0o600) catch {}
+  files.write(path, json.stringify(entryCodec.value(raw)))
 }
 
 type PendingHandback = { kind: "detach" | "valve-resume" | "grant-workflows", sessionId: string, mintedAtMs: int }
@@ -708,9 +733,10 @@ function readConcourseHeldDeliveries(): Map<string, HeldDelivery> uses files, sh
   for (const [sessionId, value] of held.map) {
     const id = wirecore.text(value, "clientMessageId")
     const text = wirecore.at(value, "text")
-    if (id != "" && text != null && text.kind == "string") {
-      out.set(sessionId, { clientMessageId: id, text: text.string })
+    if (id == "" || text == null || text.kind != "string") {
+      continue
     }
+    out.set(sessionId, { clientMessageId: id, text: text.string })
   }
   return out
 }
@@ -755,9 +781,10 @@ function stacksOf(raw: Map<string, json.Value>): Map<string, QueuedEntry[]> {
       const id = wirecore.at(e, "clientMessageId")
       const text = wirecore.at(e, "text")
       const at = wirecore.at(e, "mintedAtMs")
-      if (id != null && id.kind == "string" && id.string.length > 0 && text != null && text.kind == "string" && text.string.length > 0) {
-        list.push({ clientMessageId: id.string, text: text.string, mintedAtMs: at != null && at.kind == "int" ? at.int : 0 })
+      if (id == null || id.kind != "string" || !(id.string.length > 0) || text == null || text.kind != "string" || !(text.string.length > 0)) {
+        continue
       }
+      list.push({ clientMessageId: id.string, text: text.string, mintedAtMs: at != null && at.kind == "int" ? at.int : 0 })
     }
     if (list.length > 0) {
       out.set(k, list)

@@ -134,18 +134,19 @@ function anthropicPoolWindowViews(raw: Map<string, anthropicLimits.RawWindow>): 
   let views: UsageWindowView[] = []
   for (const claim of anthropicLimits.WEEKLY_POOL_CLAIMS) {
     const pool = raw.get(claim)
-    if (pool != null && anthropicLimits.finite(pool.utilization) && anthropicLimits.finite(pool.resets_at)) {
-      views.push({
-        key: claim,
-        label: poolLabel(claim),
-        state: "live",
-        usedPct: pool.utilization * 100,
-        resetsAtMs: Math.round(pool.resets_at * 1000),
-        observedAtMs: pool.observedAtMs,
-        source: pool.source,
-        freshForMs: pool.source == null ? null : usageFreshness.usageStaleAfterMs()
-      })
+    if (pool == null || !anthropicLimits.finite(pool.utilization) || !anthropicLimits.finite(pool.resets_at)) {
+      continue
     }
+    views.push({
+      key: claim,
+      label: poolLabel(claim),
+      state: "live",
+      usedPct: pool.utilization * 100,
+      resetsAtMs: Math.round(pool.resets_at * 1000),
+      observedAtMs: pool.observedAtMs,
+      source: pool.source,
+      freshForMs: pool.source == null ? null : usageFreshness.usageStaleAfterMs()
+    })
   }
   return views
 }
@@ -264,10 +265,11 @@ function worstLiveWindow(windows: UsageWindowView[]): UsageWindowView | null {
   let most = -1.0
   for (const w of windows) {
     const used = w.usedPct
-    if (w.state == "live" && used != null && anthropicLimits.finite(used) && (worst == null || used > most)) {
-      worst = w
-      most = used
+    if (w.state != "live" || used == null || !anthropicLimits.finite(used) || !(worst == null || used > most)) {
+      continue
     }
+    worst = w
+    most = used
   }
   return worst
 }
@@ -441,9 +443,10 @@ function openaiBalanceWords(balance: string): Figure {
 function openaiWindowViews(observed: openaiLimitState.OpenaiObservedUsage): UsageWindowView[] {
   let bands: openaiLimitState.OpenaiObservedWindow[] = []
   for (const band of [observed.primary, observed.secondary]) {
-    if (band != null && band.usedPct != null) {
-      bands.push(band)
+    if (band == null || band.usedPct == null) {
+      continue
     }
+    bands.push(band)
   }
   bands.sort((a, b) => {
     const first = a.windowMinutes ?? 0.0
@@ -896,9 +899,10 @@ function usageWindowReached(view: ActiveSourceUsage, now: int): string | null {
   for (const w of view.windows.concat(view.pools)) {
     const used = w.usedPct
     const resets = w.resetsAtMs
-    if (w.state == "live" && used != null && Math.round(used) >= 100 && (resets == null || resets > now)) {
-      return "full"
+    if (w.state != "live" || used == null || !(Math.round(used) >= 100) || !(resets == null || resets > now)) {
+      continue
     }
+    return "full"
   }
   return null
 }
@@ -1074,9 +1078,10 @@ function carriedSignOuts(modelId: string, signOuts: int | null): int | null uses
 
 function recordDefaultPickOf(modelId: string) uses files, shell, clock, random, screen, secrets {
   const counted = signOutCounted(modelId)
-  if (counted != null) {
-    signInLedger.recordDefaultPick(counted.name)
+  if (counted == null) {
+    return
   }
+  signInLedger.recordDefaultPick(counted.name)
 }
 
 function withdrawnRequestFamily(modelId: string, named: processState.ModelChoice | null): string | null uses files, shell, secrets {

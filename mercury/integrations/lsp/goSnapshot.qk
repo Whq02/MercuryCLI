@@ -98,9 +98,10 @@ function localPaths(text: string): LocalPath[] uses files {
     } else if (verb == "replace" && arrow > 0 && entry.length == arrow + 2) {
       path = entry[arrow + 1]
     }
-    if (path != null && (verb == "use" || regex.test(LOCAL_PATH, path.text) || paths.isAbsolute(filesPath.style(), path.text))) {
-      found.push({ start: path.start, end: path.end, path: path.text })
+    if (path == null || !(verb == "use" || regex.test(LOCAL_PATH, path.text) || paths.isAbsolute(filesPath.style(), path.text))) {
+      continue
     }
+    found.push({ start: path.start, end: path.end, path: path.text })
   }
   return found
 }

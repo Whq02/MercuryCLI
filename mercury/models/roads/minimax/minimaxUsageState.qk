@@ -147,10 +147,11 @@ function decodeMinimaxPlanUsage(body: json.Value, nowMs: int): Decoded | null {
       const status = wirecore.at(row, "current_interval_status")
       windows.push({ model, name: "5 hour", usedPercent: interval, status: status != null && status.kind == "string" ? status.string : null, startsAtMs: epochMs(wirecore.at(row, "start_time")), resetsAtMs: windowReset(row, "", nowMs), total: count(wirecore.at(row, "current_interval_total_count")), used: count(wirecore.at(row, "current_interval_usage_count")) })
     }
-    if (weekly != null) {
-      const status = wirecore.at(row, "current_weekly_status")
-      windows.push({ model, name: "weekly", usedPercent: weekly, status: status != null && status.kind == "string" ? status.string : null, startsAtMs: epochMs(wirecore.at(row, "weekly_start_time")), resetsAtMs: windowReset(row, "weekly_", nowMs) })
+    if (weekly == null) {
+      continue
     }
+    const status = wirecore.at(row, "current_weekly_status")
+    windows.push({ model, name: "weekly", usedPercent: weekly, status: status != null && status.kind == "string" ? status.string : null, startsAtMs: epochMs(wirecore.at(row, "weekly_start_time")), resetsAtMs: windowReset(row, "weekly_", nowMs) })
   }
   return { usage: { observedAtMs: nowMs, windows }, noPlan: false }
 }

@@ -206,7 +206,7 @@ function gatherDirect(path: string, range: WavRange, cancelled: () => bool): Gat
 
 function gatherDecoded(path: string, format: string, cancelled: () => bool): Gathered uses files, shell, network, clock fails MediaTranscriptFailed {
   const args = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", "wav,mp3,mov,matroska,webm,aac,flac,ogg", "-i", path, "-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "1", "-ar", "16000", "-acodec", "pcm_s16le", "-f", "s16le", "pipe:1"]
-  const child = shell.start(args, { env: subprocessEnv.subprocessEnv(false) }) catch (e: shell.NotStarted) {
+  const child = shell.start(args, { env: subprocessEnv.subprocessEnv("own", false) }) catch (e: shell.NotStarted) {
     fail MediaTranscriptFailed { message: e.code == 2 ? mediaDecoderMissing(format) : `The ${format.toUpperCase()} audio decoder could not start; check that ffmpeg runs from your terminal.` }
   }
   let gathered: Gathered = { segments: [], bytes: 0, prepared: null, model: "", engine: null }

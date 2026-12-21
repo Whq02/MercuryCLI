@@ -117,10 +117,11 @@ door function settledTokens(): int[] {
   let out: int[] = []
   for (const serial of finished) {
     const token = serving.get(serial)
-    if (token != null) {
-      out.push(token)
-      serving.delete(serial)
+    if (token == null) {
+      continue
     }
+    out.push(token)
+    serving.delete(serial)
   }
   finished = []
   return out
@@ -224,12 +225,13 @@ door function spawnAccept(listening: int) uses files, shell, screen, network, cl
 
 door function reaped(token: int) uses files, shell, screen, network, clock, random, secrets {
   const job: Job<int> | null = jobs.taken(token)
-  if (job != null) {
-    try {
-      await job
-    } catch (e: Fault) {
-      debugLog.logForDebugging(`[phone-door] a connection failed: ${e.what} at ${e.at}`, "warn")
-    }
+  if (job == null) {
+    return
+  }
+  try {
+    await job
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`[phone-door] a connection failed: ${e.what} at ${e.at}`, "warn")
   }
 }
 

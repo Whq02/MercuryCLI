@@ -134,9 +134,10 @@ function fetchOpenrouterLiveModels(baseUrl: string, key: string): Fetched uses s
     }
     for (const raw of wirecore.list(parsed, "data")) {
       const model = decodeModel(raw)
-      if (model != null) {
-        models.push(model)
+      if (model == null) {
+        continue
       }
+      models.push(model)
     }
     const next = str(wirecore.at(wirecore.at(parsed, "links"), "next"))
     const more = flag(wirecore.at(parsed, "has_more")) ?? false
@@ -177,7 +178,10 @@ function readGate(keySource: string, identity: string): bool uses files, shell, 
 function readOfflineAvailability() uses files, shell, secrets {
   if (!privacyLevel.isEssentialTrafficOnly()) return
   const account = activeAccount()
-  if (account != null) readGate(account.keySource, catalogueIdentity(account.keySource))
+  if (account == null) {
+    return
+  }
+  readGate(account.keySource, catalogueIdentity(account.keySource))
 }
 
 function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): OpenrouterCatalogueSnapshot | null uses files, shell, network, secrets {
@@ -282,10 +286,11 @@ door function pricedModel(model: string): OpenrouterLiveModel | null {
   let newest = -1
   for (const snapshot of cache.values()) {
     const hit = snapshot.models.find(row => row.id.toLowerCase() == slug)
-    if (hit != null && snapshot.fetchedAtMs > newest) {
-      found = hit
-      newest = snapshot.fetchedAtMs
+    if (hit == null || !(snapshot.fetchedAtMs > newest)) {
+      continue
     }
+    found = hit
+    newest = snapshot.fetchedAtMs
   }
   return found
 }

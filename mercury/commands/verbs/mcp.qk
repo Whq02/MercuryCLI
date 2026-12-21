@@ -108,10 +108,11 @@ function removeAction(operands: string[], given: Map<string, string[]>): int use
     let configs: mcpServerRecords.ServerConfig[] = []
     for (const scope of ["local", "project", "user"]) {
       const entry = serverConfigs.getMcpConfigsByScope(scope).servers.get(name)
-      if (entry != null) {
-        holders.push(scope)
-        configs.push(entry)
+      if (entry == null) {
+        continue
       }
+      holders.push(scope)
+      configs.push(entry)
     }
     if (holders.length == 0) {
       return failed(`No MCP server named ${name} is configured`)
@@ -204,9 +205,10 @@ function listAction(_operands: string[], _given: Map<string, string[]>): int use
   let checks: { name: string, config: mcpServerRecords.ServerConfig }[] = []
   for (const name of names) {
     const config = servers.get(name)
-    if (config != null) {
-      checks.push({ name: name, config: config })
+    if (config == null) {
+      continue
     }
+    checks.push({ name: name, config: config })
   }
   const size = mcpLimits.getMcpServerConnectionBatchSize()
   let probes: Job<Probe fails files.Denied | shell.NotStarted>[] = []
@@ -340,9 +342,10 @@ function describeMcpConfigIssues(parsed: json.Value): string {
   const type = typeWord ?? "stdio"
   let issues: string[] = []
   const add = (issue: string | null) => {
-    if (issue != null) {
-      issues.push(issue)
+    if (issue == null) {
+      return
     }
+    issues.push(issue)
   }
   if (type == "stdio") {
     add(fieldIssue(parsed, "command", "string", true))

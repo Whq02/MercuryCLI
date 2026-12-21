@@ -36,9 +36,17 @@ door function guardedModes(): string | null {
 
 function guardGround(ground: string) uses screen {
   const modes = guardedModes()
-  if (modes != null) {
-    armTerminal(modes, ground)
+  if (modes == null) {
+    return
   }
+  armTerminal(modes, ground)
+}
+
+door function guardModes(modes: string) uses screen {
+  if (terminalModes == null || !screen.raw(modes + armedGround)) {
+    return
+  }
+  terminalModes = modes
 }
 
 door function finishTerminal() uses screen {

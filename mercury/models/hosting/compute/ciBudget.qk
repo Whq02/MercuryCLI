@@ -112,10 +112,11 @@ door function amountText(budget: int): string {
 door function change(budget: int, usd: float) fails Refused {
   const limit = total(usd)
   let ledger = ledgers.get(budget)
-  if (ledger != null) {
-    ledger.limit = limit
-    ledgers.set(budget, ledger)
+  if (ledger == null) {
+    return
   }
+  ledger.limit = limit
+  ledgers.set(budget, ledger)
 }
 
 door function left(budget: int): string {
@@ -155,11 +156,12 @@ door function reserve(budget: int, quote: CiQuote): int fails Refused {
 door function heldRow(reservation: int): Held | null {
   for (const budget of ledgers.keys()) {
     const ledger = ledgers.get(budget)
-    if (ledger != null) {
-      for (const row of ledger.pending) {
-        if (row.id == reservation) {
-          return { budget, row }
-        }
+    if (ledger == null) {
+      continue
+    }
+    for (const row of ledger.pending) {
+      if (row.id == reservation) {
+        return { budget, row }
       }
     }
   }
@@ -186,25 +188,28 @@ door function dropRow(held: Held) {
 
 door function addEstimate(budget: int, amount: int) {
   let ledger = ledgers.get(budget)
-  if (ledger != null) {
-    ledger.estimated += amount
-    ledgers.set(budget, ledger)
+  if (ledger == null) {
+    return
   }
+  ledger.estimated += amount
+  ledgers.set(budget, ledger)
 }
 
 door function addBilled(budget: int, amount: int) {
   let ledger = ledgers.get(budget)
-  if (ledger != null) {
-    ledger.billed += amount
-    ledgers.set(budget, ledger)
+  if (ledger == null) {
+    return
   }
+  ledger.billed += amount
+  ledgers.set(budget, ledger)
 }
 
 function notStarted(reservation: int) {
   const held = heldRow(reservation)
-  if (held != null && !held.row.ended) {
-    dropRow(held)
+  if (held == null || held.row.ended) {
+    return
   }
+  dropRow(held)
 }
 
 function outstanding(reservation: int, stop: Stop, released: Released) uses files, shell, network, clock, random, secrets {

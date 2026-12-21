@@ -89,7 +89,10 @@ function upgrade(authority: string, path: string, headers: Map<string, string>, 
   if (protocol != "") httpwire.header(out, "Sec-WebSocket-Protocol", protocol)
   for (const field of headers.keys()) {
     const value = headers.get(field)
-    if (value != null) httpwire.header(out, field, value)
+    if (value == null) {
+      continue
+    }
+    httpwire.header(out, field, value)
   }
   out.push(13)
   out.push(10)

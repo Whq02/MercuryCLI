@@ -59,9 +59,10 @@ function readAgyOffer(): AgyOffer | null uses files, shell {
   for (const model of listed.list) {
     const value = wirecore.at(model, "value")
     const name = wirecore.at(model, "name")
-    if (model != null && model.kind == "map" && value != null && value.kind == "string" && name != null && name.kind == "string") {
-      models.push({ value: value.string, name: name.string })
+    if (model == null || model.kind != "map" || value == null || value.kind != "string" || name == null || name.kind != "string") {
+      continue
     }
+    models.push({ value: value.string, name: name.string })
   }
   return { version: version.string, models }
 }

@@ -111,10 +111,11 @@ function configListView(s: Config.ConfigState, shown: configItems.SettingsItem[]
     const line = rowLine(item, isSelected, band, tokens)
     body.push(isSelected ? click.bare(color.ground(line, tokens.selectionBand), `config row ${at}`) : click.zone(line, `config row ${at}`))
     const warning = item.warning
-    if (isSelected && !compact && warning != null) {
-      for (const part of wrap.lines(`  ${warning}`, max(1, scrolls ? width - 1 : width))) {
-        body.push(scrolls ? " " + compositor.fit(color.paint(part, tokens.warning), width - 1) : " " + compositor.fit(color.paint(part, tokens.warning), width) + " ")
-      }
+    if (!isSelected || compact || warning == null) {
+      continue
+    }
+    for (const part of wrap.lines(`  ${warning}`, max(1, scrolls ? width - 1 : width))) {
+      body.push(scrolls ? " " + compositor.fit(color.paint(part, tokens.warning), width - 1) : " " + compositor.fit(color.paint(part, tokens.warning), width) + " ")
     }
   }
   if (scrolls) {

@@ -123,7 +123,7 @@ door function keepDiscovered(key: string, found: string[]) {
 }
 
 function installedGitBashes(): string[] uses files, shell {
-  const env = subprocessEnv.subprocessEnv(false)
+  const env = subprocessEnv.subprocessEnv("own", false)
   const key = json.stringify([filesCwd.getOriginalCwd(), env.get("PATH") ?? env.get("Path") ?? "", env.get("PATHEXT") ?? ""])
   const held = discoveredOnce(key)
   if (held != null) {

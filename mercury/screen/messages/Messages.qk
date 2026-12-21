@@ -6,7 +6,7 @@ type State = { scroll: int, expanded: bool, cursor: string }
 type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", text: string, system?: SystemTextMessage.SystemNote, pending?: { value: systemNotice.Notice, sentAt: int }, crewRunning?: bool }
 
 type Row =
-  | { kind: "prompt", at: int | null, text: string, drained?: bool }
+  | { kind: "prompt", at: int | null, text: string, drained?: bool, main?: bool }
   | { kind: "queued", text: string }
   | { kind: "cut", why: string }
   | { kind: "fold", text: string }
@@ -39,7 +39,7 @@ type Row =
 
 type CrewCall = { call: dialog.Part, result: dialog.Part }
 
-type Enlist = { text: string, at: int | null, launching: bool, posted: bool, agent: string }
+type Enlist = { text: string, at: int | null, launching: bool, posted: bool, agent: string, seat: string }
 
 type Piece = { index: int, rows: string[] }
 
@@ -434,7 +434,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             for (const id of wirecore.list(fields, "boardEventIds")) {
               if ((id == null || id.kind != "string")) continue
               const post = byEvent.get(id.string)
-              if (post != null) showPost(w, post, post.at)
+              if (post == null) {
+                continue
+              }
+              showPost(w, post, post.at)
             }
             const queued = AttachmentMessage.queuedPrompt(fields, verbose)
             const waking = part.text.startsWith(text.TASK_NOTICE_OPENING)
@@ -469,7 +472,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           w.anchored = true
           settled = true
         }
-        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, part.rowAt ?? turn.at, part.id, part.system ?? false)) {
+        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, part.rowAt ?? turn.at, part.id, part.system ?? false, operatorTurns.fromMain(turn))) {
           w.rows.push({ kind: "fold", text: part.text })
           if (at == 0 && fold != null) {
             const asked = fold.asked
@@ -535,10 +538,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             w.work = w.rows.length - 1
           }
           if (part.name == "Crewmate" && board != null && (result == null ? live.running.includes(part.id) : result.kind == "result" && !result.failed)) {
-            enlists.push({ text: part.text, at: turn.at, launching: result == null, posted: false, agent: result != null && result.kind == "result" ? wirecore.text(result.toolUseResult ?? null, "agentId") : "" })
+            enlists.push({ text: part.text, at: turn.at, launching: result == null, posted: false, agent: result != null && result.kind == "result" ? wirecore.text(result.toolUseResult ?? null, "agentId") : "", seat: result != null && result.kind == "result" ? wirecore.text(result.toolUseResult ?? null, "agentName") : "" })
           }
           if ((part.name == crewBoard.CREW_BOARD_TOOL_NAME || part.name == resumeCrewmate.RESUME_CREWMATE_TOOL_NAME) && result != null && result.kind == "result" && board != null && !result.failed) {
-            enlists.push({ text: part.text, at: turn.at, launching: false, posted: true, agent: "" })
+            enlists.push({ text: part.text, at: turn.at, launching: false, posted: true, agent: "", seat: "" })
           }
         }
       }
@@ -546,14 +549,15 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         if (enlist.posted) {
           leadPosted(w, board ?? [], enlist.text)
         } else {
-          enlisted(w, enlist.text, enlist.at, enlist.launching, enlist.agent)
+          enlisted(w, enlist.text, enlist.at, enlist.launching, enlist.agent, enlist.seat)
         }
       }
     }
     if (turn.role == "assistant") showThrough(w, posts, sent, turn.at ?? 0)
-    if (recoveryLine != null && turn.stop == "stream_cut") {
-      w.rows.push({ kind: "notice", level: "info", text: recoveryLine, detail: turn.recoveryDetail ?? "" })
+    if (recoveryLine == null || turn.stop != "stream_cut") {
+      continue
     }
+    w.rows.push({ kind: "notice", level: "info", text: recoveryLine, detail: turn.recoveryDetail ?? "" })
   }
   const liveAt: int | null = live.began > 0 ? live.began : null
   if (live.prompt >= 0) {
@@ -573,7 +577,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         if (enlist.posted) {
           leadPosted(w, board ?? [], enlist.text)
         } else {
-          enlisted(w, enlist.text, enlist.at, enlist.launching, enlist.agent)
+          enlisted(w, enlist.text, enlist.at, enlist.launching, enlist.agent, enlist.seat)
         }
       }
       liveEnlists = []
@@ -606,10 +610,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         w.rows.push({ kind: "crewgroup", at: liveAt, members: grouped, withheld: false })
       }
       if (board != null && block.name == "Crewmate" && (result == null ? live.running.includes(block.id) : result.kind == "result" && !result.failed)) {
-        liveEnlists.push({ text: block.text, at: result == null ? liveAt : null, launching: result == null, posted: false, agent: result != null && result.kind == "result" ? wirecore.text(result.toolUseResult ?? null, "agentId") : "" })
+        liveEnlists.push({ text: block.text, at: result == null ? liveAt : null, launching: result == null, posted: false, agent: result != null && result.kind == "result" ? wirecore.text(result.toolUseResult ?? null, "agentId") : "", seat: result != null && result.kind == "result" ? wirecore.text(result.toolUseResult ?? null, "agentName") : "" })
       }
       if (board != null && (block.name == crewBoard.CREW_BOARD_TOOL_NAME || block.name == resumeCrewmate.RESUME_CREWMATE_TOOL_NAME) && result != null && result.kind == "result" && !result.failed) {
-        liveEnlists.push({ text: block.text, at: liveAt, launching: false, posted: true, agent: "" })
+        liveEnlists.push({ text: block.text, at: liveAt, launching: false, posted: true, agent: "", seat: "" })
       }
     }
   }
@@ -617,7 +621,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     if (enlist.posted) {
       leadPosted(w, board ?? [], enlist.text)
     } else {
-      enlisted(w, enlist.text, enlist.at, enlist.launching, enlist.agent)
+      enlisted(w, enlist.text, enlist.at, enlist.launching, enlist.agent, enlist.seat)
     }
   }
   const retry = live.retry
@@ -881,7 +885,7 @@ function parkedRow(mut w: Walk, origin: crew.Line, at: int | null): bool {
   return true
 }
 
-function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null, id: string = "", system: bool = false): bool {
+function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null, id: string = "", system: bool = false, main: bool = false): bool {
   const cut = turnCut.turnCutOfText(said)
   if (said.startsWith("<bash-stdout") || said.startsWith("<bash-stderr")) {
     w.rows.push({ kind: "bash-output", text: said })
@@ -901,6 +905,8 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
     for (const block of noticeRows.taskNoticeBlocks(said)) {
       w.rows.push({ kind: "task", at, delivered: null, block })
     }
+  } else if (said.startsWith(`<${messageTags.TASK_NOTIFICATION_TAG}>`)) {
+    noticeText(w, board, systemNotice.task(said), at)
   } else if (said.startsWith(`<system-reminder>\n${prompts.MONITOR_EVENT_HEAD}`) || said.startsWith(messageTags.MONITOR_BLOCK_OPENING)) {
     for (const block of noticeRows.monitorNoticeBlocks(said)) {
       w.rows.push({ kind: "task", at, delivered: null, block })
@@ -918,7 +924,7 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
       w.rows.push({ kind: "echo", text: said })
     }
   } else if (said.trim() != "") {
-    w.rows.push({ kind: "prompt", at, text: said })
+    w.rows.push({ kind: "prompt", at, text: said, main })
   }
   return false
 }
@@ -930,9 +936,10 @@ function groupedCrewCalls(calls: dialog.Part[], results: Map<string, dialog.Part
       continue
     }
     const result = results.get(dialog.idOf(call))
-    if (result != null && result.kind == "result" && !result.failed && wirecore.text(result.toolUseResult ?? null, "agentId") != "") {
-      members.push({ call, result })
+    if (result == null || result.kind != "result" || result.failed || wirecore.text(result.toolUseResult ?? null, "agentId") == "") {
+      continue
     }
+    members.push({ call, result })
   }
   return members.length >= 2 ? members : []
 }
@@ -946,15 +953,16 @@ function leadPosted(mut w: Walk, board: crew.Line[], input: string) {
   }
 }
 
-function enlisted(mut w: Walk, input: string, at: int | null, launching: bool, agent: string) {
+function enlisted(mut w: Walk, input: string, at: int | null, launching: bool, agent: string, seat: string) {
   const given = toolViewsRegistry.parsed(input)
   const description = toolViewsRegistry.field(given, "description")
-  const name = toolViewsRegistry.field(given, "name") == "" ? description : toolViewsRegistry.field(given, "name")
+  const asked = toolViewsRegistry.field(given, "name")
+  const name = asked != "" ? asked : seat != "" ? seat : description
   if (name == "") {
     return
   }
   const team = toolViewsRegistry.field(given, "team")
-  w.described.set(name, description == "" ? name : description)
+  w.described.set(name, asked == "" || description == "" ? name : description)
   if (w.slots.size == 0 && w.launchedAt > 0 && w.launchedAt >= (at ?? 0)) {
     w.rows.push({ kind: "crew", at, name: crew.LEAD, slot: null, words: party.SWARM_LAUNCHED, seat: "", blocker: false })
   }
@@ -1219,7 +1227,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   let skip = 0
   switch (row.kind) {
     case "prompt":
-      body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: false, queued: false }, user, state.crewmatePlate), row.text, width)
+      body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: false, queued: false, main: row.main == true }, user, state.crewmatePlate), row.text, width)
     case "queued":
       body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: null, agent: false, queued: true }, user, state.crewmatePlate), row.text, width)
     case "cut":
@@ -1240,7 +1248,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       clickable = !verbose && (row.texts.length > 0 || row.signed)
     case "reply": {
       if (row.live) {
-        body = LiveStreamingTail.LiveStreamingTail(tok, theme, row.text, width)
+        body = LiveStreamingTail.LiveStreamingTail(theme, row.text, plated ? ChatLine.StreamingNameplate(tok, state.crewmatePlate) : "", width)
       } else {
         const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
         body = AssistantTextMessage.AssistantTextMessage(theme, tok, row.text, plate, state.faultFacts, state.model, verbose, state.crewmatePlate != null, width)

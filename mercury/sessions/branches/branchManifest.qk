@@ -127,9 +127,10 @@ function completeBranchSession(branchTranscriptPath: string): int uses files, sh
       const tracked = entryCodec.object(wirecore.at(fields.get("snapshot"), "trackedFileBackups")) ?? new Map()
       for (const backup of tracked.values()) {
         const file = entryCodec.string(wirecore.at(backup, "backupFileName"))
-        if (file != null && !backups.includes(file)) {
-          backups.push(file)
+        if (file == null || backups.includes(file)) {
+          continue
         }
+        backups.push(file)
       }
     } else if (OWED_KINDS.includes(metaKind) && !fields.has("agentId")) {
       let entry: Map<string, json.Value> = new Map()

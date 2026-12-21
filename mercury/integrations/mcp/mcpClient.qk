@@ -480,9 +480,10 @@ function redactedTail(config: mcpServerRecords.ServerConfig, stderr: json.Value)
   const tail = wirecore.list(stderr, "tail")
   for (let i = tail.length - 1; i >= 0 && picked.length < 3; i -= 1) {
     const line = tail[i]
-    if (line != null && line.kind == "string" && !picked.includes(line.string)) {
-      picked.push(line.string)
+    if (line == null || line.kind != "string" || picked.includes(line.string)) {
+      continue
     }
+    picked.push(line.string)
   }
   if (picked.length == 0) {
     return ""
@@ -605,10 +606,11 @@ function connectToServer(name: string, config: mcpServerRecords.ServerConfig) us
     return
   }
   const error = conn.error
-  if (conn.type == "failed" && error != null) {
-    const transport = mcpServerRecords.transportOf(config)
-    errorLog.logMCPError(name, transport == "http" ? `HTTP connect failed: ${error}` : transport == "sse" ? `SSE connect failed: ${error}` : transport == "claudeai-proxy" ? `proxy connect failed: ${error}` : error)
+  if (conn.type != "failed" || error == null) {
+    return
   }
+  const transport = mcpServerRecords.transportOf(config)
+  errorLog.logMCPError(name, transport == "http" ? `HTTP connect failed: ${error}` : transport == "sse" ? `SSE connect failed: ${error}` : transport == "claudeai-proxy" ? `proxy connect failed: ${error}` : error)
 }
 
 function connectStdio(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
@@ -665,9 +667,10 @@ function modernResult(result: json.Value): bool {
     return false
   }
   for (const version of wirecore.list(result, "supportedVersions")) {
-    if (version != null && version.kind == "string" && version.string == protocolClient.MODERN_PROTOCOL_VERSION) {
-      return true
+    if (version == null || version.kind != "string" || version.string != protocolClient.MODERN_PROTOCOL_VERSION) {
+      continue
     }
+    return true
   }
   return false
 }
@@ -703,9 +706,10 @@ function settle(mut conn: Conn, result: json.Value) {
   const info = wirecore.at(result, "serverInfo")
   conn.serverInfo = info
   const instructions = wirecore.at(result, "instructions")
-  if (instructions != null && instructions.kind == "string") {
-    conn.instructions = instructions.string.length > mcpLimits.INSTRUCTIONS_MAX_CHARS ? `${instructions.string.slice(0, mcpLimits.INSTRUCTIONS_MAX_CHARS)}\n\n[instructions truncated]` : instructions.string
+  if (instructions == null || instructions.kind != "string") {
+    return
   }
+  conn.instructions = instructions.string.length > mcpLimits.INSTRUCTIONS_MAX_CHARS ? `${instructions.string.slice(0, mcpLimits.INSTRUCTIONS_MAX_CHARS)}\n\n[instructions truncated]` : instructions.string
 }
 
 function capable(conn: Conn, kind: string): bool {
@@ -799,9 +803,10 @@ function fetchToolsForClient(conn: Conn): ToolDef[] uses files, network, shell, 
   let defs: ToolDef[] = []
   for (const tool of raw) {
     const def = buildMcpTool(conn, tool)
-    if (def != null && toolPolicy.mcpToolAllowed(def.server, def.annotations)) {
-      defs.push(def)
+    if (def == null || !toolPolicy.mcpToolAllowed(def.server, def.annotations)) {
+      continue
     }
+    defs.push(def)
   }
   return defs
 }

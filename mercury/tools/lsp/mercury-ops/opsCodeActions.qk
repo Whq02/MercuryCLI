@@ -66,9 +66,10 @@ function fetchCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, pa
   let out: json.Value[] = []
   for (const action of response) {
     const title = wirecore.at(action, "title")
-    if (action != null && action.kind == "map" && title != null && title.kind == "string") {
-      out.push(action)
+    if (action == null || action.kind != "map" || title == null || title.kind != "string") {
+      continue
     }
+    out.push(action)
   }
   return out
 }

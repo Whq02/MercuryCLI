@@ -61,9 +61,10 @@ function storedIn(file: Map<string, json.Value>): StoredWireEffortVocabulary[] {
     }
     let words: string[] = []
     for (const level of levels.list) {
-      if (level != null && level.kind == "string") {
-        words.push(level.string)
+      if (level == null || level.kind != "string") {
+        continue
       }
+      words.push(level.string)
     }
     entries.push({ modelId: model.string, sourceKind: source.string, levels: words, refused: refused.string, observedAtMs: observed.int })
   }

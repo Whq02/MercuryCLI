@@ -200,10 +200,11 @@ function inspectPulled(repo: string, base: string, ref: string, since: string): 
       controlChars.push(path)
     }
     const entry = refByPath.get(path)
-    if (entry != null && entry.type == "blob" && (entry.mode == "100644" || entry.mode == "100755")) {
-      if (regex.test(CONTROL_CHAR_TEXT, gitRaw(repo, ["cat-file", "blob", entry.oid])) && !controlChars.includes(path)) {
-        controlChars.push(path)
-      }
+    if (entry == null || entry.type != "blob" || !(entry.mode == "100644" || entry.mode == "100755")) {
+      continue
+    }
+    if (regex.test(CONTROL_CHAR_TEXT, gitRaw(repo, ["cat-file", "blob", entry.oid])) && !controlChars.includes(path)) {
+      controlChars.push(path)
     }
   }
   let links: PulledLink[] = []

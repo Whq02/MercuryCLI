@@ -11,7 +11,7 @@ function markTerminalSetupComplete() uses files, shell, clock {
 }
 
 function runDefaults(verb: string, path: string): int uses shell {
-  const ran = shell.run(["defaults", verb, TERMINAL_DEFAULTS_DOMAIN, path], { timeout: 30000 }) catch {
+  const ran = shell.run(["defaults", verb, TERMINAL_DEFAULTS_DOMAIN, path], { timeout: 30000, env: shell.environ() }) catch {
     return -1
   }
   return ran.code
@@ -46,7 +46,7 @@ function checkAndRestoreTerminalBackup(): RestoreOutcome uses files, shell, cloc
   if (runDefaults("import", backupPath) != 0) {
     return { status: "failed", backupPath }
   }
-  shell.run(["killall", "cfprefsd"], { timeout: 10000 }) catch {}
+  shell.run(["killall", "cfprefsd"], { timeout: 10000, env: shell.environ() }) catch {}
   markTerminalSetupComplete()
   return { status: "restored", backupPath }
 }

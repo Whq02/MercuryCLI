@@ -27,15 +27,16 @@ function input(given: json.Value): Input {
   const list = args.get("hunks")
   if (list != null && list.kind == "list") {
     for (const item of list.list) {
-      if (item != null && item.kind == "map") {
-        const insert = text(item.map, "insert")
-        if (insert == "before") {
-          hunks.push({ lines: text(item.map, "lines") ?? "", replace: text(item.map, "replace") ?? "", insert: "before" })
-        } else if (insert == "after") {
-          hunks.push({ lines: text(item.map, "lines") ?? "", replace: text(item.map, "replace") ?? "", insert: "after" })
-        } else {
-          hunks.push({ lines: text(item.map, "lines") ?? "", replace: text(item.map, "replace") ?? "" })
-        }
+      if (item == null || item.kind != "map") {
+        continue
+      }
+      const insert = text(item.map, "insert")
+      if (insert == "before") {
+        hunks.push({ lines: text(item.map, "lines") ?? "", replace: text(item.map, "replace") ?? "", insert: "before" })
+      } else if (insert == "after") {
+        hunks.push({ lines: text(item.map, "lines") ?? "", replace: text(item.map, "replace") ?? "", insert: "after" })
+      } else {
+        hunks.push({ lines: text(item.map, "lines") ?? "", replace: text(item.map, "replace") ?? "" })
       }
     }
   }
@@ -433,9 +434,10 @@ function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBe
     let anchored = ""
     let qualified = false
     for (const hunk of given.hunks) {
-      if (lineAnchors.parseHashedLinesSpelling(hunk.lines) != null) {
-        qualified = true
+      if (lineAnchors.parseHashedLinesSpelling(hunk.lines) == null) {
+        continue
       }
+      qualified = true
     }
     if (qualified) {
       anchored = lineAnchors.formatFreshAnchorBlocks(lineAnchors.anchorDomainLines(updatedFile), editHunks.planApplyRegions(hunkPlan))

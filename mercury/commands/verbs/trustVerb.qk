@@ -44,7 +44,7 @@ function trustAction(rest: string[]): int uses files, shell, clock, random, scre
 function trustVerb(yes: bool): int uses files, shell, clock, random, screen {
   const inside = operatorCaller.callerInsideMercury()
   if (inside != null) {
-    screen.error(`Approving project settings needs your own yes, so nothing was approved: ${inside}. Run mercury trust in a terminal of your own, outside any Mercury session.`)
+    screen.error(`Approving project settings needs your own yes, so nothing was approved: ${inside}. Run ${product.binaryName()} trust in a terminal of your own, outside any Mercury session.`)
     return 1
   }
   const cwd = filesCwd.getOriginalCwd()
@@ -82,12 +82,12 @@ function trustVerb(yes: bool): int uses files, shell, clock, random, screen {
     return 1
   }
   if (asked && !installerUpgrade.askYesNo("Use these settings?")) {
-    screen.print(`Approved settings kept${itemGap.GAP}mercury trust shows the changes again`)
+    screen.print(`Approved settings kept${itemGap.GAP}${product.binaryName()} trust shows the changes again`)
     return 0
   }
   if (changes.length > 0) {
     const kept = projectConsent.approveProjectChanges(changes)
-    screen.print(kept.length == changes.length ? "Project settings approved." : "A settings file changed again while you read it, so it was not approved. Run mercury trust again to see it.")
+    screen.print(kept.length == changes.length ? "Project settings approved." : `A settings file changed again while you read it, so it was not approved. Run ${product.binaryName()} trust again to see it.`)
   }
   if (approvable.length > 0) {
     const problem = instructionFiles.saveExternalInstructionChoice(true)

@@ -86,9 +86,10 @@ function declaredEnv(run: slotSignIn.Run): Map<string, string> uses shell fails 
   let env: Map<string, string> = new Map()
   for (const name of ["AWS_REGION", "AWS_DEFAULT_REGION", "AWS_PROFILE", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE", "AWS_ROLE_ARN", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_SESSION_NAME"]) {
     const value = slotIo.env(run, name)
-    if (value != null) {
-      env.set(name, value ?? "")
+    if (value == null) {
+      continue
     }
+    env.set(name, value ?? "")
   }
   return env
 }
@@ -127,9 +128,10 @@ function profileLogin(run: slotSignIn.Run): slotSignIn.Login uses files, shell, 
   let fields: Map<string, string> = { region: where, profile: name }
   for (const learned of ["ssoRegion", "ssoCache"]) {
     const value = slotIo.liveFields().get(learned)
-    if (value != null) {
-      fields.set(learned, value ?? "")
+    if (value == null) {
+      continue
     }
+    fields.set(learned, value ?? "")
   }
   return awsLogin(keys, fields)
 }
@@ -223,9 +225,10 @@ function list(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.SignInMo
   const data = wirecore.at(wirecore.parse(answer.text), "data")
   for (const row of data != null && data.kind == "list" ? data.list : []) {
     const id = wirecore.at(row, "id")
-    if (id != null && id.kind == "string" && gptModel(id.string)) {
-      models.push({ id: id.string })
+    if (id == null || id.kind != "string" || !gptModel(id.string)) {
+      continue
     }
+    models.push({ id: id.string })
   }
   return models
 }

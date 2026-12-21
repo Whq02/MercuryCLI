@@ -115,7 +115,7 @@ function quoted(word: string): string {
 }
 
 function questionEnvironment(): Map<string, string> uses files, shell {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   for (const key of env.keys()) {
     const folded = hostSpawn.envVarKey(key, files.system())
     if (folded == "BASH_ENV" || folded == "ENV" || key.startsWith("BASH_FUNC_")) {
@@ -169,16 +169,17 @@ function zshNamedBeforeBash(shells: (string | null)[]): string | null uses files
     if (name == "bash") {
       return null
     }
-    if (shell != null && name == "zsh" && folders.exists(shell)) {
-      return shell
+    if (shell == null || name != "zsh" || !folders.exists(shell)) {
+      continue
     }
+    return shell
   }
   return null
 }
 
 function systemBashCandidates(): string[] uses files, shell {
   const shellVar = shell.env("SHELL") ?? ""
-  const located = which.whichSync("bash")
+  const located = which.whichSync("bash", "window")
   let candidates: string[] = []
   for (const candidate of [baseName(shellVar) == "bash" ? shellVar : "", located ?? "", ...SHELL_FALLBACK_DIRECTORIES.map(directory => `${directory}/bash`)]) {
     if (candidate != "" && !candidates.includes(candidate)) {

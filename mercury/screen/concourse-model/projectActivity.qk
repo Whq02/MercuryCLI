@@ -38,9 +38,10 @@ function projectActivity(rows: contracts.ConcourseRowV1[], current: bootCardFact
   let out: contracts.ConcourseElsewhereV1[] = []
   for (const key of keys) {
     const p = byKey.get(key)
-    if (p != null && activityOf(p) > 0) {
-      out.push(p)
+    if (p == null || !(activityOf(p) > 0)) {
+      continue
     }
+    out.push(p)
   }
   return out.sort((a, b) => activityOf(b) != activityOf(a) ? activityOf(b) - activityOf(a) : contracts.localeCompare(a.name, b.name))
 }

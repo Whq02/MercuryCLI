@@ -51,37 +51,42 @@ door function forget(key: string) {
 
 door function spawned(key: string, pid: int) {
   const c = children.get(key)
-  if (c != null) {
-    children.set(key, { ...c, pid })
+  if (c == null) {
+    return
   }
+  children.set(key, { ...c, pid })
 }
 
 door function unstarted(key: string) {
   const c = children.get(key)
-  if (c != null) {
-    children.set(key, { ...c, failed: true })
+  if (c == null) {
+    return
   }
+  children.set(key, { ...c, failed: true })
 }
 
 door function stamped(key: string, startedAt: int) {
   const c = children.get(key)
-  if (c != null) {
-    children.set(key, { ...c, startedAt })
+  if (c == null) {
+    return
   }
+  children.set(key, { ...c, startedAt })
 }
 
 door function exitedWith(key: string, code: int) {
   const c = children.get(key)
-  if (c != null) {
-    children.set(key, { ...c, exited: true, code })
+  if (c == null) {
+    return
   }
+  children.set(key, { ...c, exited: true, code })
 }
 
 door function orderStop(key: string) {
   const c = children.get(key)
-  if (c != null) {
-    children.set(key, { ...c, stop: true })
+  if (c == null) {
+    return
   }
+  children.set(key, { ...c, stop: true })
 }
 
 door function queue(key: string, input: Input): bool {
@@ -222,9 +227,10 @@ function listRecords(cwd: string): serviceContracts.ServiceRecord[] uses files, 
   try {
     for (const name of recordNames(cwd)) {
       const record = readRecord(cwd, name)
-      if (record != null) {
-        records.push(record)
+      if (record == null) {
+        continue
       }
+      records.push(record)
     }
   } catch (e: files.NotFound | files.Denied) {
     return []
@@ -234,7 +240,7 @@ function listRecords(cwd: string): serviceContracts.ServiceRecord[] uses files, 
 
 function getProcessStartToken(pid: int, previous: string | null): string | null uses shell {
   if (previous != null && previous != "" && !previous.startsWith("started:")) {
-    const ran = shell.run(["ps", "-o", "lstart=", "-p", `${pid}`], { timeout: 2000 }) catch {
+    const ran = shell.run(["ps", "-o", "lstart=", "-p", `${pid}`], { timeout: 2000, env: shell.environ() }) catch {
       return null
     }
     return ran.code == 0 ? ran.stdout.trim() : null
@@ -316,9 +322,10 @@ function reconcileAll(cwd: string): serviceContracts.ServiceRecord[] uses files,
   let records: serviceContracts.ServiceRecord[] = []
   for (const r of listRecords(cwd)) {
     const record = reconcileRecord(cwd, r.spec.name)
-    if (record != null) {
-      records.push(record)
+    if (record == null) {
+      continue
     }
+    records.push(record)
   }
   return records
 }
@@ -448,7 +455,7 @@ function withPortHolder(cwd: string, status: serviceContracts.ReadinessStatus): 
   }
   let out = ""
   try {
-    const done = shell.run(["lsof", "-nP", `-iTCP:${target.port}`, "-sTCP:LISTEN", "-Fpcn"], { cwd, timeout: 1000 })
+    const done = shell.run(["lsof", "-nP", `-iTCP:${target.port}`, "-sTCP:LISTEN", "-Fpcn"], { cwd, timeout: 1000, env: shell.environ() })
     if (done.code != 0) {
       return status
     }
@@ -591,7 +598,7 @@ function hostedExit(cwd: string, record: serviceContracts.ServiceRecord): int | 
 }
 
 function serviceEnv(spec: serviceContracts.ServiceSpec): Map<string, string> uses files, shell {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("window", false)
   const extra = spec.env
   if (extra != null) {
     for (const [name, value] of extra) {

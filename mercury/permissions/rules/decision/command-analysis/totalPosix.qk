@@ -525,9 +525,10 @@ function redirected(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, 
       last.inputInner = last.inputInner.concat(inputInner)
       r.commands[at] = last
       for (const script of scripts.nestedScripts(last, at, r.commands)) {
-        if (input != null && script.text == input) {
-          r.pending.push(script)
+        if (input == null || script.text != input) {
+          continue
         }
+        r.pending.push(script)
       }
     } else {
       total.push(r, emptyAt(r, node, lineOf(w, node, frame), frame, inside.stages, redirects, input, inputInner))
@@ -701,9 +702,10 @@ function posixNode(mut w: Walk, mut r: total.Reading, node: bashParser.TsNode, f
           continue
         }
         const assigned = assignment(w, r, child, frame)
-        if (assigned != null && node.children.length > 0 && node.children[0].type == "export") {
-          r.exported.set(assigned.name, assigned.values)
+        if (assigned == null || !(node.children.length > 0) || node.children[0].type != "export") {
+          continue
         }
+        r.exported.set(assigned.name, assigned.values)
       }
     }
     case "ERROR": {

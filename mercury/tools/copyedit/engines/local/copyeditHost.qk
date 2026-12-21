@@ -133,7 +133,7 @@ function servedFile(props: string): string | null {
 
 function buildOf(command: string): Built | null uses shell {
   try {
-    const ran = shell.run([command, "--version"], { timeout: 5000 })
+    const ran = shell.run([command, "--version"], { timeout: 5000, env: shell.environ() })
     const said = `${ran.stdout}\n${ran.stderr}`
     const m = regex.find(BUILD_LINE, said, 0)
     if (m == null) {

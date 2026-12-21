@@ -281,9 +281,10 @@ function look() uses files, shell, screen, network, clock, random, secrets {
     }
     const looks = rested(session, now == "rests")
     const why = now == "works" ? null : now == "rests" ? (looks >= RESTS_AFTER_LOOKS ? "idle" : null) : now
-    if (why != null) {
-      ends.set(why, (ends.get(why) ?? []).concat([session]))
+    if (why == null) {
+      continue
     }
+    ends.set(why, (ends.get(why) ?? []).concat([session]))
   }
   for (const [why, sessions] of ends) {
     letGo(why, sessions)

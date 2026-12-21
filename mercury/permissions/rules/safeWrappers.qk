@@ -27,10 +27,11 @@ function stripTimeoutFlags(rest: string): string {
     changed = false
     for (const re of TIMEOUT_FLAGS) {
       const found = regex.find(re, out, 0)
-      if (found != null) {
-        out = out.slice(found.end)
-        changed = true
+      if (found == null) {
+        continue
       }
+      out = out.slice(found.end)
+      changed = true
     }
   }
   return out

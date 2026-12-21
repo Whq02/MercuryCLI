@@ -46,10 +46,11 @@ function hostOf(root: string): string {
 function engineLoading(wire: string, now: int): EngineLoading | null uses files, shell, network, clock, random, screen, secrets {
   for (const target of localDiscovery.servingTargets()) {
     const name = loadingName(health(target.root))
-    if (name != null && name.toLowerCase() == wire.toLowerCase()) {
-      const where = `${localEngineIdentity.ENGINE_WORDS} at ${hostOf(target.root)}`
-      return { root: target.root, name, where, model: `${name} on ${where}`, budgetMs: localEngineIdentity.ENGINE_LOAD_WAIT_MS, sinceMs: now }
+    if (name == null || name.toLowerCase() != wire.toLowerCase()) {
+      continue
     }
+    const where = `${localEngineIdentity.ENGINE_WORDS} at ${hostOf(target.root)}`
+    return { root: target.root, name, where, model: `${name} on ${where}`, budgetMs: localEngineIdentity.ENGINE_LOAD_WAIT_MS, sinceMs: now }
   }
   return null
 }

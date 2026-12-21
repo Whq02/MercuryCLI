@@ -37,9 +37,10 @@ function moonshotList(signed: compatRoadCatalogue.ListRoad | null): compatRoadCa
   let read: compatRoadCatalogue.Live[] = []
   for (const raw of data.list) {
     const model = decodeMoonshotModel(raw)
-    if (model != null && !read.some(row => row.id == model.id)) {
-      read.push(model)
+    if (model == null || read.some(row => row.id == model.id)) {
+      continue
     }
+    read.push(model)
   }
   if (data.list.length > 0 && read.length == 0) {
     return { models: [], tally: 0, error: catalogueBody.NON_CATALOGUE_VIEW, status: got.status }
@@ -73,9 +74,10 @@ function moonshotListedModel(model: string): compatRoadCatalogue.Live | null {
   const wanted = model.trim().toLowerCase()
   for (const id of [wanted, wanted.startsWith("kimi-") ? wanted.slice(5) : ""]) {
     const live = id == "" ? null : snapshot.models.find(row => row.id.trim().toLowerCase() == id)
-    if (live != null) {
-      return live
+    if (live == null) {
+      continue
     }
+    return live
   }
   return null
 }

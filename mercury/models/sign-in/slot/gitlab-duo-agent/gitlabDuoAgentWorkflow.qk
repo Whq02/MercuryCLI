@@ -127,9 +127,10 @@ function duoModels(run: slotSignIn.Run, token: string): slotSignIn.SignInModel[]
   let selectable: string[] = []
   for (const model of rowsOf(wirecore.at(models, "selectableModels"))) {
     const ref = textOf(wirecore.at(model, "ref"))
-    if (ref != null) {
-      selectable.push(ref)
+    if (ref == null) {
+      continue
     }
+    selectable.push(ref)
   }
   const fallback = textOf(wirecore.at(wirecore.at(models, "defaultModel"), "ref"))
   const refs = pinned != null ? [pinned] : selectable.length > 0 ? selectable : fallback != null ? [fallback] : []
@@ -234,9 +235,10 @@ function opened(run: slotSignIn.Run, token: string, place: Rooted, group: string
   const extra = wirecore.at(service, "headers")
   if (serviceUrl != null && extra != null && extra.kind == "map") {
     for (const [key, value] of extra.map) {
-      if (value != null && value.kind == "string") {
-        headers.set(key, value.string)
+      if (value == null || value.kind != "string") {
+        continue
       }
+      headers.set(key, value.string)
     }
   }
   headers.set("authorization", `Bearer ${access}`)

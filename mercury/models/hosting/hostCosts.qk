@@ -32,9 +32,10 @@ function hostSpendSoFar(pods: BilledPod[], now: int): float {
       continue
     }
     const started = parsedMs(pod.startedAt ?? pod.createdAt)
-    if (started != null) {
-      sum += pod.cost * widened(max(0, now - started)) / 3600000.0
+    if (started == null) {
+      continue
     }
+    sum += pod.cost * widened(max(0, now - started)) / 3600000.0
   }
   return sum
 }

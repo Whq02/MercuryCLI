@@ -20,9 +20,10 @@ function primaryDeclaration(property: json.Value): Declared {
   }
   if (kind != null && kind.kind == "list") {
     for (const each of kind.list) {
-      if (each != null && each.kind == "string" && each.string != "null") {
-        return { kind: each.string, node: property }
+      if (each == null || each.kind != "string" || each.string == "null") {
+        continue
       }
+      return { kind: each.string, node: property }
     }
     return { kind: null, node: property }
   }
@@ -43,9 +44,10 @@ function admittedTypes(schema: json.Value): string[] {
   if (kind != null && kind.kind == "list") {
     let out: string[] = []
     for (const each of kind.list) {
-      if (each != null && each.kind == "string") {
-        out.push(each.string)
+      if (each == null || each.kind != "string") {
+        continue
       }
+      out.push(each.string)
     }
     return out
   }

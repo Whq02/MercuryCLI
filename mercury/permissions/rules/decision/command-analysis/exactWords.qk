@@ -58,9 +58,10 @@ function wordListRefusal(fault: string | null): string | null {
 
 function refuseWordListFault(fault: string | null, nodeType: string) fails Refusal {
   const reason = wordListRefusal(fault)
-  if (reason != null) {
-    fail Refusal { reason, nodeType }
+  if (reason == null) {
+    return
   }
+  fail Refusal { reason, nodeType }
 }
 
 function nodeRefusal(node: bashParser.TsNode): NodeRefusal {

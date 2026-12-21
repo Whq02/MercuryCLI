@@ -363,9 +363,10 @@ function select(mut w: sessionShapes.World, h: int, target: string, frame: strin
   const read = cdp.field(got, "value")
   if (read != null && read.kind == "list") {
     for (const item of read.list) {
-      if (item != null && item.kind == "string") {
-        out.push(item.string)
+      if (item == null || item.kind != "string") {
+        continue
       }
+      out.push(item.string)
     }
   }
   return out

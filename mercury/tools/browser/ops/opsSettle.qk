@@ -99,14 +99,16 @@ function settleAfterAct(mut w: sessionShapes.World, t: int, deadline: int, marks
     }
   }
   const last = wiringOf(w, t)
-  if (last != null && last.downloads.count > marks.downloads) {
-    const notice = last.downloads.last
-    if (notice != null) {
-      const until = clock.now() + 1000
-      while (clock.now() < until && !noticeDone(w, t)) {
-        pumpTab(w, t, clock.now() + 50 < until ? clock.now() + 50 : until)
-      }
-    }
+  if (last == null || !(last.downloads.count > marks.downloads)) {
+    return
+  }
+  const notice = last.downloads.last
+  if (notice == null) {
+    return
+  }
+  const until = clock.now() + 1000
+  while (clock.now() < until && !noticeDone(w, t)) {
+    pumpTab(w, t, clock.now() + 50 < until ? clock.now() + 50 : until)
   }
 }
 
@@ -189,13 +191,14 @@ function popupWords(mut w: sessionShapes.World, t: int, since: int): resultText.
     if (at.p >= 0 && w.holds[at.h].pages[at.p].kit.firstRequestUnarmed) {
       notes.push(firstRequestWords(w, kept))
     }
-    if (carried != null) {
-      for (const line of carried.failures) {
-        notes.push(browserActionText.tabNote(w.tabs[kept].tab, line))
-      }
-      for (const line of carried.notes) {
-        notes.push(browserActionText.tabNote(w.tabs[kept].tab, line))
-      }
+    if (carried == null) {
+      continue
+    }
+    for (const line of carried.failures) {
+      notes.push(browserActionText.tabNote(w.tabs[kept].tab, line))
+    }
+    for (const line of carried.notes) {
+      notes.push(browserActionText.tabNote(w.tabs[kept].tab, line))
     }
   }
   let out = webResultText.raw("")

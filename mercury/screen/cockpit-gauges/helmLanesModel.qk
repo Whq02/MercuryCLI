@@ -244,9 +244,10 @@ function ordered(facts: helmLanesModelSections.SectionFacts): helmLanesModelType
   let built: helmLanesModelTypes.LanesSectionSpec[] = []
   const solo = facts.solo ? [helmLanesModelSections.recentSection(facts), helmLanesModelSections.missionSection(facts), helmLanesModelSections.workbenchSection(facts), helmLanesModelSections.nextSection(facts), helmLanesModelSections.filesSection(facts), helmLanesModelSections.saturnSection(facts), helmLanesModelSections.phoneSection(facts), helmLanesModelSections.glanceSection(facts)] : [helmLanesModelSections.crewSection(facts), helmLanesModelSections.runsSection(facts), helmLanesModelSections.workbenchSection(facts), helmLanesModelSections.filesSection(facts), helmLanesModelSections.saturnSection(facts), helmLanesModelSections.phoneSection(facts), helmLanesModelSections.glanceSection(facts)]
   for (const s of solo) {
-    if (s != null) {
-      built.push(s)
+    if (s == null) {
+      continue
     }
+    built.push(s)
   }
   return built
 }
@@ -297,10 +298,11 @@ function buildLanesModel(input: helmLanesModelTypes.LanesInput): LanesModel {
       break
     }
     const s = built.find(x => x.key == k)
-    if (s != null && !mustKeep.includes(k)) {
-      shedSet.push(k)
-      spent -= costOf(s, chrome)
+    if (s == null || mustKeep.includes(k)) {
+      continue
     }
+    shedSet.push(k)
+    spent -= costOf(s, chrome)
   }
   let sections = built.filter(s => !shedSet.includes(s.key))
   let paintedRows = 0

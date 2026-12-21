@@ -9,7 +9,7 @@ const VIA_LAUNCH = "launch"
 const VIA_REPLY = "reply"
 const VIA_MESSAGE = "message"
 
-type Line = { eventId?: string, posting?: bool, filtered?: bool, from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string, owner?: bool, kept?: bool, waiting?: string, agent?: string }
+type Line = { eventId?: string, posting?: bool, filtered?: bool, from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string, owner?: bool, kept?: bool, waiting?: string, agent?: string, thread?: string, reply?: bool }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
 type Change = { pause?: crewmatePause.Pause, state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[], shelf?: string }
@@ -20,7 +20,9 @@ type Agent = { id: string, name: string, description: string, agentType: string,
 type Outcome = { billingSources?: crewBilling.Source[], status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, costUSD: float, unpriced: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
 type Launch = { text: string, modelText?: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
 type Note = { notice: systemNotice.Notice, at: int }
-type SeatTurn = { kind: "message", text: string } | { kind: "wake", notices: systemNotice.Notice[] }
+type From = "operator" | "main" | "mercury"
+
+type SeatTurn = { kind: "message", text: string, from: From } | { kind: "wake", notices: systemNotice.Notice[] }
 
 let seats: Map<string, int> = new Map()
 let roster: Map<string, helmLanesModelTypes.CrewSeat> = new Map()
@@ -204,22 +206,22 @@ door function headed(name: string, now: int): helmLanesModelTypes.CrewSeat | nul
   return seat
 }
 
-function replied(crew: Crew, reply: dialog.Reply, requested: string) uses files, shell, screen, clock, random, secrets {
+function charged(name: string, reply: dialog.Reply, requested: string, gauged: bool) uses files, shell, screen, clock, random, secrets {
   const usage = reply.usage
-  if (crew.name != LEAD && dialog.inputTokens(usage) >= 0 && dialog.inputTokens(usage) + max(0, usage.output) > 0) {
+  if (name != LEAD && name != "" && dialog.inputTokens(usage) >= 0 && dialog.inputTokens(usage) + max(0, usage.output) > 0) {
     const source = crewBilling.reply(requested, reply)
-    chat.crewed(spent(crew.name, dialog.inputTokens(usage), max(0, usage.fresh), max(0, usage.output), source))
+    chat.crewed(spent(name, gauged ? dialog.inputTokens(usage) : null, max(0, usage.fresh), max(0, usage.output), source))
   }
 }
 
-door function spent(name: string, context: int, input: int, output: int, source: crewBilling.Source): helmLanesModelTypes.CrewSeat | null {
+door function spent(name: string, context: int | null, input: int, output: int, source: crewBilling.Source): helmLanesModelTypes.CrewSeat | null {
   let seat = roster.get(name)
   if (seat == null) {
     return null
   }
   let sources: crewBilling.Source[] = seat.billingSources ?? []
   crewBilling.add(sources, source)
-  seat = { ...seat, tokens: context + output, input: seat.input + input, output: seat.output + output, spent: seat.spent + source.totalTokens, costUSD: seat.costUSD + source.costUSD, unpriced: seat.unpriced + source.unpricedTurns, sentOn: source.sentOn, billingSources: sources }
+  seat = { ...seat, tokens: context == null ? seat.tokens : context + output, input: seat.input + input, output: seat.output + output, spent: seat.spent + source.totalTokens, costUSD: seat.costUSD + source.costUSD, unpriced: seat.unpriced + source.unpricedTurns, sentOn: source.sentOn, billingSources: sources }
   roster.set(name, seat)
   runnerRows.factsMoved()
   return seat
@@ -260,6 +262,22 @@ function blank(name: string) uses files {
   }
   files.remove(shelfOf(record, name)) catch { }
   crewmateTranscriptReader.removeSeat(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
+}
+
+function retire(name: string, successor: string) uses files, shell, random {
+  const prior = agentNamed(name)
+  const record = attached()
+  if (prior == null || prior.id == successor || record == "") {
+    return
+  }
+  const kept = crewmateTranscriptReader.crewmateTranscriptFileIn(record, prior.id)
+  crewmateTranscriptReader.moveSeat(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name), kept)
+  const path = diskOutput.getTaskOutputPath(prior.id)
+  const output = catch files.lstat(path)
+  if (output.ok && output.value.kind == "link") {
+    files.remove(path) catch { }
+    files.symlink(kept, path) catch { }
+  }
 }
 
 function shelfOf(record: string, name: string): string {
@@ -305,7 +323,7 @@ function unshelved(name: string): Kept | null uses files {
     return kept
   }
   const text = files.read(path) catch { "" }
-  const turns = json.parse<dialog.Turn[]>(text) catch { crewmateTranscriptReader.readCrewmateTranscriptFile(crewmateTranscriptReader.crewmateTranscriptFileIn(attached(), name)) }
+  const turns = json.parse<dialog.Turn[]>(text) catch { crewmateTranscriptReader.conversationIn(crewmateTranscriptReader.crewmateTranscriptFileIn(attached(), name)) }
   files.remove(path) catch { }
   return restored(name, path, turns)
 }
@@ -320,7 +338,7 @@ door function restored(name: string, path: string, turns: dialog.Turn[]): Kept |
   return back
 }
 
-type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string, stoppedByUser?: bool, compactOnResume?: bool, outputSchema?: string, schemaMode?: string, endedAt?: int, contextTokens?: int }
+type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string, stoppedByUser?: bool, compactOnResume?: bool, outputSchema?: string, schemaMode?: string, endedAt?: int, contextTokens?: int, inputTokens?: int, outputTokens?: int, spentTokens?: int }
 
 function seatMetaFile(record: string, name: string): string {
   return `${crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)}.json`
@@ -370,7 +388,7 @@ function folded(seat: Crew, history: dialog.Turn[]) uses files, clock {
   const base = attached()
   if (base != "") {
     const path = crewmateTranscriptReader.crewmateTranscriptFileIn(base, seat.name)
-    if (!crewmateTranscriptReader.writeSeat(path, history.map(turn => crewmateTranscriptReader.row(turn)))) {
+    if (!crewmateTranscriptReader.noteSeat(path, history.map(turn => crewmateTranscriptReader.row(turn)))) {
       return
     }
     penned(seat.name, history.length)
@@ -402,6 +420,11 @@ door function writeSeatMeta(name: string, running: bool, status: string) uses fi
   if (seat != null && (meta.status == "completed" || meta.status == "failed")) {
     if (seat.ended > 0) meta.endedAt = seat.ended
     if (seat.tokens > 0) meta.contextTokens = seat.tokens
+  }
+  if (seat != null && seat.spent > 0) {
+    meta.inputTokens = seat.input
+    meta.outputTokens = seat.output
+    meta.spentTokens = seat.spent
   }
   files.write(seatMetaFile(record, name), json.stringify(meta)) catch {
     return
@@ -445,10 +468,11 @@ door function outputFile(name: string): string {
 
 door function outputAt(name: string, path: string) {
   const agent = agents.get(name)
-  if (agent != null) {
-    agents.set(name, { ...agent, output: path })
-    runnerRows.factsMoved()
+  if (agent == null) {
+    return
   }
+  agents.set(name, { ...agent, output: path })
+  runnerRows.factsMoved()
 }
 
 function linkOutput(name: string) uses files, shell, random {
@@ -463,6 +487,7 @@ function linkOutput(name: string) uses files, shell, random {
     files.write(path, "") catch {
       return
     }
+    files.chmod(path, 0o600) catch {}
     awaitTranscript(path, transcript)
   }
   outputAt(name, path)
@@ -479,12 +504,10 @@ function landOutput(taskId: string) uses files, shell, random {
     return
   }
   files.remove(path) catch {}
-  const linked = catch files.link(transcript, path)
-  if (!linked.ok) {
-    files.copy(transcript, path) catch {
-      return
-    }
+  files.copy(transcript, path) catch {
+    return
   }
+  files.chmod(path, 0o600) catch {}
   transcriptLanded(path)
 }
 
@@ -633,6 +656,24 @@ function activity(call: dialog.Part): string uses files, random {
   return word == null || word.kind != "string" || word.string == "" ? call.name : brief(`${call.name} ${word.string}`)
 }
 
+function freeName(wanted: string): string uses files {
+  const record = attached()
+  let taken: string[] = [crewmateTranscriptReader.seatFileName(LEAD).toLowerCase()]
+  for (const agent of everyAgent()) {
+    taken.push(crewmateTranscriptReader.seatFileName(agent.name).toLowerCase())
+  }
+  if (record != "") {
+    for (const meta of seatMetas(record)) {
+      taken.push(crewmateTranscriptReader.seatFileName(meta.name).toLowerCase())
+    }
+  }
+  let name = wanted
+  for (let n = 2; taken.includes(crewmateTranscriptReader.seatFileName(name).toLowerCase()); n += 1) {
+    name = `${wanted} ${n}`
+  }
+  return name
+}
+
 function brief(text: string): string {
   let words: string[] = []
   for (const word of wrap.plain(text).split("\n").join(" ").split("\t").join(" ").split(" ")) {
@@ -730,7 +771,7 @@ function tell(name: string, text: string): Told uses files, shell, screen, netwo
     pauseGate.lift(name)
     return { outcome: "queued", detail: "" }
   }
-  const told = resume(name, text)
+  const told = resume(name, text, "operator")
   if (told == "") {
     speaking(name)
   }
@@ -763,7 +804,7 @@ door function heardOperator(name: string): string {
 }
 
 function operatorResume(name: string): string uses files, shell, screen, network, clock, random, secrets {
-  const told = resume(name, prompts.CREWMATE_RESUME_NOTE)
+  const told = resume(name, prompts.CREWMATE_RESUME_NOTE, "operator")
   const agent = agentNamed(name)
   if (told == "" && agent != null) {
     crewmateTask.enqueueCrewmateReceiptRow(agent.id, prompts.operatorResumeWords(agent.description != "" ? agent.description : name), "resumed")
@@ -771,7 +812,7 @@ function operatorResume(name: string): string uses files, shell, screen, network
   return told
 }
 
-function resume(name: string, note: string): string uses files, shell, screen, network, clock, random, secrets {
+function resume(name: string, note: string, from: From): string uses files, shell, screen, network, clock, random, secrets {
   if (held(name)) {
     return crewFacts.CREW_RESUME_RUNNING_WORDS
   }
@@ -782,7 +823,7 @@ function resume(name: string, note: string): string uses files, shell, screen, n
     return prompts.noCrewmate(name)
   }
   revive(name)
-  begin(name, note)
+  begin(name, note, from)
   return ""
 }
 
@@ -851,27 +892,30 @@ door function everyAgent(): Agent[] {
 
 door function revive(name: string) {
   const agent = agents.get(name)
-  if (agent != null) {
-    agents.set(name, { ...agent, foreground: false, background: true, status: "running", stopReason: "", stoppedByUser: false })
-    runnerRows.factsMoved()
+  if (agent == null) {
+    return
   }
+  agents.set(name, { ...agent, foreground: false, background: true, status: "running", stopReason: "", stoppedByUser: false })
+  runnerRows.factsMoved()
 }
 
 door function resumedBy(name: string, toolUseId: string) {
   const agent = agents.get(name)
-  if (agent != null) {
-    agents.set(name, { ...agent, toolUseId, resumed: true, rowCallId: toolUseId != "" ? toolUseId : agent.rowCallId ?? agent.toolUseId })
-    runnerRows.factsMoved()
+  if (agent == null) {
+    return
   }
+  agents.set(name, { ...agent, toolUseId, resumed: true, rowCallId: toolUseId != "" ? toolUseId : agent.rowCallId ?? agent.toolUseId })
+  runnerRows.factsMoved()
 }
 
 door function ended(name: string, status: string) {
   messageStarts.release(name)
   const agent = agents.get(name)
-  if (agent != null) {
-    agents.set(name, { ...agent, status })
-    runnerRows.factsMoved()
+  if (agent == null) {
+    return
   }
+  agents.set(name, { ...agent, status })
+  runnerRows.factsMoved()
 }
 
 door function parentCall(seat: string): string {
@@ -896,9 +940,10 @@ door function messagers(): string[] {
 door function seatOfCall(callId: string): string {
   for (const name of agents.keys()) {
     const agent = agents.get(name)
-    if (agent != null && agent.toolUseId == callId) {
-      return name
+    if (agent == null || agent.toolUseId != callId) {
+      continue
     }
+    return name
   }
   return ""
 }
@@ -948,19 +993,21 @@ door function liveAgents(): string[] {
   let out: string[] = []
   for (const name of seats.keys()) {
     const agent = agents.get(name)
-    if (agent != null) {
-      out.push(agent.id)
+    if (agent == null) {
+      continue
     }
+    out.push(agent.id)
   }
   return out
 }
 
 door function stopping(name: string, reason: string) {
   const agent = agents.get(name)
-  if (agent != null) {
-    agents.set(name, { ...agent, stopReason: reason })
-    runnerRows.factsMoved()
+  if (agent == null) {
+    return
   }
+  agents.set(name, { ...agent, stopReason: reason })
+  runnerRows.factsMoved()
 }
 
 door function settled(agentId: string, outcome: Outcome) {
@@ -1219,7 +1266,7 @@ door function nextOrEnd(name: string): SeatTurn | null uses clock {
     }
     if (next != null) {
       queued.delete(name)
-      return { kind: "message", text: next }
+      return { kind: "message", text: next, from: "main" }
     }
   }
   const said = queued.get(`say:${name}`)
@@ -1231,7 +1278,7 @@ door function nextOrEnd(name: string): SeatTurn | null uses clock {
       agents.set(name, { ...agent, status: "running", stopReason: "" })
       runnerRows.factsMoved()
     }
-    return { kind: "message", text: said }
+    return { kind: "message", text: said, from: "operator" }
   }
   seats.delete(name)
   freed(freeing.get(name) ?? [])
@@ -1287,13 +1334,13 @@ door function launchGrant(name: string): string | null {
   return granted
 }
 
-function begin(name: string, prompt: string) uses files, shell, screen, network, clock, random, secrets {
+function begin(name: string, prompt: string, from: From) uses files, shell, screen, network, clock, random, secrets {
   if (held(name)) {
     enqueue(name, prompt)
     return
   }
   crewmateLifecycle.disarm(name)
-  hold(name, start(name, { kind: "message", text: prompt }, launchLeasesOf(name)))
+  hold(name, start(name, { kind: "message", text: prompt, from }, launchLeasesOf(name)))
 }
 
 function wake(name: string, packet: systemNotice.Notice) uses files, shell, screen, network, clock, random, secrets {
@@ -1309,7 +1356,7 @@ function wake(name: string, packet: systemNotice.Notice) uses files, shell, scre
 
 function urgent(name: string): resultText.Pair | null uses files, shell, screen, network, clock, random, secrets {
   if (!held(name)) {
-    return crewResultWords.URGENT_UNSEEN
+    return crewResultWords.URGENT_IDLE
   }
   if (pauseGate.holds(name)) {
     return crewResultWords.URGENT_PAUSED
@@ -1396,6 +1443,12 @@ function appendBoardLines(previous: Line[], events: boardStore.Event[], chat: bo
     let line: Line = { eventId: event.eventId, filtered, from: event.authorName, to: party.addressees(event), kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: parked ? VIA_REPLY : event.post.lifecycle.kind == "joined" ? VIA_LAUNCH : "", agent: event.agent }
     if (!filtered && !event.mirror && event.agent != LEAD && event.post.lifecycle.kind == "" && (event.authorRole == "peer" || event.authorRole == "cloud")) {
       line.posting = true
+    }
+    if (event.threadId != "") {
+      line.thread = event.threadId
+    }
+    if (event.post.replyTo != "" || event.post.threadId != "" || event.post.corrects != "") {
+      line.reply = true
     }
     if (event.authorRole == "cloud") {
       line.cloud = event.target ?? ""

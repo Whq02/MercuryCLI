@@ -334,9 +334,10 @@ function publish(mut t: schema.Tree, mut b: schema.Table) {
     for (let i = 0; i < fns.length && i < RIPPLED; i += 1) {
       const site = b.owedAt.get(fns[i])
       const doors = b.owed.get(fns[i])
-      if (site != null && doors != null) {
-        found.push(diag.at(t, t.nodes[site].tok, remedy(t, fns[i], "uses", doors)))
+      if (site == null || doors == null) {
+        continue
       }
+      found.push(diag.at(t, t.nodes[site].tok, remedy(t, fns[i], "uses", doors)))
     }
     if (fns.length > RIPPLED) {
       found.push(`and ${fns.length - RIPPLED} more functions that call these`)

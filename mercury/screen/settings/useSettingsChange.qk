@@ -13,9 +13,10 @@ door function settingsEffortKept(): string | null {
 door function settingsSettled(seen: int, effort: string | null, chosen: string | null) {
   settingsSeen = seen
   settingsEffort = effort
-  if (chosen != null) {
-    effortChosen = chosen
+  if (chosen == null) {
+    return
   }
+  effortChosen = chosen
 }
 
 door function takeEffortChosen(): string | null {

@@ -410,7 +410,10 @@ function acquire(root: string): Compiler uses files, shell, network, clock fails
 door function park(compiler: Compiler) uses shell, network {
   let old = parked
   parked = compiler
-  if (old != null) rpcChild.close(old.session.channel)
+  if (old == null) {
+    return
+  }
+  rpcChild.close(old.session.channel)
 }
 
 function nativeFile(root: string, fileName: string, text: string): Parsed uses files, shell, network, clock fails grammarFacility.Unavailable {

@@ -91,7 +91,7 @@ function procTable(now: int): Map<int, ProcessRow> | null uses files {
 function psTable(now: int): Map<int, ProcessRow> | null uses files, shell {
   let listed = ""
   try {
-    const out = shell.run(`${files.system() == "macos" ? "/bin/ps" : "ps"} -A -o pid=,ppid=,pgid=,sess=,etime=`, READ_TIMEOUT_MS)
+    const out = shell.run(`${files.system() == "macos" ? "/bin/ps" : "ps"} -A -o pid=,ppid=,pgid=,sess=,etime=`, { timeout: READ_TIMEOUT_MS, env: shell.environ() })
     if (out.code != 0) {
       return null
     }
@@ -217,7 +217,7 @@ function cim(command: string): shell.Output uses files, shell {
     return { code: 1, stdout: "", stderr: "" }
   }
   try {
-    return shell.run([exe, "-NoProfile", "-NonInteractive", "-Command", command], READ_TIMEOUT_MS)
+    return shell.run([exe, "-NoProfile", "-NonInteractive", "-Command", command], { timeout: READ_TIMEOUT_MS, env: shell.environ() })
   } catch (e: shell.TimedOut | shell.NotStarted) {
     return { code: 1, stdout: "", stderr: "" }
   }
@@ -300,13 +300,14 @@ function argvsOf(pids: int[]): Map<int, string[]> uses files, shell {
   }
   try {
     const ps = files.system() == "macos" ? "/bin/ps" : "ps"
-    const out = shell.run([ps, "-ww", "-o", "pid=,args=", "-p", missing.join(",")], READ_TIMEOUT_MS)
+    const out = shell.run([ps, "-ww", "-o", "pid=,args=", "-p", missing.join(",")], { timeout: READ_TIMEOUT_MS, env: shell.environ() })
     for (const line of out.stdout.split("\n")) {
       const words = wordsOf(line)
       const pid = int(words.at(0) ?? "")
-      if (pid != null && missing.includes(pid) && words.length > 1) {
-        argvs.set(pid, words.slice(1))
+      if (pid == null || !missing.includes(pid) || !(words.length > 1)) {
+        continue
       }
+      argvs.set(pid, words.slice(1))
     }
   } catch (e: shell.TimedOut | shell.NotStarted) {
   }
@@ -379,7 +380,7 @@ function environmentOf(pid: int): Map<string, string> | null uses files, shell {
   }
   let text = ""
   try {
-    const out = shell.run(`/bin/ps -E -ww -o command= -p ${pid}`, READ_TIMEOUT_MS)
+    const out = shell.run(`/bin/ps -E -ww -o command= -p ${pid}`, { timeout: READ_TIMEOUT_MS, env: shell.environ() })
     if (out.code != 0) {
       return null
     }
@@ -472,9 +473,10 @@ function holdsASession(words: string[]): bool {
 function makerOnRecord(makers: sessionJobName.SessionJobMaker[]): sessionJobName.SessionJobMaker | null uses files, shell {
   for (const maker of makers) {
     const recorded = concurrentSessions.recordedSessionStart(maker.pid)
-    if (recorded != null && maker.madeAtMs <= recorded.startedAt + START_CLOCK_SLACK_MS) {
-      return maker
+    if (recorded == null || !(maker.madeAtMs <= recorded.startedAt + START_CLOCK_SLACK_MS)) {
+      continue
     }
+    return maker
   }
   return null
 }
@@ -552,9 +554,10 @@ function makersOf(jobs: string[]): sessionJobName.SessionJobMaker[] {
   let makers: sessionJobName.SessionJobMaker[] = []
   for (const job of jobs) {
     const maker = sessionJobName.sessionJobMaker(job)
-    if (maker != null) {
-      makers.push(maker)
+    if (maker == null) {
+      continue
     }
+    makers.push(maker)
   }
   return makers
 }
@@ -662,9 +665,10 @@ function judgePeer(peer: PeerProcess, runnerSession: (pid: int) => string | null
 function sessionIn(table: Map<int, ProcessRow>, pid: int): string | null uses files, shell {
   for (const forebear of forebears(table, pid)) {
     const recorded = concurrentSessions.recordedSessionStart(forebear)
-    if (recorded != null && startedBy(table.get(forebear), recorded.startedAt)) {
-      return recorded.sessionId
+    if (recorded == null || !startedBy(table.get(forebear), recorded.startedAt)) {
+      continue
     }
+    return recorded.sessionId
   }
   const own = table.get(pid)
   if (own == null) {
@@ -677,9 +681,10 @@ function sessionIn(table: Map<int, ProcessRow>, pid: int): string | null uses fi
       continue
     }
     const holder = concurrentSessions.recordedSessionStart(recorded.owner)
-    if (holder != null && startedBy(table.get(recorded.owner), holder.startedAt)) {
-      return holder.sessionId
+    if (holder == null || !startedBy(table.get(recorded.owner), holder.startedAt)) {
+      continue
     }
+    return holder.sessionId
   }
   return null
 }
@@ -693,9 +698,10 @@ function callerSessionId(): string | null uses files, shell, clock {
     let holders: concurrentSessions.SessionStart[] = []
     for (const job of jobs.names) {
       const recorded = concurrentSessions.recordedSessionStart(sessionJobName.sessionOfJob(job) ?? 0)
-      if (recorded != null) {
-        holders.push(recorded)
+      if (recorded == null) {
+        continue
       }
+      holders.push(recorded)
     }
     return holders.sorted((a, b) => b.startedAt - a.startedAt).at(0)?.sessionId
   }
@@ -731,9 +737,10 @@ function hostRefusal(host: PeerProcess): string | null uses files, shell, clock 
     return read.unread
   }
   for (const forebear of read.rows) {
-    if (forebear.words != null) {
-      return `it runs under another Mercury command, process ${forebear.pid}`
+    if (forebear.words == null) {
+      continue
     }
+    return `it runs under another Mercury command, process ${forebear.pid}`
   }
   return null
 }

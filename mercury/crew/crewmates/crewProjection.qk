@@ -76,9 +76,10 @@ function composeCrewSnapshot(version: int): CrewSnapshotV1 uses files, shell, cl
   let threadsByAgent: Map<string, workbenchContracts.WorkbenchThreadRow> = new Map()
   for (const row of wb?.threads ?? []) {
     const agentId = row.agentId
-    if (agentId != null && agentId != "") {
-      threadsByAgent.set(`subagent:${agentId}`, row)
+    if (agentId == null || agentId == "") {
+      continue
     }
+    threadsByAgent.set(`subagent:${agentId}`, row)
   }
   let members: CrewMemberV1[] = []
   for (const agent of agents) {

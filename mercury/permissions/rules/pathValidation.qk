@@ -29,7 +29,7 @@ function formatDirectoryList(directories: string[]): string {
 }
 
 function expandTilde(path: string): string uses files, shell {
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("window")
   const home = env.get("HOME") ?? ""
   const found = home != "" ? home : (env.get("USERPROFILE") ?? "")
   if (found == "") {
@@ -43,9 +43,10 @@ function isPathAllowed(resolvedPath: string, context: permissions.ToolPermission
   const toolType = operationType == "read" ? "read" : "edit"
   for (const candidate of pathsToCheck) {
     const denyRule = filesystem.matchingRuleForInput(candidate, context, toolType, "deny")
-    if (denyRule != null) {
-      return { allowed: false, decisionReason: { type: "rule", rule: denyRule } }
+    if (denyRule == null) {
+      continue
     }
+    return { allowed: false, decisionReason: { type: "rule", rule: denyRule } }
   }
   const steering = operationType != "read" && (context.mode == "default" || context.mode == "flow") && filesystem.isInstructionEstatePath(resolvedPath, context.mode == "flow")
   if (operationType != "read") {
@@ -77,9 +78,10 @@ function isPathAllowed(resolvedPath: string, context: permissions.ToolPermission
   }
   for (const candidate of pathsToCheck) {
     const allowRule = filesystem.matchingRuleForInput(candidate, context, toolType, "allow")
-    if (allowRule != null) {
-      return { allowed: true, decisionReason: { type: "rule", rule: allowRule } }
+    if (allowRule == null) {
+      continue
     }
+    return { allowed: true, decisionReason: { type: "rule", rule: allowRule } }
   }
   return { allowed: false, decisionReason: null }
 }
@@ -89,7 +91,7 @@ function isDangerousRemovalPath(resolvedPath: string): bool uses files, shell {
   if (normalized == "*" || normalized.endsWith("/*") || normalized == "/" || regex.test(BARE_DRIVE, normalized) || regex.test(ROOT_CHILD, normalized) || regex.test(DRIVE_CHILD, normalized)) {
     return true
   }
-  const home = hostPaths.preferredHomeEnv(hostEnv.hostEnv())
+  const home = hostPaths.preferredHomeEnv(hostEnv.hostEnv("window"))
   return home != "" && hostPaths.samePathCase(normalized, normalizeRemovalPath(home))
 }
 

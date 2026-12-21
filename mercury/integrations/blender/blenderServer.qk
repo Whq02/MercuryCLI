@@ -286,9 +286,10 @@ function argvOf(args: Map<string, json.Value> | null): string[] {
   }
   let out: string[] = []
   for (const word of given.list) {
-    if (word != null && word.kind == "string") {
-      out.push(word.string)
+    if (word == null || word.kind != "string") {
+      continue
     }
+    out.push(word.string)
   }
   return out
 }
@@ -569,9 +570,10 @@ function serve(_args: string[]): int uses files, shell, screen, network, clock, 
     }
     const id = message.map.get("id")
     const method = wirecore.text(message, "method")
-    if (id != null && method != "") {
-      screen.print(reply(id, served(method, wirecore.at(message, "params"))))
+    if (id == null || method == "") {
+      continue
     }
+    screen.print(reply(id, served(method, wirecore.at(message, "params"))))
   }
   return 0
 }

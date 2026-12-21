@@ -68,9 +68,10 @@ function wordsOf(content: json.Value): string | null {
   let texts: string[] = []
   for (const block of content.list) {
     const text = wirecore.at(block, "text")
-    if (wirecore.text(block, "type") == "text" && text != null && text.kind == "string") {
-      texts.push(text.string)
+    if (wirecore.text(block, "type") != "text" || text == null || text.kind != "string") {
+      continue
     }
+    texts.push(text.string)
   }
   return texts.length == 0 ? null : texts.join("\n")
 }
@@ -453,9 +454,10 @@ function turnEnd(mut p: Projection, stored: Map<string, json.Value>) {
     }
   }
   row(p, project.outcomeRow({ session_id: p.session, turn: max(1, p.turns), parent_call_id: "" }, { turnId: id, status, stopReason: turn?.stop ?? null, answer: null, error, steps: turn?.steps ?? 0, wallMs: turn == null ? 0 : max(0, msOf(p.at) - turn.since), apiMs: -1, costUsd: null, usage: turn?.usage ?? emptyUsage.EMPTY_USAGE, models: { kind: "map", map: new Map() }, denials: [], notices: [] }))
-  if (turn != null) {
-    p.open = null
+  if (turn == null) {
+    return
   }
+  p.open = null
 }
 
 function assistant(mut p: Projection, stored: Map<string, json.Value>, fresh: bool) {
@@ -553,11 +555,12 @@ function commandOutputTextOf(text: string): string {
   let out = sliceAnsi.stripAnsi(text)
   for (const tag of [messageTags.LOCAL_COMMAND_STDOUT_TAG, messageTags.LOCAL_COMMAND_STDERR_TAG]) {
     const inner = between(out, tag, false)
-    if (inner != null) {
-      const start = out.indexOf(`<${tag}>`)
-      const end = out.indexOf(`</${tag}>`, start) + tag.length + 3
-      out = out.slice(0, start) + inner + out.slice(end)
+    if (inner == null) {
+      continue
     }
+    const start = out.indexOf(`<${tag}>`)
+    const end = out.indexOf(`</${tag}>`, start) + tag.length + 3
+    out = out.slice(0, start) + inner + out.slice(end)
   }
   return out.trim()
 }
@@ -619,9 +622,10 @@ function attachment(mut p: Projection, stored: Map<string, json.Value>, fresh: b
   const id = lineIdOf(p.session, own)
   const first = id == p.firstLine
   const content = promptIn(stored, first)
-  if (content != null && p.awaited.delete(id)) {
-    log(p, { kind: "map", map: { is: jsonvalue.text("prompt"), prompt: promptEntry(id, content, instantOr(p, wirecore.at(held, "sentAt"))) } }, { record: p.record, bytes: p.bytes, reply: -1, prompt: true, first })
+  if (content == null || !p.awaited.delete(id)) {
+    return
   }
+  log(p, { kind: "map", map: { is: jsonvalue.text("prompt"), prompt: promptEntry(id, content, instantOr(p, wirecore.at(held, "sentAt"))) } }, { record: p.record, bytes: p.bytes, reply: -1, prompt: true, first })
 }
 
 function ask(mut p: Projection, stored: Map<string, json.Value>, childCall: chatRecords.ChildCall | null) {
@@ -691,9 +695,10 @@ function system(mut p: Projection, stored: Map<string, json.Value>, fresh: bool)
     return
   }
   const content = field(stored, "content")
-  if (subtype == "local_command" && content != null && content.kind == "string") {
-    commandOutput(p, content.string)
+  if (subtype != "local_command" || content == null || content.kind != "string") {
+    return
   }
+  commandOutput(p, content.string)
 }
 
 function take(mut p: Projection, stored: chatRecords.StoredRecord): Entered[] {
@@ -748,9 +753,10 @@ function take(mut p: Projection, stored: chatRecords.StoredRecord): Entered[] {
     const waiting = p.early.get(callId)
     p.early.delete(callId)
     for (const held of waiting ?? []) {
-      if (held != null && held.kind == "map") {
-        ask(p, held.map, null)
+      if (held == null || held.kind != "map") {
+        continue
       }
+      ask(p, held.map, null)
     }
   }
   return p.out

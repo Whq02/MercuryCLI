@@ -16,7 +16,7 @@ function ready(path: string, ext: string, model: string): imagePaste.ImageWithDi
 function fit(path: string, ext: string, model: string): imagePaste.ImageWithDimensions | null uses files, shell fails imageResizer.ImageResizeError {
   const original = ready(path, ext, model)
   if (original != null) return original
-  const reply = shell.run([shell.program(), FLAG, path, ext, model]) catch {
+  const reply = shell.run([shell.program(), FLAG, path, ext, model], { env: shell.environ() }) catch {
     return null
   }
   if (reply.code != 0) {

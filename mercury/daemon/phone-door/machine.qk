@@ -35,26 +35,29 @@ door function socketOf(id: int): Socket | null {
 
 door function queue(id: int, text: string) {
   const held = sockets.get(id)
-  if (held != null && held.closeCode == 0 && !held.drop) {
-    let next: Socket = held
-    next.outbox.push(text)
-    next.outBytes += text.length
-    sockets.set(id, next)
+  if (held == null || held.closeCode != 0 || held.drop) {
+    return
   }
+  let next: Socket = held
+  next.outbox.push(text)
+  next.outBytes += text.length
+  sockets.set(id, next)
 }
 
 door function closeWith(id: int, code: int, reason: string) {
   const held = sockets.get(id)
-  if (held != null && held.closeCode == 0) {
-    sockets.set(id, { ...held, closeCode: code, closeReason: reason })
+  if (held == null || held.closeCode != 0) {
+    return
   }
+  sockets.set(id, { ...held, closeCode: code, closeReason: reason })
 }
 
 door function dropping(id: int) {
   const held = sockets.get(id)
-  if (held != null) {
-    sockets.set(id, { ...held, drop: true })
+  if (held == null) {
+    return
   }
+  sockets.set(id, { ...held, drop: true })
 }
 
 door function drained(id: int): Drained {
@@ -73,7 +76,10 @@ door function backlog(id: int): int {
 door function greetedCount(): int {
   let n = 0
   for (const socket of sockets.values()) {
-    if (socket.greeted != null) n += 1
+    if (socket.greeted == null) {
+      continue
+    }
+    n += 1
   }
   return n
 }
@@ -99,16 +105,18 @@ door function ungreet(id: int): Greeted | null {
 
 door function anotherWire(id: int) {
   const held = sockets.get(id)
-  if (held != null) {
-    sockets.set(id, { ...held, ofAnotherWire: true, greeted: null })
+  if (held == null) {
+    return
   }
+  sockets.set(id, { ...held, ofAnotherWire: true, greeted: null })
 }
 
 door function direct(id: int) {
   const held = sockets.get(id)
-  if (held != null) {
-    sockets.set(id, { ...held, directed: true })
+  if (held == null) {
+    return
   }
+  sockets.set(id, { ...held, directed: true })
 }
 
 door function forget(id: int): Socket | null {
@@ -172,17 +180,19 @@ function forPhone(socket: Socket, out: json.Value): json.Value uses files, shell
           chats.push(chat)
         }
       }
-      if (folder != null && folder.kind == "map") {
-        let m = folder.map
-        m.set("chats", { kind: "list", list: chats })
-        folders.push({ kind: "map", map: m })
+      if (folder == null || folder.kind != "map") {
+        continue
       }
+      let m = folder.map
+      m.set("chats", { kind: "list", list: chats })
+      folders.push({ kind: "map", map: m })
     }
-    if (profile != null && profile.kind == "map") {
-      let m = profile.map
-      m.set("folders", { kind: "list", list: folders })
-      profiles.push({ kind: "map", map: m })
+    if (profile == null || profile.kind != "map") {
+      continue
     }
+    let m = profile.map
+    m.set("folders", { kind: "list", list: folders })
+    profiles.push({ kind: "map", map: m })
   }
   let d = directory.map
   d.set("profiles", { kind: "list", list: profiles })
@@ -231,9 +241,10 @@ function told(socket: Socket, out: json.Value) uses files, shell {
 
 function tell(id: int, out: json.Value) uses files, shell {
   const socket = socketOf(id)
-  if (socket != null) {
-    told(socket, out)
+  if (socket == null) {
+    return
   }
+  told(socket, out)
 }
 
 function tellEveryPhone(out: json.Value) uses files, shell {
@@ -259,9 +270,10 @@ function firstDirectory() uses files, shell {
     return
   }
   for (const socket of all()) {
-    if (socket.greeted != null && !socket.directed) {
-      directed(socket.id)
+    if (socket.greeted == null || socket.directed) {
+      continue
     }
+    directed(socket.id)
   }
 }
 
@@ -292,7 +304,10 @@ door function replaceVoice(next: json.Value): bool {
 function offerChanged(next: json.Value) uses files, shell {
   if (!replaceVoice(next)) return
   for (const socket of all()) {
-    if (socket.greeted != null && !socket.ofAnotherWire) welcome(socket.id, false)
+    if (socket.greeted == null || socket.ofAnotherWire) {
+      continue
+    }
+    welcome(socket.id, false)
   }
 }
 

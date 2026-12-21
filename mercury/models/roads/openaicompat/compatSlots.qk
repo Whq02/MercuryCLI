@@ -101,7 +101,7 @@ function assignLlamacppSlot(baseUrl: string, sessionOwner: string, totalSlots: i
     }
     const said = row.start
     const token = said == null || said == "" ? null : ownerWatch.getProcessStartToken(row.pid)
-    if (token == null || token == said) {
+    if (token == null || processSweep.tokenBinding(said, token) == "bound") {
       live.push(row)
     }
   }

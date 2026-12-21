@@ -181,9 +181,10 @@ door function emitted(event: llmHost.LlmHostEvent) {
   } else {
     hosting.history.push(event)
   }
-  if (host != null) {
-    hosting.host = host
+  if (host == null) {
+    return
   }
+  hosting.host = host
 }
 
 door function finished(result: llmHost.LlmHostResult) {

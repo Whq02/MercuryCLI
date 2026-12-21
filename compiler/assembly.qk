@@ -213,10 +213,11 @@ function owner(a: schema.Code, at: int): string {
   let start = -1
   for (const key of a.names.keys()) {
     const id = a.names.get(key)
-    if (id != null && a.labels[id] <= at && a.labels[id] > start) {
-      found = key
-      start = a.labels[id]
+    if (id == null || !(a.labels[id] <= at) || !(a.labels[id] > start)) {
+      continue
     }
+    found = key
+    start = a.labels[id]
   }
   return found
 }
@@ -224,9 +225,10 @@ function owner(a: schema.Code, at: int): string {
 function name(a: schema.Code, label: int): string {
   for (const key of a.names.keys()) {
     const id = a.names.get(key)
-    if (id != null && id == label) {
-      return key
+    if (id == null || id != label) {
+      continue
     }
+    return key
   }
   return `@${label}`
 }

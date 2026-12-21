@@ -67,7 +67,7 @@ function pullCheckpoint(repo: string, onProgress: (progress: localEngineContract
   const command = localEngine.engineCommand(localEngine.engineEntry())
   let child = -1
   try {
-    child = shell.start([command.command, ...command.args, "pull", point.repo], { env: subprocessEnv.subprocessEnv(false) })
+    child = shell.start([command.command, ...command.args, "pull", point.repo], { env: subprocessEnv.subprocessEnv("own", false) })
   } catch (e: shell.NotStarted) {
     fail EnginePullError { message: "the pull exited without a code", repo, stopped: false }
   }

@@ -27,7 +27,7 @@ function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): 
     row += joined.join("")
   }
   if (cluster.idleHintShows && !cluster.vimInsert) {
-    row += click.bare(dim("? shortcuts"), "run /help")
+    row += click.bare(dim("? shortcuts"), "run /keys")
   }
   if (cluster.noticeStands && cluster.noticeText != "") {
     row += Notifications.NoticeWords(cluster.rowHasContent, cluster.noticeText, cluster.noticeWayOut, cluster.noticeDetail, max(0, cluster.columns - wrap.width(row)), tokens.textMuted)

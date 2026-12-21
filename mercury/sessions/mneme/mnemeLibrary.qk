@@ -42,11 +42,12 @@ function listPages(dir: string, prefix: string): LibraryPage[] uses files {
       continue
     }
     const doc = mnemeTopicDocs.parseTopicDoc(raw)
-    if (doc != null) {
-      const page: LibraryPage = { name, raw, doc }
-      pages.set(name, page)
-      out.push(page)
+    if (doc == null) {
+      continue
     }
+    const page: LibraryPage = { name, raw, doc }
+    pages.set(name, page)
+    out.push(page)
   }
   if (out.length > 0 || previous.size > 0) {
     rememberPages({ dir, prefix, pages })

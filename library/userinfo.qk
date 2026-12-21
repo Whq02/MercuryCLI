@@ -18,7 +18,7 @@ function read(): Account uses shell, files {
 
 function said(command: string[]): string uses shell {
   try {
-    const out = shell.run(command, { timeout: 5000 })
+    const out = shell.run(command, { timeout: 5000, env: shell.environ() })
     return out.code == 0 ? out.stdout : ""
   } catch (e: shell.NotStarted) {
     return ""

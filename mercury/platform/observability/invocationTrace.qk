@@ -93,7 +93,7 @@ function maybeTrimTrace(path: string) uses files, shell, clock, random {
   if (nl >= 0 && nl + 1 < slice.length) {
     slice = slice.slice(nl + 1, slice.length)
   }
-  durablePublish.durableAtomicPublish(path, slice, {}) catch {
+  durablePublish.durableAtomicPublish(path, slice, { mode: 0o600 }) catch {
     return
   }
 }
@@ -102,6 +102,9 @@ function writeTraceLine(line: string) uses files, shell, clock, random, screen {
   const snapshot = takePending(line)
   const path = getInvocationTracePath()
   try {
+    files.writeNew(path, "", 0o600) catch {
+      files.Exists => {}
+    }
     files.append(path, snapshot.join(""))
   } catch (error) {
     const streak = flushRefused(snapshot, `${error}`, clock.now())

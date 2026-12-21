@@ -62,9 +62,10 @@ function presentToolCall(questions: AskedQuestion[], toolUseId: string | null, m
         declared.push(id)
       }
       const decisionId = q.decisionId
-      if (decisionId != null) {
-        declared.push(decisionId)
+      if (decisionId == null) {
+        continue
       }
+      declared.push(decisionId)
     }
     if (interviewStore.adoptDurableSessionSync(toolUseId, declared)) {
       live = interviewStore.interviewSnapshot()
@@ -84,9 +85,10 @@ function presentToolCall(questions: AskedQuestion[], toolUseId: string | null, m
   if (sameCall) {
     for (const qid of live.questionOrder) {
       const qs = live.questions.get(qid)
-      if (qs != null) {
-        presented.push(qs.question)
+      if (qs == null) {
+        continue
       }
+      presented.push(qs.question)
     }
   } else {
     presented = adoptQuestions(questions)

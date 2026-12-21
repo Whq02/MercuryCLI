@@ -216,36 +216,37 @@ function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, site: int, a
       ilist.drop(p)
       continue
     }
-    if (key != null) {
-      const got = b.fields.get(t.nodes[had].text)
-      const have = t.nodes[had].ty
-      const want = t.nodes[field].ty
-      const direct = have == want || tagged.fits(t, b, have, typekey.base(t, want))
-      const held = direct ? -1 : records.held(t, b, want, have)
-      const into = direct || held >= 0 ? -1 : records.copied(t, b, site, want, have, [])
-      ilist.dup(p)
-      ilist.number(p, key)
-      if (held >= 0) {
-        wrap(t, p, held)
-      }
-      ilist.load(p, source)
-      ilist.number(p, got == null ? key : got)
-      ilist.call(p, "rt_record.get", 2)
-      if (held >= 0) {
-        holds.lent(p, have)
-        ilist.put(p)
-        holds.taken(p)
-      } else if (into >= 0) {
-        copy(t, b, p, site, have, into)
-        holds.taken(p)
-      } else if (typekey.scalar(have) && t.nulls[have] == want) {
-        box(p)
-      } else {
-        holds.lent(p, have)
-      }
-      ilist.call(p, "rt_record.set", 3)
-      ilist.drop(p)
+    if (key == null) {
+      continue
     }
+    const got = b.fields.get(t.nodes[had].text)
+    const have = t.nodes[had].ty
+    const want = t.nodes[field].ty
+    const direct = have == want || tagged.fits(t, b, have, typekey.base(t, want))
+    const held = direct ? -1 : records.held(t, b, want, have)
+    const into = direct || held >= 0 ? -1 : records.copied(t, b, site, want, have, [])
+    ilist.dup(p)
+    ilist.number(p, key)
+    if (held >= 0) {
+      wrap(t, p, held)
+    }
+    ilist.load(p, source)
+    ilist.number(p, got == null ? key : got)
+    ilist.call(p, "rt_record.get", 2)
+    if (held >= 0) {
+      holds.lent(p, have)
+      ilist.put(p)
+      holds.taken(p)
+    } else if (into >= 0) {
+      copy(t, b, p, site, have, into)
+      holds.taken(p)
+    } else if (typekey.scalar(have) && t.nulls[have] == want) {
+      box(p)
+    } else {
+      holds.lent(p, have)
+    }
+    ilist.call(p, "rt_record.set", 3)
+    ilist.drop(p)
   }
 }
 

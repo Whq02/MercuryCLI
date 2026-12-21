@@ -188,18 +188,19 @@ function text(state: AppStateStore.AppState, width: int): string {
     }
     for (let line = 0; line < piece.rows.length; line += 1) {
       const reach = selection.cover(chosen, piece.index, line, width)
-      if (reach != null) {
-        const drawn = piece.rows[line]
-        const whole = wrap.plain(drawn)
-        const joined = wrap.continued(drawn)
-        const first = max(reach[0], max(click.gutter(drawn), joined.column))
-        const from = cells.fit(whole, 0, whole.length, first, wrap.joinerCells())
-        const part = whole.slice(from, cells.fit(whole, from, whole.length, max(0, reach[1] - first), wrap.joinerCells())).trimEnd()
-        if (joined.kind == "" || out.length == 0) {
-          out.push(part)
-        } else {
-          out[out.length - 1] += joined.kind == "word" && part != "" ? ` ${part}` : part
-        }
+      if (reach == null) {
+        continue
+      }
+      const drawn = piece.rows[line]
+      const whole = wrap.plain(drawn)
+      const joined = wrap.continued(drawn)
+      const first = max(reach[0], max(click.gutter(drawn), joined.column))
+      const from = cells.fit(whole, 0, whole.length, first, wrap.joinerCells())
+      const part = whole.slice(from, cells.fit(whole, from, whole.length, max(0, reach[1] - first), wrap.joinerCells())).trimEnd()
+      if (joined.kind == "" || out.length == 0) {
+        out.push(part)
+      } else {
+        out[out.length - 1] += joined.kind == "word" && part != "" ? ` ${part}` : part
       }
     }
   }

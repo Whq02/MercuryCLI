@@ -5,9 +5,10 @@ function leftForHost(origins: string[], url: string): bool {
   }
   for (const origin of origins) {
     const o = owners.parseUrl(origin)
-    if (o != null && o.host == parsed.host) {
-      return true
+    if (o == null || o.host != parsed.host) {
+      continue
     }
+    return true
   }
   return false
 }

@@ -75,9 +75,10 @@ function loadV8(path: string): profileModel.ProfileReading | null uses files fai
   reading.quality = reading.quality.filter(line => line != HIT_COUNT_NOTE)
   for (const id of reading.order) {
     const node = reading.nodes.get(id)
-    if (node != null) {
-      reading.nodes.set(id, { ...node, self: 0.0 })
+    if (node == null) {
+      continue
     }
+    reading.nodes.set(id, { ...node, self: 0.0 })
   }
   profileParse.weigh(reading, samples, deltas)
   return reading

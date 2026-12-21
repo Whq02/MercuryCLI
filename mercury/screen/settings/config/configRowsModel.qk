@@ -67,9 +67,10 @@ function responsesWith(responses: json.Value, tail: string, approve: bool): json
     const had = settings.valueAt(responses != null && responses.kind == "map" ? responses.map : new Map(), [list])
     let kept: json.Value[] = []
     for (const one of had != null && had.kind == "list" ? had.list : []) {
-      if ((one != null && one.kind == "string") && one.string != tail) {
-        kept.push(one)
+      if ((one == null || one.kind != "string") || one.string == tail) {
+        continue
       }
+      kept.push(one)
     }
     if ((list == "approved") == approve) {
       kept.push(tail)

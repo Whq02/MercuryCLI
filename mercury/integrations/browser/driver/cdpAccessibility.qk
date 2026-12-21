@@ -111,12 +111,14 @@ function build(payloads: json.Value[]): Tree {
       continue
     }
     for (const child of cdp.list(payloads[i], "childIds")) {
-      if (child != null && child.kind == "string") {
-        const c = index.get(child.string)
-        if (c != null) {
-          nodes[at].children.push(c)
-        }
+      if (child == null || child.kind != "string") {
+        continue
       }
+      const c = index.get(child.string)
+      if (c == null) {
+        continue
+      }
+      nodes[at].children.push(c)
     }
   }
   return { nodes, focusableChild: repeat(-1, nodes.length) }

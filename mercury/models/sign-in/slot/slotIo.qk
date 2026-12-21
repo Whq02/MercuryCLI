@@ -120,9 +120,10 @@ function readFile(run: slotSignIn.Run, path: string): string | null uses files, 
   let present: Map<string, string> = new Map()
   for (const name of declared(signIn)) {
     const value = shell.env(name)
-    if (value != null) {
-      present.set(name, value)
+    if (value == null) {
+      continue
     }
+    present.set(name, value)
   }
   const nothing: string[] = []
   const named = paths == null ? nothing : paths(present, home(), windows())

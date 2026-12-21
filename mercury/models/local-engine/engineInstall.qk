@@ -48,7 +48,7 @@ function installLlamaCpp(plan: LlamaCppInstallPlan, onLine: (line: string) => vo
   const command = localEngine.engineCommand(plan.entry)
   let child = -1
   try {
-    child = shell.start([command.command, ...command.args, "install"], { env: subprocessEnv.subprocessEnv(false) })
+    child = shell.start([command.command, ...command.args, "install"], { env: subprocessEnv.subprocessEnv("own", false) })
   } catch (e: shell.NotStarted) {
     return { ok: false, step: command.command, line: `${e}` }
   }

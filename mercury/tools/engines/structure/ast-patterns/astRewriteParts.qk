@@ -93,9 +93,10 @@ function alignEdits(shape: Shape, p: int, r: int, ct: treesitter.Tree, c: int, c
         const rest = pk.slice(pi + 1)
         for (const x of rest) {
           const other = structurePattern.metavarOf(pt, x, false, shape.standIn)
-          if (other != null && other.kind == "multi") {
-            return false
+          if (other == null || other.kind != "multi") {
+            continue
           }
+          return false
         }
         const take = ck.length - ci - rest.length
         if (take < 0) {

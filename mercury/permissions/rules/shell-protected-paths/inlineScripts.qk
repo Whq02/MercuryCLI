@@ -49,7 +49,7 @@ function joinedWith(script: string, pattern: regex.Regex, quoteGroup: int, restG
 }
 
 function normalizeInlineScript(script: string): string uses files, shell {
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("window")
   const ownHome = env.get("HOME") ?? ""
   const home = (ownHome != "" ? ownHome : (env.get("USERPROFILE") ?? "")).split("\\").join("/")
   const config = (envUtils.getMercuryHome() ?? "").split("\\").join("/")
@@ -123,9 +123,10 @@ function inlineScriptWriteSpans(rawScript: string): ScriptWrite[] uses files, sh
     for (const found of regex.all(pathCalls.regex, script)) {
       out = out.concat(located(script, found, [groupOf(script, found, 2) ?? ""]))
       const target = groupOf(script, found, 4)
-      if (regex.test(REPLACING_CALL, script.slice(found.start, found.end)) && target != null && target != "") {
-        out = out.concat(located(script, found, [target]))
+      if (!regex.test(REPLACING_CALL, script.slice(found.start, found.end)) || target == null || target == "") {
+        continue
       }
+      out = out.concat(located(script, found, [target]))
     }
   }
   const assignments = regex.built(`\\b(\\w+)\\s*=\\s*(?:${escapedAlternatives(constructors)})\\s*\\(\\s*(['"])([^'"\\r\\n]+)\\2\\s*\\)`, "g")

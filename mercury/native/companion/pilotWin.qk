@@ -5,20 +5,9 @@ door function kernel(name: string): int uses shell fails system.Missing {
 }
 
 door function paste(): pilotUi.Input uses shell fails system.Missing {
-  if (system.call(windowWin.user("OpenClipboard"), "p>i", [0]) == 0) { return { key: "other" } }
-  const handle = system.call(windowWin.user("GetClipboardData"), "p>p", [13])
-  let answer: pilotUi.Input = { key: "other" }
-  if (handle != 0) {
-    const size = system.call(kernel("GlobalSize"), "p>p", [handle]) / 2
-    const bytes = system.call(kernel("GlobalLock"), "p>p", [handle])
-    if (bytes != 0) {
-      const text = windowNative.unicode(bytes, Math.min(size, companionWire.COMPANION_MAX_TEXT_BYTES + 1))
-      answer = text.length > companionWire.COMPANION_MAX_TEXT_BYTES ? { key: "long" } : { key: "text", text }
-      system.call(kernel("GlobalUnlock"), "p>i", [handle])
-    }
-  }
-  system.call(windowWin.user("CloseClipboard"), ">i", [])
-  return answer
+  const text = windowWin.clipboardText(companionWire.COMPANION_MAX_TEXT_BYTES + 1)
+  if (text == null) { return { key: "other" } }
+  return text.length > companionWire.COMPANION_MAX_TEXT_BYTES ? { key: "long" } : { key: "text", text }
 }
 
 door function translated(code: int, scan: int, shift: bool, altgr: bool): pilotUi.Input uses shell fails system.Missing {

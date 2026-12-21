@@ -1106,10 +1106,11 @@ door function terminalWindowApplication(identity: string, tty: string, front: in
     for (let i = 0; i < count; i += 1) {
       const facts = appFacts(sendWith(apps, "objectAtIndex:", i))
       const window = windowFacts(facts.pid, owned, null)
-      if (window.windowId != null) {
-        poolPop(pool)
-        return { identity, name: facts.name == "" ? null : facts.name, pid: facts.pid, title: null, bounds: window.bounds, windowId: window.windowId, tty, bundlePath: null }
+      if (window.windowId == null) {
+        continue
       }
+      poolPop(pool)
+      return { identity, name: facts.name == "" ? null : facts.name, pid: facts.pid, title: null, bounds: window.bounds, windowId: window.windowId, tty, bundlePath: null }
     }
   }
   poolPop(pool)
@@ -1579,9 +1580,10 @@ door function actionsOf(element: int): string[] uses shell fails system.Missing 
     const count = system.call(cf("CFArrayGetCount"), "p>p", [names])
     for (let i = 0; i < count; i += 1) {
       const name = axText(system.call(cf("CFArrayGetValueAtIndex"), "pp>p", [names, i]))
-      if (name != null) {
-        list.push(name)
+      if (name == null) {
+        continue
       }
+      list.push(name)
     }
   }
   release(names)

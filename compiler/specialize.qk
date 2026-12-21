@@ -726,9 +726,10 @@ function reaches(t: schema.Tree, b: schema.Table, start: int, goal: int, mut see
   gather(t, t.nodes[start].kids[0], bindings.moduleOf(t, start), keys)
   for (const key of keys) {
     const decl = b.symbols.get(key)
-    if (decl != null && t.nodes[decl].tag == tag.GENERIC && reaches(t, b, decl, goal, seen)) {
-      return true
+    if (decl == null || t.nodes[decl].tag != tag.GENERIC || !reaches(t, b, decl, goal, seen)) {
+      continue
     }
+    return true
   }
   return false
 }

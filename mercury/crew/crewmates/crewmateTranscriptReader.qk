@@ -1,5 +1,21 @@
-function crewmateTranscriptFileIn(record: string, agentId: string): string {
-  return `${record}.${agentId}.seat`
+const SEAT_FILE_UNSAFE = regex.compile("[\\x00-\\x1f\\x7f/\\\\:*?\"<>|]", "")
+const SEAT_FILE_NAME_BYTES = 128
+const SEAT_FILE_HEAD_BYTES = 48
+
+function seatFileName(name: string): string {
+  const safe = regex.replace(SEAT_FILE_UNSAFE, name, "-")
+  if (safe == name && name.length <= SEAT_FILE_NAME_BYTES) {
+    return name
+  }
+  let cut = min(safe.length, SEAT_FILE_HEAD_BYTES)
+  while (cut > 0 && cut < safe.length && (safe.charCodeAt(cut) & 0xc0) == 0x80) {
+    cut -= 1
+  }
+  return `${safe.slice(0, cut)}-${hash.sha256Hex(name).slice(0, 8)}`
+}
+
+function crewmateTranscriptFileIn(record: string, name: string): string {
+  return `${record}.${seatFileName(name)}.seat`
 }
 
 function row(turn: dialog.Turn): string {
@@ -18,6 +34,10 @@ function row(turn: dialog.Turn): string {
   if (turn.apiError == true) {
     out.push(",\"apiError\":true")
   }
+  const origin = turn.origin
+  if (origin != null) {
+    out.push(`,"origin":${json.stringify(origin)}`)
+  }
   out.push(",\"parts\":[")
   transcriptsWriter.parts(turn.parts.map(part => part.kind == "result" ? { ...part, toolUseResult: null } : part), out)
   out.push("]")
@@ -29,14 +49,23 @@ function row(turn: dialog.Turn): string {
   return out.join("")
 }
 
-function readCrewmateTranscriptFile(file: string): dialog.Turn[] uses files {
+function conversationIn(file: string): dialog.Turn[] uses files {
   if (processState.isSessionPersistenceDisabled()) {
-    return turnsOf(heldRecords.textOf(file))
+    return sinceLastFold(turnsOf(heldRecords.textOf(file)))
   }
   const kept = files.notes(file) catch {
     return []
   }
-  return turnsOf(kept ?? "")
+  return sinceLastFold(turnsOf(kept ?? ""))
+}
+
+function sinceLastFold(turns: dialog.Turn[]): dialog.Turn[] {
+  for (let i = turns.length - 1; i > 0; i -= 1) {
+    if (ladder.isFoldCapsule(turns[i])) {
+      return turns.slice(i)
+    }
+  }
+  return turns
 }
 
 function noteSeat(file: string, rows: string[]): bool uses files, clock {
@@ -50,23 +79,22 @@ function noteSeat(file: string, rows: string[]): bool uses files, clock {
   return true
 }
 
-function writeSeat(file: string, rows: string[]): bool uses files {
-  if (processState.isSessionPersistenceDisabled()) {
-    heldRecords.replace(file, rows.map(row => `${row}\n`).join(""))
-    return true
-  }
-  files.write(file, rows.join("\n") + "\n") catch {
-    return false
-  }
-  return true
-}
-
 function removeSeat(file: string) uses files {
   if (processState.isSessionPersistenceDisabled()) {
     heldRecords.drop(file)
     return
   }
   files.remove(file) catch { }
+}
+
+function moveSeat(from: string, to: string) uses files {
+  if (processState.isSessionPersistenceDisabled()) {
+    heldRecords.replace(to, heldRecords.textOf(from))
+    heldRecords.drop(from)
+    return
+  }
+  files.sync(from) catch { }
+  files.rename(from, to) catch { }
 }
 
 function seatHeld(file: string): bool {
@@ -154,9 +182,10 @@ function summarizeToolInput(written: string): string {
     }
   }
   for (const [, value] of input.map) {
-    if (value != null && value.kind == "string" && value.string != "") {
-      return clip(strings.collapseWhitespace(value.string), ACTIVITY_INPUT_SUMMARY_CHARS)
+    if (value == null || value.kind != "string" || value.string == "") {
+      continue
     }
+    return clip(strings.collapseWhitespace(value.string), ACTIVITY_INPUT_SUMMARY_CHARS)
   }
   return clip(json.stringify(input), ACTIVITY_INPUT_SUMMARY_CHARS)
 }
@@ -273,11 +302,15 @@ function viewOf(turns: dialog.Turn[], truncatedRead: bool = false): CrewmateTran
   }
 }
 
-type Window = { turns: dialog.Turn[], truncated: bool }
+type Window = { turns: dialog.Turn[], truncated: bool, end: int }
 
 function transcriptWindow(given: string): Window | null uses files {
+  return transcriptAfter(given, null)
+}
+
+function transcriptAfter(given: string, prior: Window | null): Window | null uses files {
   if (seatHeld(given)) {
-    return { turns: turnsOf(heldRecords.textOf(given)), truncated: false }
+    return { turns: turnsOf(heldRecords.textOf(given)), truncated: false, end: 0 }
   }
   const file = files.realpath(given) catch {
     return null
@@ -286,10 +319,11 @@ function transcriptWindow(given: string): Window | null uses files {
     return null
   }
   if (stat.size <= MAX_FULL_READ_BYTES) {
-    const lines = files.notesFrom(file, 0) catch {
+    const lines = files.notesFrom(file, prior == null || prior.truncated || prior.end > stat.size ? 0 : prior.end) catch {
       return null
     }
-    return { turns: turnsOf(lines.text), truncated: false }
+    const turns = turnsOf(lines.text)
+    return { turns: prior != null && lines.from > 0 ? prior.turns.concat(turns) : turns, truncated: false, end: lines.end }
   }
   const first = files.part(file, 0, HEAD_READ_BYTES) catch {
     return null
@@ -299,7 +333,7 @@ function transcriptWindow(given: string): Window | null uses files {
   }
   const begin = last.indexOf("\n") + 1
   const end = last.lastIndexOf("\n") + 1
-  return { turns: turnsOf(first.slice(0, first.lastIndexOf("\n") + 1) + last.slice(begin, end)), truncated: true }
+  return { turns: turnsOf(first.slice(0, first.lastIndexOf("\n") + 1) + last.slice(begin, end)), truncated: true, end: 0 }
 }
 
 function readCrewmateTranscript(file: string): CrewmateTranscriptView | null uses files {

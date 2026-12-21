@@ -34,7 +34,8 @@ function apply(mut env: Map<string, string>) uses files, shell {
     return
   }
   const root = owned()
-  if (root != null) {
-    env.set("NODE_COMPILE_CACHE", root)
+  if (root == null) {
+    return
   }
+  env.set("NODE_COMPILE_CACHE", root)
 }

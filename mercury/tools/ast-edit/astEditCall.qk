@@ -70,19 +70,20 @@ function validateInput(input: Input, cwd: string) uses files, shell fails tools.
     fail ideResult.refusal(ideResultWords.AST_EDIT_PLAN_WITHOUT_APPLY)
   }
   const path = input.path
-  if (path != null) {
-    if (path.startsWith("\\\\") || path.startsWith("//")) {
-      return
-    }
-    const expanded = filesPath.expandPath(path, cwd)
-    try {
-      files.stat(expanded)
-    } catch (e: files.NotFound) {
-      const suggestion = filesFile.suggestPathUnderCwd(expanded, cwd)
-      fail tools.Refused { why: prompts.pathDoesNotExist(path, cwd, suggestion != "" ? suggestion : filesFile.findSimilarFile(expanded)) }
-    } catch (e: files.Denied) {
-      return
-    }
+  if (path == null) {
+    return
+  }
+  if (path.startsWith("\\\\") || path.startsWith("//")) {
+    return
+  }
+  const expanded = filesPath.expandPath(path, cwd)
+  try {
+    files.stat(expanded)
+  } catch (e: files.NotFound) {
+    const suggestion = filesFile.suggestPathUnderCwd(expanded, cwd)
+    fail tools.Refused { why: prompts.pathDoesNotExist(path, cwd, suggestion != "" ? suggestion : filesFile.findSimilarFile(expanded)) }
+  } catch (e: files.Denied) {
+    return
   }
 }
 
@@ -131,9 +132,10 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
     if (decision.behavior != "allow") {
       needsAsk = true
     }
-    if (decision.behavior == "ask" && reason != null && reason.type == "safetyCheck" && safetyAsk == null) {
-      safetyAsk = decision
+    if (decision.behavior != "ask" || reason == null || reason.type != "safetyCheck" || safetyAsk != null) {
+      continue
     }
+    safetyAsk = decision
   }
   if (!needsAsk) {
     return { behavior: "allow", message: "", updatedInput: given }

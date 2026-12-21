@@ -67,28 +67,29 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
   let state = s.state
   const forward = useComposerSubmit.submit(state, line, fromKeybinding, pastedContents)
   s.state = state
-  if (forward != null) {
-    const sentAt = submittedAt ?? s.state.now
-    const input = operatorInput.submitted(forward, entryMode ?? "prompt", sentAt)
-    if (s.state.busy && !forward.startsWith("/") && !useComposerSubmit.sessionLine(forward)) {
-      commandQueue.enqueue({ value: input, sentAt, pastedContents }, s.state.now)
-      s.state.queued.push(input.text)
-      if (!commandQueue.queuedWordsWaitForTurnEnd()) {
-        crew.handOverForegroundCrewmatesToQueuedMessage()
-      }
-    } else {
-      if (forward.trim() == "/llmhost" && s.state.composer.popup == null && selectors.composerTargetTaskId(s.state) == null) {
-        s.state.composer = composer.popped(s.state.composer, llmhostCommand.opening())
-      }
-      s.lines.push({ input, pastedContents, landingId })
-      if (forward.startsWith("/")) {
-        s.commanding = s.state.now
-      }
-      chat.inputQueued()
+  if (forward == null) {
+    return
+  }
+  const sentAt = submittedAt ?? s.state.now
+  const input = operatorInput.submitted(forward, entryMode ?? "prompt", sentAt)
+  if (s.state.busy && !forward.startsWith("/") && !useComposerSubmit.sessionLine(forward)) {
+    commandQueue.enqueue({ value: input, sentAt, pastedContents }, s.state.now)
+    s.state.queued.push(input.text)
+    if (!commandQueue.queuedWordsWaitForTurnEnd()) {
+      crew.handOverForegroundCrewmatesToQueuedMessage()
     }
-    if (useComposerSubmit.sentToSession(forward)) {
-      s.state.composer.submits += 1
+  } else {
+    if (forward.trim() == "/llmhost" && s.state.composer.popup == null && selectors.composerTargetTaskId(s.state) == null) {
+      s.state.composer = composer.popped(s.state.composer, llmhostCommand.opening())
     }
+    s.lines.push({ input, pastedContents, landingId })
+    if (forward.startsWith("/")) {
+      s.commanding = s.state.now
+    }
+    chat.inputQueued()
+  }
+  if (useComposerSubmit.sentToSession(forward)) {
+    s.state.composer.submits += 1
   }
 }
 
@@ -168,9 +169,10 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
     s.interacted = now
     const covered = composer.covered(s.state.composer)
     if (!covered && s.state.messages.expanded) {
-      let looking = s.state
+      let looking = CrewmateTranscript.TranscriptSwap(s.state)
       const took = useChatSearch.press(looking, heard, s.pane.width, height)
-      s.state = looking
+      s.state.transcript = looking.transcript
+      s.state.messages = looking.messages
       if (took) {
         continue
       }
@@ -360,11 +362,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
         const landing = (root || bornSession.firstBirthPending()) && !viewing && useComposerSubmit.seatedInSession(pressed.text)
         queuedWith(s, pressed.text, false, pressed.pastedContents ?? new Map(), entryMode, landing ? boardSeam.uuid() : null)
       case "close":
-        if (s.state.busy) {
-          s.closing = true
-        } else {
-          s.state.order = exitCommand.ORDER
-        }
+        s.state.order = exitCommand.ORDER
       case "interrupt":
         if (!viewing) {
           if (focusedConnector.hasFocusedSession()) {

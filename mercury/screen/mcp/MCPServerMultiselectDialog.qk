@@ -26,9 +26,10 @@ function commit(enabled: string[], disabled: string[], configs: Map<string, mcpS
   let approved: mcpUtils.ApprovedServer[] = []
   for (const name of enabled) {
     const config = configs.get(name)
-    if (config != null) {
-      approved.push({ name, config })
+    if (config == null) {
+      continue
     }
+    approved.push({ name, config })
   }
   mcpUtils.recordProjectMcpServerChoices(approved, disabled, false, "localSettings")
 }

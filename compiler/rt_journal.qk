@@ -49,6 +49,10 @@ function begin(h: block, args: int, program: int, simulate: bool): int {
   }
   const path = load(words + 8)
   const fd = rt_bytes.strlen(path + layout.TEXT) != load(path + layout.LENGTH) ? -1 : simulate ? rt_ospath.reader(h, path) : rt_ospath.record(h, path)
+  if (fd == rt_ospath.EXPOSED_RECORD) {
+    const why = literal("record: the record would let another account in; give the record a folder elsewhere\n")
+    rt_stream.send(2, why + layout.TEXT, load(why + layout.LENGTH))
+  }
   const tape = fd < 0 ? 0 : rt_files.take(h, fd)
   if (tape > 0) {
     const base = tape + layout.TEXT

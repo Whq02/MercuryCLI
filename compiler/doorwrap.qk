@@ -14,11 +14,12 @@ function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) {
   for (let i = 0; i < count; i += 1) {
     const symbol = functions[i].name
     const decl = doors.get(symbol)
-    if (decl != null) {
-      const body = symbol + BODY
-      functions[i].name = body
-      functions.push(wrap(t, b, decl, symbol, body))
+    if (decl == null) {
+      continue
     }
+    const body = symbol + BODY
+    functions[i].name = body
+    functions.push(wrap(t, b, decl, symbol, body))
   }
 }
 

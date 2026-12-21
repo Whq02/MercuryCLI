@@ -51,9 +51,10 @@ function parseGates(raw: string): DeclaredGate[] fails GatesUnreadable {
     const given = wirecore.at(g, "argv")
     if (given != null && given.kind == "list") {
       for (const a of given.list) {
-        if (a != null && a.kind == "string" && a.string != "") {
-          argv.push(a.string)
+        if (a == null || a.kind != "string" || a.string == "") {
+          continue
         }
+        argv.push(a.string)
       }
     }
     if (id == "" || !regex.test(GATE_ID_RE, id) || argv.length == 0) {
@@ -86,11 +87,12 @@ function loadDeclaredGates(cwd: string): DeclaredGate[] uses files, clock fails 
   for (const home of projectConfig.projectConfigDirs(cwd)) {
     const candidate = paths.join(filesPath.style(), home, "gates.json")
     const mark = fingerprintOf(candidate)
-    if (mark != null) {
-      winner = candidate
-      fingerprint = mark
-      break
+    if (mark == null) {
+      continue
     }
+    winner = candidate
+    fingerprint = mark
+    break
   }
   if (held != null && now - held.at < CACHE_TTL_MS && held.fingerprint == fingerprint) {
     return held.gates

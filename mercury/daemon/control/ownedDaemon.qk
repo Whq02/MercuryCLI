@@ -84,7 +84,7 @@ function spawnOwnedDaemonHandle(projectDir: string, label: string, allowRetry: b
   daemonHome.ensureDaemonHomeDir(dir)
   const logOffset = logSizeAfterRotation(logPath)
   let env: Map<string, string> = new Map()
-  for (const [name, value] of shell.environ()) {
+  for (const [name, value] of hostEnv.hostEnv("own")) {
     env.set(name, value)
   }
   env.set(ownerWatch.OWNER_PID_ENV, `${shell.self()}`)

@@ -92,10 +92,11 @@ door function keepRelay(relay: Relay, watch: RelayWatch): int {
 
 door function listened(id: int, listener: int) {
   let relay = relays.get(id)
-  if (relay != null) {
-    relay.listener = listener
-    relays.set(id, relay)
+  if (relay == null) {
+    return
   }
+  relay.listener = listener
+  relays.set(id, relay)
 }
 
 door function listenerOf(id: int): int {
@@ -163,14 +164,15 @@ door function takeSlot(id: int): bool {
 
 door function freeSlot(id: int) {
   let relay = relays.get(id)
-  if (relay != null) {
-    relay.inFlight = Math.max(0, relay.inFlight - 1)
-    if (!relay.running && relay.inFlight == 0) {
-      relays.delete(id)
-      watches.delete(id)
-    } else {
-      relays.set(id, relay)
-    }
+  if (relay == null) {
+    return
+  }
+  relay.inFlight = Math.max(0, relay.inFlight - 1)
+  if (!relay.running && relay.inFlight == 0) {
+    relays.delete(id)
+    watches.delete(id)
+  } else {
+    relays.set(id, relay)
   }
 }
 
@@ -192,18 +194,20 @@ door function countCall(id: int): string | null {
 
 door function uncountCall(id: int) {
   let relay = relays.get(id)
-  if (relay != null) {
-    relay.calls = Math.max(0, relay.calls - 1)
-    relays.set(id, relay)
+  if (relay == null) {
+    return
   }
+  relay.calls = Math.max(0, relay.calls - 1)
+  relays.set(id, relay)
 }
 
 door function waitingFor(id: int, step: int) {
   let relay = relays.get(id)
-  if (relay != null) {
-    relay.callsWaiting = Math.max(0, relay.callsWaiting + step)
-    relays.set(id, relay)
+  if (relay == null) {
+    return
   }
+  relay.callsWaiting = Math.max(0, relay.callsWaiting + step)
+  relays.set(id, relay)
 }
 
 door function tryHold(id: int, serial: int, quote: relayMoney.CallQuote, now: int): relayMoney.Hold | null {
@@ -235,10 +239,11 @@ door function release(id: int, serial: int): bool {
 
 door function spend(id: int, usd: float) {
   let relay = relays.get(id)
-  if (relay != null && usd > 0.0) {
-    relay.spentUsd += usd
-    relays.set(id, relay)
+  if (relay == null || !(usd > 0.0)) {
+    return
   }
+  relay.spentUsd += usd
+  relays.set(id, relay)
 }
 
 door function countedTokens(id: int, key: string): int | null {
@@ -247,10 +252,11 @@ door function countedTokens(id: int, key: string): int | null {
 
 door function keepCounted(id: int, key: string, tokens: int) {
   let relay = relays.get(id)
-  if (relay != null) {
-    relay.counted.set(key, tokens)
-    relays.set(id, relay)
+  if (relay == null) {
+    return
   }
+  relay.counted.set(key, tokens)
+  relays.set(id, relay)
 }
 
 door function nextCall(): int {
@@ -298,10 +304,11 @@ door function settledTokens(): int[] {
   let out: int[] = []
   for (const served of finished) {
     const token = serving.get(served)
-    if (token != null) {
-      out.push(token)
-      serving.delete(served)
+    if (token == null) {
+      continue
     }
+    out.push(token)
+    serving.delete(served)
   }
   finished = []
   return out
@@ -319,12 +326,13 @@ door function spawnConnection(id: int, fd: int, board: cloudDoor.CloudDoor | nul
 
 door function reaped(token: int) uses files, shell, screen, network, clock, random, secrets {
   const job: Job<int> | null = jobs.taken(token)
-  if (job != null) {
-    try {
-      await job
-    } catch (e: Fault) {
-      debugLog.logForDebugging(`model relay: a call failed \u{2014} ${e.what} at ${e.at}`, "warn")
-    }
+  if (job == null) {
+    return
+  }
+  try {
+    await job
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`model relay: a call failed \u{2014} ${e.what} at ${e.at}`, "warn")
   }
 }
 
@@ -398,16 +406,18 @@ function accepting(id: int, socket: string, board: cloudDoor.CloudDoor | null): 
 
 function checkpoint(id: int) uses files, shell, clock, random {
   const settled = watchOf(id)?.settled
-  if (settled != null) {
-    settled(relayLedger(id))
+  if (settled == null) {
+    return
   }
+  settled(relayLedger(id))
 }
 
 function toldWaiting(id: int) uses files, shell, screen, clock, random {
   const waiting = watchOf(id)?.waiting
-  if (waiting != null) {
-    waiting(relayWaiting(id))
+  if (waiting == null) {
+    return
   }
+  waiting(relayWaiting(id))
 }
 
 function sameDigest(given: string, wanted: string): bool {

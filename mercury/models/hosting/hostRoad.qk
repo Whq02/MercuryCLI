@@ -19,9 +19,10 @@ door function noteFailure(key: string, failure: ReadFailure) {
 
 door function clearFailure(key: string, credential: string) {
   const held = failures.get(key)
-  if (held != null && held.credential == credential) {
-    failures.delete(key)
+  if (held == null || held.credential != credential) {
+    return
   }
+  failures.delete(key)
 }
 
 function vendorOf(text: string): hostVendors.HostVendorId {
@@ -83,9 +84,10 @@ function troubles(): VendorTrouble[] uses files, shell, secrets {
     let entries: Unread[] = []
     for (const operation of ["machines", "volumes", "stock"]) {
       const failure = failureOf(`${id}::${operation}`, credential)
-      if (failure != null) {
-        entries.push({ operation, failure })
+      if (failure == null) {
+        continue
       }
+      entries.push({ operation, failure })
     }
     if (entries.length == 0) {
       continue
@@ -1029,9 +1031,10 @@ function rentSteps(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, em
     const confirmed = hostTune.confirmTunedRental(first, offers, budget, ask, emit, row => decorated(vendor, api, row), (row, _value) => {
       const context = contextOf(vendor, api, row)
       const picked = weightsSource.chooseWeightsSource(context, sourceFor(context), ask, emit)
-      if (picked != null) {
-        keepSource(row.recipe.id, picked)
+      if (picked == null) {
+        return
       }
+      keepSource(row.recipe.id, picked)
     })
     if (confirmed == null) {
       return { kind: "result", result: stoppedOf(freshRun(vendor)) }
@@ -1295,9 +1298,10 @@ function tunePod(api: hostVendors.HostVendor, record: hostStore.HostRecord, ask:
   runpodOnly.runpodOnly(api, "Tune reload")
   const listed = recipesFile.currentHostRecipes()
   const recipe = listed.find(row => row.id == record.recipe)
-  if (recipe != null) {
-    hostTune.runTune(hostDoor.modelTitle(recipe), listed, [], null, record, ask, emit)
+  if (recipe == null) {
+    return
   }
+  hostTune.runTune(hostDoor.modelTitle(recipe), listed, [], null, record, ask, emit)
 }
 
 function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
@@ -1435,16 +1439,17 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
     }
     run = { ...run, pod: stopped.value }
     const kept = run.record
-    if (kept != null) {
-      let written: hostStore.HostRecord = kept
-      written.status = stopped.value.status
-      if (managed) {
-        written.step = `Paused${itemGap.GAP}no compute bills`
-      }
-      hostStore.writeHostRecord(written) catch {
-      }
-      run = { ...run, record: written }
+    if (kept == null) {
+      continue
     }
+    let written: hostStore.HostRecord = kept
+    written.status = stopped.value.status
+    if (managed) {
+      written.step = `Paused${itemGap.GAP}no compute bills`
+    }
+    hostStore.writeHostRecord(written) catch {
+    }
+    run = { ...run, record: written }
   }
   return stoppedOf(run)
 }
@@ -1572,10 +1577,11 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
       continue
     }
     const client = clientOf(id)
-    if (client != null) {
-      connected.push(id)
-      clients.set(id, client)
+    if (client == null) {
+      continue
     }
+    connected.push(id)
+    clients.set(id, client)
   }
   if (connected.length == 0) {
     return { kind: "result", result: { ok: false, words: "No connected provider to watch. Connect one from the model screen first; nothing was rented." } }
@@ -1595,11 +1601,12 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
   const reads = hostDoor.current().reads
   for (const id of connected) {
     const client = clients.get(id)
-    if (client != null) {
-      for (const row of vastDisk != null ? hostVendors.shapes(client) : reads.get(id)?.shapes ?? []) {
-        if (hostDoor.modelTitle(row.recipe) == chosenModel && (vastDisk == null || row.machineId == vastDisk.machineId)) {
-          shapes.push({ vendor: id, row })
-        }
+    if (client == null) {
+      continue
+    }
+    for (const row of vastDisk != null ? hostVendors.shapes(client) : reads.get(id)?.shapes ?? []) {
+      if (hostDoor.modelTitle(row.recipe) == chosenModel && (vastDisk == null || row.machineId == vastDisk.machineId)) {
+        shapes.push({ vendor: id, row })
       }
     }
   }
@@ -1655,28 +1662,29 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
       ceiling = next
       continue
     }
-    if (confirmWatch == "watch" && limit != null) {
-      hostJobs.requireHostJobOwner()
-      const needsSsh = connected.some(id => !(clients.get(id)?.capabilities.managed ?? false))
-      if (needsSsh) {
-        emit({ title: llmhostWords.word("publicKey"), words: "" })
-      }
-      const sshKey = needsSsh ? hostSsh.ensureHostKey().path : null
-      const id = `watch-${uuid.randomUUID().slice(0, 12)}`
-      let given: hostStore.HostRecord = { id, name: watchRecipe.label, recipe: watchRecipe.id, price: limit, maxPrice: limit, watchVendors: connected, weightsSource: watchSource, startedAt: dates.iso(clock.now()), status: "WATCHING", workspace: processState.getOriginalCwd() }
-      const session = processState.getSessionId()
-      if (session != "") {
-        given.sessionId = session
-      }
-      if (sshKey != null) {
-        given.sshKey = sshKey
-      }
-      const record = hostJobs.queueHostWatch(given)
-      if (record.id != id) {
-        emit({ title: llmhostWords.word("paid"), words: `A stock watch for ${chosenModel} is already running${itemGap.GAP}${record.id}` })
-      }
-      return { kind: "result", result: finishWatch(record.id, ask, emit) }
+    if (confirmWatch != "watch" || limit == null) {
+      continue
     }
+    hostJobs.requireHostJobOwner()
+    const needsSsh = connected.some(id => !(clients.get(id)?.capabilities.managed ?? false))
+    if (needsSsh) {
+      emit({ title: llmhostWords.word("publicKey"), words: "" })
+    }
+    const sshKey = needsSsh ? hostSsh.ensureHostKey().path : null
+    const id = `watch-${uuid.randomUUID().slice(0, 12)}`
+    let given: hostStore.HostRecord = { id, name: watchRecipe.label, recipe: watchRecipe.id, price: limit, maxPrice: limit, watchVendors: connected, weightsSource: watchSource, startedAt: dates.iso(clock.now()), status: "WATCHING", workspace: processState.getOriginalCwd() }
+    const session = processState.getSessionId()
+    if (session != "") {
+      given.sessionId = session
+    }
+    if (sshKey != null) {
+      given.sshKey = sshKey
+    }
+    const record = hostJobs.queueHostWatch(given)
+    if (record.id != id) {
+      emit({ title: llmhostWords.word("paid"), words: `A stock watch for ${chosenModel} is already running${itemGap.GAP}${record.id}` })
+    }
+    return { kind: "result", result: finishWatch(record.id, ask, emit) }
   }
 }
 

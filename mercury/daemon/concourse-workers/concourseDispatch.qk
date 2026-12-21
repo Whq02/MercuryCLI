@@ -201,13 +201,16 @@ function digestOf(words: string): string {
 
 const PICTURE_NOT_KEPT = "a picture of this message is no longer kept on this computer, so the message was not delivered"
 
+const RECORD_GONE = "its record is gone \u{2014} nothing to revive it from; /clear starts a new session"
+
 function stagedOf(content: json.Value[] | null): stagedImages.StagedImageBlock[] {
   let blocks: stagedImages.StagedImageBlock[] = []
   for (const block of content ?? []) {
     const staged = stagedImages.stagedImageOf(block)
-    if (staged != null) {
-      blocks.push(staged)
+    if (staged == null) {
+      continue
     }
+    blocks.push(staged)
   }
   return blocks
 }
@@ -414,6 +417,10 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
       revivePermanent = rev.reason == "transcript-lost"
     }
   }
+  if (living == null && operatorSpoke) {
+    reviveRefusal = RECORD_GONE
+    revivePermanent = true
+  }
   const reached = living
   if (reached == null || (!liveOnEntry && !workerIdentity.workerPidAlive(reached))) {
     const stopped = reached?.stoppedAt != null
@@ -508,9 +515,10 @@ function heldOpOf(req: ConcourseDispatchRequest): json.Value {
   words.set("priority", req.priority)
   words.set("sentAt", req.sentAt)
   for (const [key, value] of words) {
-    if (value != null) {
-      op.set(key, jsonvalue.text(value))
+    if (value == null) {
+      continue
     }
+    op.set(key, jsonvalue.text(value))
   }
   const seatsMax = launch.seatsMax
   if (seatsMax != null) {
@@ -710,9 +718,10 @@ function requestOfHeld(rec: ConcourseDispatchRecordV1): ConcourseDispatchRequest
   let runnerArgv: string[] = []
   if (argv != null && argv.kind == "list") {
     for (const token of argv.list) {
-      if (token != null && token.kind == "string") {
-        runnerArgv.push(token.string)
+      if (token == null || token.kind != "string") {
+        continue
       }
+      runnerArgv.push(token.string)
     }
   }
   const carried = fields.get("kit")

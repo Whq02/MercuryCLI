@@ -38,12 +38,13 @@ function versionedClangdNames(): string[] {
 }
 
 function findOnPath(names: string[]): string uses files, shell {
-  const path = shell.env("PATH") ?? ""
+  const path = hostEnv.windowVar("PATH") ?? ""
   for (const name of names) {
     const found = programs.resolveProgramInPath(name, path, files.system())
-    if (found != null) {
-      return found
+    if (found == null) {
+      continue
     }
+    return found
   }
   return ""
 }
@@ -53,7 +54,7 @@ function xcrunFindClangd(): string uses files, shell {
     return ""
   }
   try {
-    const out = shell.run("xcrun --find clangd 2>/dev/null </dev/null", 5000)
+    const out = shell.run("xcrun --find clangd 2>/dev/null </dev/null", { timeout: 5000, env: hostEnv.hostEnv("window") })
     const found = out.stdout.trim()
     return out.code == 0 && found != "" && programs.isExecutableFile(found) ? found : ""
   } catch (e: shell.TimedOut) {
@@ -72,7 +73,7 @@ function clangdInstallWords(): string uses files {
 }
 
 door function probeBuiltinClangd(): ClangdProbe uses files, shell {
-  const path = shell.env("PATH") ?? ""
+  const path = hostEnv.windowVar("PATH") ?? ""
   const held = probed
   if (held != null && probedPath == path) {
     return held

@@ -448,11 +448,12 @@ door function shut(id: int) uses network {
     return
   }
   const live = parked.live
-  if (live != null) {
-    let h = live
-    adopt(h, network.taken(wire(h)))
-    release(h)
+  if (live == null) {
+    return
   }
+  let h = live
+  adopt(h, network.taken(wire(h)))
+  release(h)
 }
 
 door function lodge(id: int, live: Held | null, cut: linecut.Cut) {

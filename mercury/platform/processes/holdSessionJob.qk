@@ -15,7 +15,7 @@ function holdSessionJob(): string | null uses files, shell, clock, random {
   }
   sessionJobName.noteOwnSessionJob(name)
   const program = shell.program()
-  shell.detach([program, sessionJobName.HOLD_SESSION_JOB, name], { cwd: paths.dirname(filesPath.style(), program) }) catch {
+  shell.detach([program, sessionJobName.HOLD_SESSION_JOB, name], { cwd: paths.dirname(filesPath.style(), program), env: shell.environ() }) catch {
     return `the process that keeps the job's name did not start (${program})`
   }
   return null
@@ -25,9 +25,10 @@ function endWithWaiters(waitedBy: string): bool uses files, shell, clock, random
   let waiters: int[] = []
   for (const entry of waitedBy.split(";")) {
     const pid = entry == "parent" ? windowsJobs.parentPid() : int(entry)
-    if (pid != null && pid > 0 && !waiters.includes(pid)) {
-      waiters.push(pid)
+    if (pid == null || !(pid > 0) || waiters.includes(pid)) {
+      continue
     }
+    waiters.push(pid)
   }
   let unbound: string[] = []
   let givesBack = false
@@ -55,7 +56,8 @@ function keepSessionJob(name: string | null) uses files, shell {
     return
   }
   const opened = windowsJobs.jobOpen(name).job
-  if (opened != null) {
-    windowsJobs.jobAwaitAlone(opened)
+  if (opened == null) {
+    return
   }
+  windowsJobs.jobAwaitAlone(opened)
 }

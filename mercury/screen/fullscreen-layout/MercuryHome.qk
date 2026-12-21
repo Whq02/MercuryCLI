@@ -90,7 +90,7 @@ function read(model: string, cwd: string): HomeFacts uses files, shell, secrets,
   const tree = spawn git.workingTree(cwd, "normal")
   let memory: string | null = MEMORY_OFF
   if (mnemePaths.isMnemeEnabled()) {
-    entryKnapsack.memoryAtStartForSession("")
+    entryKnapsack.memoryAtStartForSession(null, false)
     const status = entryKnapsack.memoryAtStartStatus()
     memory = status == null ? null : entryKnapsack.memoryAtStartRowWords(status)
   }

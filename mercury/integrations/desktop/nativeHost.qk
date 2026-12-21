@@ -533,9 +533,10 @@ function heldModifiers(held: desktopDriver.DesktopHeld): desktopDriver.DesktopMo
   let out: desktopDriver.DesktopModifier[] = []
   for (const key of held.keys) {
     const modifier = desktopKeys.modifierOf(key)
-    if (modifier != null) {
-      out.push(modifier)
+    if (modifier == null) {
+      continue
     }
+    out.push(modifier)
   }
   return out
 }
@@ -590,9 +591,10 @@ function keyTap(mut held: desktopDriver.DesktopHeld, key: string, modifiers: str
     held.keys.push(modifier)
     pressed.push(modifier)
     outcome = tryKey(modifier, true, false, active)
-    if (outcome != null) {
-      break
+    if (outcome == null) {
+      continue
     }
+    break
   }
   if (outcome == null) {
     const alreadyHeld = held.keys.includes(parsed.key)
@@ -616,9 +618,10 @@ function keyTap(mut held: desktopDriver.DesktopHeld, key: string, modifiers: str
     }
     outcome = outcome ?? released
   }
-  if (outcome != null) {
-    fail HostFault { note: outcome }
+  if (outcome == null) {
+    return
   }
+  fail HostFault { note: outcome }
 }
 
 function click(mut held: desktopDriver.DesktopHeld, at: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) uses files, shell, network fails HostFault {
@@ -650,9 +653,10 @@ function click(mut held: desktopDriver.DesktopHeld, at: desktopDriver.DesktopPoi
     if (down != null) {
       fail HostFault { note: down }
     }
-    if (up != null) {
-      fail HostFault { note: up }
+    if (up == null) {
+      continue
     }
+    fail HostFault { note: up }
   }
 }
 
@@ -699,9 +703,10 @@ function drag(mut held: desktopDriver.DesktopHeld, from: desktopDriver.DesktopPo
   if (failed != null) {
     fail HostFault { note: failed }
   }
-  if (up != null) {
-    fail HostFault { note: up }
+  if (up == null) {
+    return
   }
+  fail HostFault { note: up }
 }
 
 function releaseAll(mut held: desktopDriver.DesktopHeld): desktopDriver.DesktopHeld uses files, shell, network {
@@ -713,9 +718,10 @@ function releaseAll(mut held: desktopDriver.DesktopHeld): desktopDriver.DesktopH
     }
   }
   for (let i = held.keys.length - 1; i >= 0; i -= 1) {
-    if (desktopKeys.modifierOf(held.keys[i]) != null) {
-      order.push(held.keys[i])
+    if (desktopKeys.modifierOf(held.keys[i]) == null) {
+      continue
     }
+    order.push(held.keys[i])
   }
   for (const key of order) {
     if (tryKey(key, false, false, activeWithout(held, desktopKeys.modifierOf(key))) == null) {

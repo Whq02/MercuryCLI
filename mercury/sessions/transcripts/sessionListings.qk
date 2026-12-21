@@ -164,9 +164,10 @@ function enrichSessionListings(allLogs: transcriptEntries.SessionListing[], star
       continue
     }
     const enriched = enrichListing(log, nowMs)
-    if (enriched != null) {
-      logs.push(enriched)
+    if (enriched == null) {
+      continue
     }
+    logs.push(enriched)
   }
   return { logs, nextIndex, readFailures }
 }

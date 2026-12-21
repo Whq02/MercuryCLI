@@ -149,17 +149,19 @@ function fuseScore(command: commands.Command, query: string): float | null {
   }
   for (const value of [...(parts.length > 1 ? parts : []), ...command.aliases.map(alias => alias.toLowerCase())]) {
     const hit = bitapScore(query, value)
-    if (hit != null) {
-      product = product * power(hit, PART_WEIGHT)
-      matched = true
+    if (hit == null) {
+      continue
     }
+    product = product * power(hit, PART_WEIGHT)
+    matched = true
   }
   for (const value of descriptionWords(command.description)) {
     const hit = bitapScore(query, value)
-    if (hit != null) {
-      product = product * power(hit, WORD_WEIGHT)
-      matched = true
+    if (hit == null) {
+      continue
     }
+    product = product * power(hit, WORD_WEIGHT)
+    matched = true
   }
   return matched ? root(product) : null
 }
@@ -253,9 +255,10 @@ function generateCommandSuggestions(input: string, list: commands.Command[], rec
   let ranked: Ranked[] = []
   for (let i = 0; i < visible.length; i += 1) {
     const score = fuseScore(visible[i], query)
-    if (score != null) {
-      ranked.push(rankOf(visible[i], query, score, i))
+    if (score == null) {
+      continue
     }
+    ranked.push(rankOf(visible[i], query, score, i))
   }
   ranked.sort((a, b) => a.score < b.score ? -1 : (a.score > b.score ? 1 : a.order - b.order))
   ranked.sort((a, b) => a.tier != b.tier ? a.tier - b.tier : (a.tieBreak != b.tieBreak ? a.tieBreak - b.tieBreak : (near(a.score, b.score) ? 0 : (a.score < b.score ? -1 : 1))))

@@ -62,9 +62,10 @@ function writeJev(next: Map<string, json.Value>): JevSettings uses files, shell,
   }
   for (const name of ["allowanceUsd", "openrouterAllowanceUsd"]) {
     const usd = money(next.get(name) ?? null)
-    if (usd != null && usd != JEV_DEFAULT_ALLOWANCE_USD) {
-      trimmed.set(name, decimal(usd))
+    if (usd == null || usd == JEV_DEFAULT_ALLOWANCE_USD) {
+      continue
     }
+    trimmed.set(name, decimal(usd))
   }
   const pace = count(next.get("pacePerMinute") ?? null)
   if (pace != null && pace != JEV_DEFAULT_PACE_PER_MINUTE) {

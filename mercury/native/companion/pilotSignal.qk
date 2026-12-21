@@ -59,7 +59,10 @@ door function unmap(view: View, mac: bool) uses shell fails system.Missing {
 }
 
 function close(view: View | null) uses shell, files {
-  if (view != null) { unmap(view, files.system() == "macos") catch {} }
+  if (view == null) {
+    return
+  }
+  unmap(view, files.system() == "macos") catch {}
 }
 
 door function publish(view: View | null): View | null {
@@ -75,7 +78,10 @@ function start(path: string) uses files, shell {
 function stop(path: string) uses files, shell {
   const view = publish(null)
   close(view)
-  if (view != null) { files.remove(path) catch {} }
+  if (view == null) {
+    return
+  }
+  files.remove(path) catch {}
 }
 
 door function point(x: float, y: float) uses shell, clock {
@@ -110,7 +116,10 @@ door function watch(view: View | null) {
 
 door function consumed(time: int) uses shell {
   const view = control
-  if (view != null) { system.setWord(view.address + INPUT_TIME, 8, time) }
+  if (view == null) {
+    return
+  }
+  system.setWord(view.address + INPUT_TIME, 8, time)
 }
 
 door function owns(sample: int, exact: bool): bool uses shell {
@@ -124,7 +133,10 @@ door function owns(sample: int, exact: bool): bool uses shell {
 
 door function requestStop() uses shell {
   const view = control
-  if (view != null) { system.setWord(view.address + 1, 1, 1) }
+  if (view == null) {
+    return
+  }
+  system.setWord(view.address + 1, 1, 1)
 }
 
 door function stopRequested(): bool uses shell {

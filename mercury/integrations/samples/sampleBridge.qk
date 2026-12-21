@@ -38,9 +38,10 @@ function docInputOf(spec: Map<string, json.Value>): json.Value {
   out.set("parts", parts)
   for (const key of ["subtitle", "meta", "verdict", "eyebrow"]) {
     const value = spec.get(key)
-    if (value != null) {
-      out.set(key, value)
+    if (value == null) {
+      continue
     }
+    out.set(key, value)
   }
   return entryCodec.value(out)
 }

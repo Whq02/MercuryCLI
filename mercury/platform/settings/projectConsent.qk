@@ -469,9 +469,10 @@ door function flushProjectConsent() uses files, shell, clock, random, screen {
     }
     for (const at of record.paths.keys()) {
       const consent = record.paths.get(at)
-      if (consent != null && consent.at < 0) {
-        record.paths.set(at, { ...consent, at: clock.now() })
+      if (consent == null || !(consent.at < 0)) {
+        continue
       }
+      record.paths.set(at, { ...consent, at: clock.now() })
     }
     records.set(path, record)
     try {
@@ -511,9 +512,10 @@ function sealedRecord(repository: Repository, listed: string[]): RepositoryConse
       continue
     }
     const text = readText(path)
-    if (text != null) {
-      approve(record, place.at, text)
+    if (text == null) {
+      continue
     }
+    approve(record, place.at, text)
   }
   return record
 }
@@ -703,9 +705,10 @@ function lastProjectApproval(cwd: string): int | null uses files, shell {
     }
     const found = readRecord(place.repository).record
     const consent = found == null ? null : found.paths.get(place.at)
-    if (consent != null && (latest == null || consent.at > latest)) {
-      latest = consent.at
+    if (consent == null || !(latest == null || consent.at > latest)) {
+      continue
     }
+    latest = consent.at
   }
   return latest
 }
@@ -755,7 +758,7 @@ function projectChangeNotices(headless: bool): Notices uses files, shell, clock,
     lines.push(`Project settings approved${itemGap.GAP}they apply now`)
   }
   if (fresh.length > 0) {
-    lines.push(headless ? `Project settings changed${itemGap.GAP}${classCounts(fresh)} not applied${itemGap.GAP}the approved settings were used${itemGap.GAP}approve in a terminal: mercury trust` : `Project settings changed${itemGap.GAP}the approved settings keep applying${itemGap.GAP}approve in another terminal: mercury trust`)
+    lines.push(headless ? `Project settings changed${itemGap.GAP}${classCounts(fresh)} not applied${itemGap.GAP}the approved settings were used${itemGap.GAP}approve in a terminal: ${product.binaryName()} trust` : `Project settings changed${itemGap.GAP}the approved settings keep applying${itemGap.GAP}approve in another terminal: ${product.binaryName()} trust`)
   }
   return { lines, approved }
 }

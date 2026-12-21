@@ -393,10 +393,11 @@ let crossIn = "cpu"
 
 door function release() uses shell {
   const old = cache
-  if (old != null) {
-    computePlan.release(old.core)
-    cache = null
+  if (old == null) {
+    return
   }
+  computePlan.release(old.core)
+  cache = null
 }
 
 door function open(m: tensor.Model): Active | null uses files, shell fails tensor.ModelFault {
@@ -413,7 +414,7 @@ door function open(m: tensor.Model): Active | null uses files, shell fails tenso
       calls[i].width = 32
     }
   }
-  const input: computePlan.Plan = { calls, constants: plan.constants, bytes: plan.bytes, capacity: plan.capacity }
+  const input: computePlan.Plan = { calls, constants: plan.constants, bytes: plan.bytes, capacity: plan.capacity, wrap: { ptr: 0, bytes: 0 } }
   const core = computePlan.compile(input, source(m, false), source(m, true))
   tensor.settle(m)
   if (core == null) { return null }

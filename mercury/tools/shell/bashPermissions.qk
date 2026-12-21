@@ -246,13 +246,14 @@ function rewriteReadOnlyGitCommand(command: string, cwd: string, seat: string, d
       continue
     }
     const script = commandAnalysis.extractShellCScript(simple)
-    if (script != null) {
-      const rewrittenScript = rewriteReadOnlyGitCommand(script, cwd, seat, depth + 1)
-      if (rewrittenScript != script) {
-        let nextArgv = simple.argv.slice(0)
-        nextArgv[2] = rewrittenScript
-        spans.push({ start: node.start, end: node.end, text: bashAst.shellCommandText(nextArgv) })
-      }
+    if (script == null) {
+      continue
+    }
+    const rewrittenScript = rewriteReadOnlyGitCommand(script, cwd, seat, depth + 1)
+    if (rewrittenScript != script) {
+      let nextArgv = simple.argv.slice(0)
+      nextArgv[2] = rewrittenScript
+      spans.push({ start: node.start, end: node.end, text: bashAst.shellCommandText(nextArgv) })
     }
   }
   if (spans.length == 0) {
@@ -449,15 +450,16 @@ function contentRulesReadAsBash(context: permissions.ToolPermissionContext, tool
         }
         const sourceReasons = given == null ? null : given.get(source)
         const ownReason = sourceReasons == null ? null : sourceReasons.get(raw)
-        if (ownReason != null && sourceReasons != null && sourceReasons.get(bashSpelling) == null) {
-          let reasons: Map<string, Map<string, string>> = nextReasons ?? (given ?? new Map())
-          let target: Map<string, string> = reasons.get(source) ?? new Map()
-          if (target.get(bashSpelling) == null) {
-            target.set(bashSpelling, ownReason)
-          }
-          reasons.set(source, target)
-          nextReasons = reasons
+        if (ownReason == null || sourceReasons == null || sourceReasons.get(bashSpelling) != null) {
+          continue
         }
+        let reasons: Map<string, Map<string, string>> = nextReasons ?? (given ?? new Map())
+        let target: Map<string, string> = reasons.get(source) ?? new Map()
+        if (target.get(bashSpelling) == null) {
+          target.set(bashSpelling, ownReason)
+        }
+        reasons.set(source, target)
+        nextReasons = reasons
       }
       out.set(source, projected)
     }
@@ -522,9 +524,10 @@ function startedCommandVerdict(started: StartedCommand[], context: permissions.T
       continue
     }
     const reason = verdict.decisionReason
-    if (reason != null && (reason.type == "rule" || reason.type == "safetyCheck")) {
-      held = { behavior: "ask", message: `${own.message}\n${verdict.message}`, decisionReason: reason }
+    if (reason == null || !(reason.type == "rule" || reason.type == "safetyCheck")) {
+      continue
     }
+    held = { behavior: "ask", message: `${own.message}\n${verdict.message}`, decisionReason: reason }
   }
   return held ?? own
 }
@@ -804,9 +807,10 @@ function astDenyCheck(input: BashInput, context: permissions.ToolPermissionConte
     }
     for (const candidate of candidates) {
       const deny = bashRuleVerdict.matchRules(candidate, context, "deny", "prefix", true)
-      if (deny != null) {
-        return bashRuleVerdict.denyByRule(context, input.command, deny, bashRuleVerdict.matchAllRules(candidate, context, "deny", "prefix", true))
+      if (deny == null) {
+        continue
       }
+      return bashRuleVerdict.denyByRule(context, input.command, deny, bashRuleVerdict.matchAllRules(candidate, context, "deny", "prefix", true))
     }
   }
   return null
@@ -1137,9 +1141,10 @@ function semanticsDenyCheck(input: BashInput, context: permissions.ToolPermissio
   for (const command of commands) {
     for (const candidate of restrictedCommandCandidates(command, 0)) {
       const deny = bashRuleVerdict.matchRules(candidate, context, "deny", "exact", true) ?? bashRuleVerdict.matchRules(candidate, context, "deny", "prefix", true)
-      if (deny != null) {
-        return bashRuleVerdict.denyByRule(context, command.text, deny, bashRuleVerdict.matchAllRules(candidate, context, "deny", "exact", true).concat(bashRuleVerdict.matchAllRules(candidate, context, "deny", "prefix", true)))
+      if (deny == null) {
+        continue
       }
+      return bashRuleVerdict.denyByRule(context, command.text, deny, bashRuleVerdict.matchAllRules(candidate, context, "deny", "exact", true).concat(bashRuleVerdict.matchAllRules(candidate, context, "deny", "prefix", true)))
     }
   }
   return null

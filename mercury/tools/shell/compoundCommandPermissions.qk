@@ -60,16 +60,18 @@ function checkCommandOperatorPermissions(command: string, given: json.Value, per
   const decisionReason: permissions.PermissionDecisionReason = { type: "subcommandResults", reasons }
   for (const segment of reasons.keys()) {
     const result = reasons.get(segment)
-    if (result != null && result.behavior == "deny") {
-      return { behavior: "deny", message: result.message != "" ? result.message : `The command segment "${segment}" was denied.`, decisionReason }
+    if (result == null || result.behavior != "deny") {
+      continue
     }
+    return { behavior: "deny", message: result.message != "" ? result.message : `The command segment "${segment}" was denied.`, decisionReason }
   }
   let results: permissions.PermissionResult[] = []
   for (const segment of reasons.keys()) {
     const result = reasons.get(segment)
-    if (result != null) {
-      results.push(result)
+    if (result == null) {
+      continue
     }
+    results.push(result)
   }
   if (results.every(result => result.behavior == "allow")) {
     return { behavior: "allow", message: "", updatedInput: given, decisionReason }

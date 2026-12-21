@@ -147,7 +147,10 @@ function compileGlobs(globs: string[] | null): FileGlob[] | null {
   let compiled: FileGlob[] = []
   for (const g of globs) {
     const rule = compileGlob(g)
-    if (rule != null) compiled.push(rule)
+    if (rule == null) {
+      continue
+    }
+    compiled.push(rule)
   }
   return compiled
 }

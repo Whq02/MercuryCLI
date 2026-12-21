@@ -299,19 +299,21 @@ function buildBehaviourContract(parts: systemPromptComposer.PromptParts, session
   let raw: BehaviourSection[] = []
   for (const part of parts.staticSections) {
     const text = part.text
-    if (text != null) {
-      raw.push(section("static", part.name, part.cacheClass, text))
+    if (text == null) {
+      continue
     }
+    raw.push(section("static", part.name, part.cacheClass, text))
   }
   for (const text of parts.dynamicBoundary) {
     raw.push(section("boundary", "cache-boundary", "project", text))
   }
   for (let index = 0; index < parts.dynamicResolved.length; index += 1) {
     const text = parts.dynamicResolved[index].text
-    if (text != null) {
-      const spec: systemPromptComposer.ComposerDynamicSpec | null = index < parts.dynamicSpecs.length ? parts.dynamicSpecs[index] : null
-      raw.push(section("dynamic", spec == null ? `dynamic-${index}` : spec.name, spec == null ? "session" : spec.cacheClass, text))
+    if (text == null) {
+      continue
     }
+    const spec: systemPromptComposer.ComposerDynamicSpec | null = index < parts.dynamicSpecs.length ? parts.dynamicSpecs[index] : null
+    raw.push(section("dynamic", spec == null ? `dynamic-${index}` : spec.name, spec == null ? "session" : spec.cacheClass, text))
   }
   for (const part of parts.wrapperSections) {
     raw.push(section("wrapper", part.name, "product", part.text))
@@ -451,15 +453,16 @@ function resolveBehaviourContract(segments: string[]): BehaviourContract {
   }
   for (let tailCount = 1; tailCount <= 3 && segments.length > tailCount; tailCount += 1) {
     const base = registered(contentKey(segments.slice(0, segments.length - tailCount)))
-    if (base != null) {
-      let extra: BehaviourSection[] = []
-      for (const text of segments.slice(segments.length - tailCount)) {
-        const isGitRules = text.startsWith("gitRules:")
-        const isClosing = text == prompts.CHECK_AFTER_CHANGE
-        extra.push({ group: "context", name: isGitRules ? "git-rules" : isClosing ? "closing" : "system-context", scope: "all", owner: GROUP_OWNERS.get("context") ?? "", cacheClass: isGitRules || isClosing ? "project" : "session", text })
-      }
-      return { sections: byCacheClass([...base.sections, ...extra]), digest: base.digest }
+    if (base == null) {
+      continue
     }
+    let extra: BehaviourSection[] = []
+    for (const text of segments.slice(segments.length - tailCount)) {
+      const isGitRules = text.startsWith("gitRules:")
+      const isClosing = text == prompts.CHECK_AFTER_CHANGE
+      extra.push({ group: "context", name: isGitRules ? "git-rules" : isClosing ? "closing" : "system-context", scope: "all", owner: GROUP_OWNERS.get("context") ?? "", cacheClass: isGitRules || isClosing ? "project" : "session", text })
+    }
+    return { sections: byCacheClass([...base.sections, ...extra]), digest: base.digest }
   }
   return contractFromSegments(segments)
 }

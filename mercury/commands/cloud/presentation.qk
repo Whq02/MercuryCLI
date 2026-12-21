@@ -1712,9 +1712,10 @@ function tick(mut s: CloudSession) uses screen, files, shell, clock {
   if (s.ci != null && termDue(s.ci.term, now)) {
     termPaint(s.ci.term, ciStatus(s.ci, termWidth(s.ci.term)))
   }
-  if (s.agent != null && termDue(s.agent.term, now)) {
-    termPaint(s.agent.term, agentStatus(s.agent, termWidth(s.agent.term)))
+  if (s.agent == null || !termDue(s.agent.term, now)) {
+    return
   }
+  termPaint(s.agent.term, agentStatus(s.agent, termWidth(s.agent.term)))
 }
 
 function confirmCi(mut s: CloudSession, plan: CiPlan, ask: Ask | null): bool uses screen, files, shell, clock, network, random, secrets fails hostCosts.Refused | hostVendors.NotYet {

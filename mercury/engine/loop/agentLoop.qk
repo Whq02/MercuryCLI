@@ -78,6 +78,9 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (step == "end") {
         return 1
       }
+      if (step == "halt") {
+        return cut(request, session)
+      }
       makeRequest.flush(request, session, request.history.length)
       const prepared = requestForRound(request, session.rules, state.maxOutputTokensOverride, pruning)
       const asking = prepared.asking
@@ -102,9 +105,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       }
       const permit = modelSeat.take(request, session)
       if (permit == null) {
-        request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), false))], at: clock.now() })
-        crew.spoken(session.crew, request.history)
-        return 130
+        return cut(request, session)
       }
       if ((request.seat ?? "") == "") {
         forkedAgent.recordSentRequest(processState.getSessionId(), asking)
@@ -153,9 +154,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
           }
         }
         if (crew.halted(request.seat ?? "")) {
-          request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), false))], at: clock.now() })
-          crew.spoken(session.crew, request.history)
-          return 130
+          return cut(request, session)
         }
         const stopped = partial.length > 0 && apiErrorRows.isContinuableStreamFaultText(fault.message) ? streamFaultStopped(request, session, state, partial, fault.message) : null
         if (stopped == "") {
@@ -200,7 +199,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       makeRequest.flush(request, session, request.history.length)
       if (turn.watched) end.replied(turn, said, reply.stop, reply.usage)
       runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, said, reply.usage, reply.stop, clock.now())
-      crew.replied(session.crew, reply, request.model)
+      crew.charged(session.crew.name, reply, request.model, true)
       crew.spoken(session.crew, request.history, reply.parts)
       const halted = crew.halted(request.seat ?? "")
       const over = halted ? null : budgetGuard.closing(session.crew.name == crew.LEAD, crew.configOf(request.seat ?? "")?.maxTurns, turnCount, clock.now(), processState.getTotalCostUSD())
@@ -235,9 +234,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       const guarded = loopGuard.closeRound(seat, roundID, seat != "" || noToolReply.runLeftAlone(""), loopGuard.isLoopGuardStopEnabled())
       if (results.length == 0) {
         if (halted) {
-          request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), false))], at: clock.now() })
-          crew.spoken(session.crew, request.history)
-          return 130
+          return cut(request, session)
         }
         const settled = noToolReply.noToolReply(request, session, state, reply, turnId, refused)
         if (settled.kind == "end") {
@@ -346,6 +343,12 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
 }
 
 type RoundRequest = { asking: dialog.Request, receipt: dialog.Part | null, notice: string }
+
+function cut(mut request: dialog.Request, session: chat.Session): int uses files, clock {
+  request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), false))], at: clock.now() })
+  crew.spoken(session.crew, request.history)
+  return 130
+}
 
 function requestForRound(request: dialog.Request, rules: string, override: int | null, pruning: bool): RoundRequest uses files, shell, clock, screen, random, secrets {
   let asking = request

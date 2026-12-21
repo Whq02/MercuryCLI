@@ -48,7 +48,7 @@ function summariseForFold(s: summarise.Summariser, n: SummaryNeeds): Summarised 
     return { splitRounds, response, rawSummary: summaryCheck.validateSummary(response, steps.instructed), input: summaryInput, proseSkipped: null, proseSkippedReceipt: null }
   } catch (e: foldLimits.Failed) {
     if (!ladder.foldLadderExhausted(e.message) || crew.halted(s.seat)) {
-      fail foldLimits.Failed { message: e.message, cause: e.cause }
+      fail e
     }
     return { splitRounds, response: null, rawSummary: "", input: summaryInput, proseSkipped: ladder.proseSkippedLine(e.message, steps.unsectioned), proseSkippedReceipt: ladder.proseSkippedNote(e.message) }
   }

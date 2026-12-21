@@ -46,9 +46,10 @@ function verboseGroupView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, gr
         rows.push(`    ${line}`)
       }
     }
-    if (shellHint != null && call.id == shellId) {
-      rows.push(`      ${shellHint}`)
+    if (shellHint == null || call.id != shellId) {
+      continue
     }
+    rows.push(`      ${shellHint}`)
   }
   return rows
 }

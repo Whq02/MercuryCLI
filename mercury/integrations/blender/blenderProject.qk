@@ -159,7 +159,7 @@ function locateBlender(): BlenderCensus uses files, shell {
     }
     return { blender: null, pinError: `MERCURY_BLENDER_BIN is set to ${pin}, which does not exist` }
   }
-  const onPath = which.whichSync("blender")
+  const onPath = which.whichSync("blender", "window")
   if (onPath != null) {
     return { blender: { path: onPath, source: "path" }, pinError: null }
   }
@@ -214,7 +214,7 @@ function probeBlenderVersion(bin: string): VersionProbe uses files, shell, clock
   }
   let result: VersionProbe = { version: null, reason: null }
   try {
-    const ran = shell.run([bin, "--version"], { timeout: VERSION_PROBE_TIMEOUT_MS })
+    const ran = shell.run([bin, "--version"], { timeout: VERSION_PROBE_TIMEOUT_MS, env: hostEnv.hostEnv("window") })
     const firstLine = ran.stdout.split("\n")[0]
     const m = regex.find(VERSION_LINE, firstLine, 0)
     const version = m == null ? null : regex.group(m, firstLine, 1)

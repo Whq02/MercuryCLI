@@ -99,9 +99,10 @@ function takenAfter(taken: string[], commands: QueuedCommand[]): string[] {
   let kept = [...taken]
   for (const cmd of commands) {
     const uuid = cmd.uuid
-    if (uuid != null) {
-      kept.push(uuid)
+    if (uuid == null) {
+      continue
     }
+    kept.push(uuid)
   }
   return kept.length > TAKEN_MEMORY ? kept.slice(kept.length - TAKEN_MEMORY) : kept
 }
@@ -166,7 +167,10 @@ door function queuedOperatorLines(): OperatorCommand[] {
   let lines: OperatorCommand[] = []
   for (const cmd of queue) {
     const line = asOperator(cmd)
-    if (line != null) lines.push(line)
+    if (line == null) {
+      continue
+    }
+    lines.push(line)
   }
   return lines
 }
@@ -265,10 +269,11 @@ door function rekeyCommandQueueToSession(sessionId: string | null, landing: bool
   }
   queue = []
   const returning = parkedQueues.get(nextKey)
-  if (returning != null) {
-    parkedQueues.delete(nextKey)
-    queue = [...queue, ...returning]
+  if (returning == null) {
+    return
   }
+  parkedQueues.delete(nextKey)
+  queue = [...queue, ...returning]
 }
 
 door function logOperation(operation: messageQueueTypes.QueueOperation, cmd: QueuedCommand, now: int, reason?: "lost") from restartCarry {
@@ -402,13 +407,14 @@ door function dequeueOperatorLine(now: int): OperatorCommand | null {
   for (let i = 0; i < queue.length; i += 1) {
     const cmd = queue[i]
     const line = asOperator(cmd)
-    if (line != null && !(wordsWaitForTurnEnd && cmd.waitsForTurnEnd == true)) {
-      queue = [...queue.slice(0, i), ...queue.slice(i + 1)]
-      logOperation("dequeue", cmd, now)
-      takenUuids = takenAfter(takenUuids, [cmd])
-      unreadLedger.consumeNotices(noticeKeysOf([cmd]), now)
-      return line
+    if (line == null || (wordsWaitForTurnEnd && cmd.waitsForTurnEnd == true)) {
+      continue
     }
+    queue = [...queue.slice(0, i), ...queue.slice(i + 1)]
+    logOperation("dequeue", cmd, now)
+    takenUuids = takenAfter(takenUuids, [cmd])
+    unreadLedger.consumeNotices(noticeKeysOf([cmd]), now)
+    return line
   }
   return null
 }
@@ -541,12 +547,13 @@ door function popLastEditable(now: int): OperatorCommand | null {
   for (let i = queue.length - 1; i >= 0; i -= 1) {
     const cmd = queue[i]
     const line = asOperator(cmd)
-    if (line != null) {
-      queue = [...queue.slice(0, i), ...queue.slice(i + 1)]
-      logOperation("remove", cmd, now)
-      unreadLedger.retireNotices(noticeKeysOf([cmd]), "taken back before a turn read it", now)
-      return line
+    if (line == null) {
+      continue
     }
+    queue = [...queue.slice(0, i), ...queue.slice(i + 1)]
+    logOperation("remove", cmd, now)
+    unreadLedger.retireNotices(noticeKeysOf([cmd]), "taken back before a turn read it", now)
+    return line
   }
   return null
 }
@@ -576,6 +583,10 @@ function isHeldNotice(cmd: QueuedCommand): bool {
 
 function isOperatorLine(cmd: QueuedCommand): bool {
   return cmd.value.kind == "operator" && cmd.isMeta != true
+}
+
+function wakes(cmd: QueuedCommand): bool {
+  return cmd.value.kind == "notice" && cmd.origin != "outside-report" && !isHostNotice(cmd) && (cmd.ridesNextWords != true || isHeldNotice(cmd))
 }
 
 function isHostNotice(cmd: QueuedCommand): bool {

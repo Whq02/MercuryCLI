@@ -123,9 +123,10 @@ function selectRelease(releases: ChannelRelease[], installed: PrivateVersion, ta
   let candidates: ByTag[] = []
   for (const r of releases) {
     const v = parsePrivateTag(r.tagName)
-    if (v != null && !r.isDraft) {
-      candidates.push({ version: v, release: r })
+    if (v == null || r.isDraft) {
+      continue
     }
+    candidates.push({ version: v, release: r })
   }
   if (candidates.length == 0) {
     return { state: "no-releases" }

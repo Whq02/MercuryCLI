@@ -100,9 +100,10 @@ function parseRocmVramBytes(text: string | null): Card | null {
       } else if (value != null && value.kind == "int" && value.int > 0) {
         bytes = value.int
       }
-      if (bytes != null) {
-        total += Math.round(bytes)
+      if (bytes == null) {
+        continue
       }
+      total += Math.round(bytes)
     }
   }
   return total > 0 ? { name: "AMD GPU", totalBytes: total } : null

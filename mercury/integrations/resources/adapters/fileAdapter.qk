@@ -14,9 +14,10 @@ function resolveFile(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Re
   const candidates = referencePaths.fileReferenceCandidates(ref.id, ctx.cwd)
   for (const candidate of candidates) {
     const secret = protectedPaths.mercurySecretPath(candidate, ctx.cwd)
-    if (secret != null) {
-      return resourceContracts.missing("unavailable", prompts.resourceSecretPath(candidate, secret))
+    if (secret == null) {
+      continue
     }
+    return resourceContracts.missing("unavailable", prompts.resourceSecretPath(candidate, secret))
   }
   let abs = candidates[0]
   let info: files.Stat | null = null

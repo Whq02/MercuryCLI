@@ -38,9 +38,10 @@ function admissionBegan(mut s: State) {
 
 function admissionEnded(mut s: State, refusal: string | null) {
   s.admitting = false
-  if (refusal != null) {
-    s.refusedAdmission = refusal
+  if (refusal == null) {
+    return
   }
+  s.refusedAdmission = refusal
 }
 
 function factsArrive(mut s: State, atMs: int): bool {
@@ -63,11 +64,12 @@ function runnerReported(mut s: State, runner: seatProjections.RunnerStateFactV1 
 }
 
 function sendDelivered(mut s: State, now: int) {
-  if (s.refusedAdmission != null) {
-    s.refusedAdmission = null
-    if (s.awaitingRunnerFacts) {
-      s.openedAtMs = now
-    }
+  if (s.refusedAdmission == null) {
+    return
+  }
+  s.refusedAdmission = null
+  if (s.awaitingRunnerFacts) {
+    s.openedAtMs = now
   }
 }
 

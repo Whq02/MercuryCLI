@@ -29,11 +29,12 @@ door function begin(seat: string, history: dialog.Turn[]) {
   }
   const pending = typed
   typed = null
-  if (pending != null && history.length > 0) {
-    const parts = history[history.length - 1].parts
-    if (parts.some(part => part.kind == "text" && part.text == pending.echo) && parts.some(part => part.kind == "text" && part.meta == true && part.text == pending.body)) {
-      active.set(seat, pending.effect)
-    }
+  if (pending == null || !(history.length > 0)) {
+    return
+  }
+  const parts = history[history.length - 1].parts
+  if (parts.some(part => part.kind == "text" && part.text == pending.echo) && parts.some(part => part.kind == "text" && part.meta == true && part.text == pending.body)) {
+    active.set(seat, pending.effect)
   }
 }
 

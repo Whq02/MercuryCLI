@@ -86,9 +86,10 @@ function expandedDoors(models: modelPickerChoice.ModelChoice[], no1m: bool): Map
   let full: Map<string, modelPickerChoice.ModelChoice[]> = new Map()
   for (const model of models) {
     const door = model.expand
-    if (door != null && !full.has(door.group)) {
-      full.set(door.group, expandRowsOf(door.group, no1m))
+    if (door == null || full.has(door.group)) {
+      continue
     }
+    full.set(door.group, expandRowsOf(door.group, no1m))
   }
   return full
 }
@@ -168,9 +169,10 @@ function recentOf(ledger: Map<string, modelUseLedger.ModelUseRecord>): Map<strin
   let recentAt: Map<string, int> = new Map()
   for (const [family, record] of ledger) {
     const group = pickerHeadings.groupOfFamily(family)
-    if (group != null) {
-      recentAt.set(group, record.at)
+    if (group == null) {
+      continue
     }
+    recentAt.set(group, record.at)
   }
   return recentAt
 }

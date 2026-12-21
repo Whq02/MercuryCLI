@@ -51,9 +51,10 @@ door function stateOf(id: int): ChildState | null {
 
 door function startedAs(id: int, pid: int) {
   const found = children.get(id)
-  if (found != null) {
-    children.set(id, { ...found, started: true, pid })
+  if (found == null) {
+    return
   }
+  children.set(id, { ...found, started: true, pid })
 }
 
 door function takeOutbox(id: int): string[] {
@@ -67,17 +68,19 @@ door function takeOutbox(id: int): string[] {
 
 door function faulted(id: int, words: string) {
   const found = children.get(id)
-  if (found != null && found.fault == null) {
-    children.set(id, { ...found, fault: words })
+  if (found == null || found.fault != null) {
+    return
   }
+  children.set(id, { ...found, fault: words })
 }
 
 door function stderrHeard(id: int, chunk: string) {
   const found = children.get(id)
-  if (found != null) {
-    const ring = found.stderrRing + chunk
-    children.set(id, { ...found, stderrRing: ring.length > STDERR_TAIL_BYTES ? ring.slice(ring.length - STDERR_TAIL_BYTES) : ring })
+  if (found == null) {
+    return
   }
+  const ring = found.stderrRing + chunk
+  children.set(id, { ...found, stderrRing: ring.length > STDERR_TAIL_BYTES ? ring.slice(ring.length - STDERR_TAIL_BYTES) : ring })
 }
 
 door function settledAs(id: int, code: int | null, reason: string | null): ExitListener[] {
@@ -124,10 +127,11 @@ door function onLine(id: int, listener: LineListener): int {
 
 door function offLine(id: int, token: int) {
   const found = children.get(id)
-  if (found != null) {
-    found.lineListeners.delete(token)
-    children.set(id, found)
+  if (found == null) {
+    return
   }
+  found.lineListeners.delete(token)
+  children.set(id, found)
 }
 
 door function listenExit(id: int, listener: ExitListener): int {
@@ -142,10 +146,11 @@ door function listenExit(id: int, listener: ExitListener): int {
 
 door function offExit(id: int, token: int) {
   const found = children.get(id)
-  if (found != null) {
-    found.exitListeners.delete(token)
-    children.set(id, found)
+  if (found == null) {
+    return
   }
+  found.exitListeners.delete(token)
+  children.set(id, found)
 }
 
 door function stderrTail(id: int): string {
@@ -183,31 +188,25 @@ function deliverLine(id: int, line: string) uses files, shell, screen, network, 
   }
 }
 
-function realNdjsonChild(cmd: string, args: string[], cwd: string | null, env: Map<string, string> | null): int uses files, shell, screen, network, clock, random, secrets {
+function realNdjsonChild(cmd: string, args: string[], cwd: string | null, env: Map<string, string>): int uses files, shell, screen, network, clock, random, secrets {
   const id = opened(cmd)
   launched(id, cmd, args, cwd, env)
   return id
 }
 
-door function launched(id: int, cmd: string, args: string[], cwd: string | null, env: Map<string, string> | null) uses files, shell, screen, network, clock, random, secrets {
+door function launched(id: int, cmd: string, args: string[], cwd: string | null, env: Map<string, string>) uses files, shell, screen, network, clock, random, secrets {
   jobs.kept(spawn pump(id, cmd, args, cwd, env))
 }
 
-function started(cmd: string, args: string[], cwd: string | null, env: Map<string, string> | null): int uses shell fails shell.NotStarted {
+function started(cmd: string, args: string[], cwd: string | null, env: Map<string, string>): int uses shell fails shell.NotStarted {
   const argv = [cmd].concat(args)
-  if (cwd != null && env != null) {
+  if (cwd != null) {
     return shell.start(argv, { cwd, env })
   }
-  if (cwd != null) {
-    return shell.start(argv, { cwd })
-  }
-  if (env != null) {
-    return shell.start(argv, { env })
-  }
-  return shell.start(argv)
+  return shell.start(argv, { env })
 }
 
-function pump(id: int, cmd: string, args: string[], cwd: string | null, env: Map<string, string> | null): int uses files, shell, screen, network, clock, random, secrets {
+function pump(id: int, cmd: string, args: string[], cwd: string | null, env: Map<string, string>): int uses files, shell, screen, network, clock, random, secrets {
   const child = started(cmd, args, cwd, env) catch (e: shell.NotStarted) {
     note(`[crew/ndjsonChild:${cmd}] child error: spawn ${cmd} ENOENT`)
     settle(id, null, `spawn ${cmd} ENOENT`)
@@ -365,9 +364,10 @@ door function watchOf(id: int): Watch | null {
 
 door function watchSettled(id: int, result: LineAwait) {
   const found = watches.get(id)
-  if (found != null && found.result == null) {
-    watches.set(id, { ...found, result })
+  if (found == null || found.result != null) {
+    return
   }
+  watches.set(id, { ...found, result })
 }
 
 door function watchMalformed(id: int): int {

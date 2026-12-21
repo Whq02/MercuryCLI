@@ -74,11 +74,12 @@ function getChangedFiles(seat: string): contextCapsule.Raw[] uses files, shell, 
       continue
     }
     const read = readAgain(seat, moved)
-    if (read != null && read.type == "text") {
-      const snippet = editMatching.getSnippetForTwoFileDiff(previous.content, read.file.content, max(1, previous.offset ?? 1))
-      if (snippet != "") {
-        notes.push({ type: "edited_text_file", text: attachmentText.reminder(attachmentNotes.editedTextFile(moved.path, snippet)), fields: wirecore.parse(json.stringify({ filename: moved.path, snippet })) })
-      }
+    if (read == null || read.type != "text") {
+      continue
+    }
+    const snippet = editMatching.getSnippetForTwoFileDiff(previous.content, read.file.content, max(1, previous.offset ?? 1))
+    if (snippet != "") {
+      notes.push({ type: "edited_text_file", text: attachmentText.reminder(attachmentNotes.editedTextFile(moved.path, snippet)), fields: wirecore.parse(json.stringify({ filename: moved.path, snippet })) })
     }
   }
   return notes

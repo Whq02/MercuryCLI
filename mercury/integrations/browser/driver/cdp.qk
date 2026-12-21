@@ -78,15 +78,16 @@ function callWithin(mut w: sessionShapes.World, h: int, session: string, method:
     }
     checkLife(w)
     const got = pumpFor(w, at, now + SLICE < until ? now + SLICE : until, id)
-    if (got != null) {
-      const error = field(got, "error")
-      if (error != null) {
-        const message = text(error, "message")
-        const data = text(error, "data")
-        fail Protocol { method, message: prompts.browserDriverProtocolError(method, message, data) }
-      }
-      return field(got, "result")
+    if (got == null) {
+      continue
     }
+    const error = field(got, "error")
+    if (error != null) {
+      const message = text(error, "message")
+      const data = text(error, "data")
+      fail Protocol { method, message: prompts.browserDriverProtocolError(method, message, data) }
+    }
+    return field(got, "result")
   }
   return null
 }
@@ -123,15 +124,16 @@ function callSoft(mut w: sessionShapes.World, h: int, session: string, method: s
     checkLife(w)
     const next = !checked && soft < until ? soft : until
     const got = pumpFor(w, at, now + SLICE < next ? now + SLICE : next, id)
-    if (got != null) {
-      const error = field(got, "error")
-      if (error != null) {
-        const message = text(error, "message")
-        const data = text(error, "data")
-        fail Protocol { method, message: prompts.browserDriverProtocolError(method, message, data) }
-      }
-      return { got: field(got, "result"), abandoned: false }
+    if (got == null) {
+      continue
     }
+    const error = field(got, "error")
+    if (error != null) {
+      const message = text(error, "message")
+      const data = text(error, "data")
+      fail Protocol { method, message: prompts.browserDriverProtocolError(method, message, data) }
+    }
+    return { got: field(got, "result"), abandoned: false }
   }
   return { got: null, abandoned: false }
 }

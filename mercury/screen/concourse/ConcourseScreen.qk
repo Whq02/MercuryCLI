@@ -342,6 +342,9 @@ function liveComposerGate(b: Board, sel: contracts.ConcourseRowV1 | null): strin
   if (sel.state == "attached") {
     return "with you \u{2014} type in its own chat"
   }
+  if (controlManifest.boardSelectionClassOf(sel) == "windowed") {
+    return "open in another window \u{2014} type in its own chat"
+  }
   if (sel.state == "stopped") {
     return `stopped \u{2014} nothing listens; ${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} archives it`
   }
@@ -555,9 +558,10 @@ function mirrorOf(b: Board, sel: contracts.ConcourseRowV1, workspace: string, fo
   const effortLabel = sel.effortLabel ?? (peekFacts == null ? null : b.snapshot.effortLabel)
   let facts = [sel.projectLabel]
   for (const f of [modelLabel, effortLabel]) {
-    if (f != null && f.length > 0) {
-      facts.push(f)
+    if (f == null || !(f.length > 0)) {
+      continue
     }
+    facts.push(f)
   }
   const mirror: SessionMirror.Mirror = {
     sessionId: sel.sessionId,
@@ -775,7 +779,7 @@ function paintCompact(mut b: Board, rows: contracts.ConcourseRowV1[], cols: int,
   }
   const composer: ConcourseStrips.Composer = { width: max(0, geo.live.inner - 2), bandRows: geo.composerBand, focused: b.region == "live", draft: b.liveDraft, pending: false, note: null, restHint: door ? compactBoard.COMPACT_DOOR_REST_HINT : gate == "" && sel != null ? `message ${sel.title}` : "", contextLine: null, composerNote: null, keysHint: "", minimal: false, foot: false, termRows, caretOn: ((now / 530) % 2) == 0 }
   const doorShown = b.doorNoteAt > 0 && now - b.doorNoteAt < compactBoard.COMPACT_DOOR_NOTE_MS && b.doorCtx == doorContext(b)
-  const view: CompactConcourse.Compact = { cols, rows: termRows, region: b.region, sessionRows: rows, selectedId: b.boardSel, filtering: b.filtering, filter: b.filter, reduced: b.reduced, liveDraftHeld: b.liveDraft.text.trim().length > 0, verbsFire: b.region != "live" || b.liveDraft.text.length == 0, note, composerNote: doorShown ? compactBoard.COMPACT_DOOR_NOTE : null, newSession: !b.reduced, hover: b.hover, glyphs: glyphsOf(b, now), geo, mirror: drawn.ok ? drawn.value.rows : [], composer: geo.composerRows > 0 ? ConcourseStrips.ConcourseComposer(composer, b.system, t, theme) : [] }
+  const view: CompactConcourse.Compact = { cols, rows: termRows, region: b.region, sessionRows: rows, selectedId: b.boardSel, filtering: b.filtering, filter: b.filter, reduced: b.reduced, liveDraftHeld: b.liveDraft.text.trim().length > 0, verbsFire: (b.region != "live" || b.liveDraft.text.length == 0) && rowControlRefusal(b, sel) == "", note, composerNote: doorShown ? compactBoard.COMPACT_DOOR_NOTE : null, newSession: !b.reduced, hover: b.hover, glyphs: glyphsOf(b, now), geo, mirror: drawn.ok ? drawn.value.rows : [], composer: geo.composerRows > 0 ? ConcourseStrips.ConcourseComposer(composer, b.system, t, theme) : [] }
   return CompactConcourse.CompactConcourse(view, t)
 }
 
@@ -925,7 +929,28 @@ function settleSessionPick(mut b: Board, s: SessionPicker.SessionPick, target: R
   rebuild(b, now)
 }
 
-function openSessionPick(mut b: Board, sel: contracts.ConcourseRowV1) uses files, shell, clock, random, screen, secrets {
+function pickerReads(b: Board): bool {
+  const session = b.sessionPick
+  return DefaultPicker.reads(b.defaultPick) || (session != null && DefaultPicker.reads(session.pick))
+}
+
+function caughtPickers(mut b: Board) uses files, shell {
+  const picker = b.defaultPick
+  if (picker != null) {
+    let held = picker
+    DefaultPicker.caught(held)
+    b.defaultPick = held
+  }
+  const session = b.sessionPick
+  if (session == null) {
+    return
+  }
+  let pick = session.pick
+  DefaultPicker.caught(pick)
+  b.sessionPick = { ...session, pick }
+}
+
+function openSessionPick(mut b: Board, sel: contracts.ConcourseRowV1) uses files, shell, network, clock, random, screen, secrets {
   const peek = b.snapshot.peek
   b.rowPick = { kind: "model", sessionId: sel.sessionId, title: sel.title, at: 0 }
   b.sessionPick = SessionPicker.open(sel.modelId ?? null, sel.effortLabel ?? (peek != null && peek.sessionId == sel.sessionId ? b.snapshot.effortLabel : null), defaultPickerSlot(b, boardCols(), screen.rows()))
@@ -1121,10 +1146,11 @@ function birthLanded(mut b: Board, launched: launchControls.Launched, split: boo
 
 function seatWaitLanded(mut b: Board, now: int) uses files, shell, network, clock, random, screen, secrets {
   const born = bornSession.seatWaitLanded()
-  if (born != null) {
-    const split = splitFrameStands()
-    birthLanded(b, launchControls.landed(born, split), split, now)
+  if (born == null) {
+    return
   }
+  const split = splitFrameStands()
+  birthLanded(b, launchControls.landed(born, split), split, now)
 }
 
 function openRecord(mut b: Board, record: string, dir: string) {
@@ -1211,9 +1237,10 @@ function historyLanded(mut b: Board, now: int) {
   const held = open.at < open.entries.length ? entries.findIndex(e => e.sessionId == open.entries[open.at].sessionId) : -1
   b.olderList = { ...open, entries, at: held >= 0 ? held : min(open.at, max(0, entries.length - 1)), pending: read.pending }
   const notice = read.notice
-  if (notice != null && read.pending == 0) {
-    b.note = { tone: "warning", text: notice }
+  if (notice == null || read.pending != 0) {
+    return
   }
+  b.note = { tone: "warning", text: notice }
 }
 
 function openPrune(mut b: Board, open: OlderList, now: int) uses files, shell, clock, random {
@@ -1265,6 +1292,11 @@ function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId:
       return
     }
     const pick = open.entries[max(0, min(open.entries.length - 1, open.at))]
+    const refused = transcriptReader.refusal(pick.transcriptPath)
+    if (refused != "") {
+      noteControl(b, "board:open", { state: "refused", reason: refused })
+      return
+    }
     b.olderList = null
     openRecord(b, pick.transcriptPath, open.all ? "" : sessionId.slice(concourseSnapshot.OLDER_CHATS_ROW_PREFIX.length))
     return
@@ -1292,6 +1324,11 @@ function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId:
   if (row != null && parked) {
     const record = row.transcriptPath
     if (record != null) {
+      const refused = transcriptReader.refusal(record)
+      if (refused != "") {
+        noteControl(b, "board:open", { state: "refused", reason: refused })
+        return
+      }
       Chat.showOpening(record)
       openRecord(b, record, row.workspaceDir ?? "")
       return
@@ -1422,6 +1459,7 @@ function rowControlRefusal(b: Board, sel: contracts.ConcourseRowV1 | null): stri
     "parked" => `parked${itemGap.GAP}\u{21b5} brings it back`,
     "queued" => `queued${itemGap.GAP}m queues a message${itemGap.GAP}${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} withdraws`,
     "attached" => "with you \u{2014} its own chat carries the controls",
+    "windowed" => "open in another window \u{2014} its own chat carries the controls",
     "stopped" => `stopped \u{2014} ${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} archives it`,
     "door" => "a door \u{2014} \u{21b5} is its move",
     "none" => "no session selected",
@@ -1860,7 +1898,9 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
     return true
   }
   if (plainText(key, "r")) {
-    if (sel != null && !sel.sessionId.startsWith("dispatch:") && sel.door == null && !sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+    if (controlManifest.boardSelectionClassOf(sel) == "windowed") {
+      noteControl(b, `board:row-control:${b.boardSel ?? "none"}`, { state: "refused", reason: rowControlRefusal(b, sel) })
+    } else if (sel != null && !sel.sessionId.startsWith("dispatch:") && sel.door == null && !sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
       b.composeContext = { kind: "rename", obligationId: "", sessionId: sel.sessionId, title: sel.title }
       b.region = "live"
     }
@@ -2024,9 +2064,14 @@ function drainQueuedStack(dispatchId: string, sessionId: string, now: int) uses 
 function openQueuedRoom(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId: string, now: int) uses files, shell, screen, network, clock, random, secrets {
   const row = rows.find(r => r.sessionId == sessionId)
   const dispatchId = sessionId.slice(9)
-  const admitted = SessionWaitingRoom.SessionWaitingRoom(dispatchId, row?.title ?? "queued session", row?.projectLabel ?? "", b.system, b.newlineShift, b.motion)
+  const left = SessionWaitingRoom.SessionWaitingRoom(dispatchId, row?.title ?? "queued session", row?.projectLabel ?? "", b.system, b.newlineShift, b.motion)
   b.previous = null
   b.reader = keys.start(PASTE)
+  if (left.quit) {
+    b.landing = { kind: "quit", record: "", dir: "" }
+    return
+  }
+  const admitted = left.admitted
   if (admitted == null) {
     rebuild(b, clock.now())
     return
@@ -2481,7 +2526,7 @@ function pumped(mut b: Board, now: int) uses files, shell, screen, network, cloc
   }
 }
 
-function reopenedPicker(mut b: Board) uses files, shell, clock, random, screen, secrets {
+function reopenedPicker(mut b: Board) uses files, shell, network, clock, random, screen, secrets {
   const picker = signInPicker.consumeSignInPickerReturn()
   if (picker == null) {
     return
@@ -2491,9 +2536,10 @@ function reopenedPicker(mut b: Board) uses files, shell, clock, random, screen, 
     return
   }
   const row = sessionRowsOf(boardGroups(b)).find(r => r.sessionId == picker.sessionId)
-  if (row != null) {
-    openSessionPick(b, row)
+  if (row == null) {
+    return
   }
+  openSessionPick(b, row)
 }
 
 function warm(chatPresent: bool) uses files, shell, clock, random, screen, secrets {
@@ -2566,12 +2612,15 @@ function boardKeys(wait: int): string | null uses files, screen, clock {
   return screen.keys(max(0, left))
 }
 
-function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, network, clock, random, secrets {
+function ConcourseScreen(chatPresent: bool, refused: string = ""): Landing uses files, shell, screen, network, clock, random, secrets {
   const entry = takeEntry()
   const host = processState.getSessionId()
   const ready = entry.preview
   const hit = ready != null && matches(ready, host, chatPresent) ? ready : null
   let b = hit == null ? start(clock.now(), host, entry.last, null, chatPresent) : hit.board
+  if (refused != "") {
+    noteControl(b, "board:open", { state: "refused", reason: refused })
+  }
   reopenedPicker(b)
   if (hit != null && b.defaultPick == null && b.sessionPick == null) {
     liveTiles.beginFrame()
@@ -2597,7 +2646,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
     }
     const now = clock.now()
     const ahead = keyCarry.take()
-    const settled = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" || b.reading != 0 || olderHistory.busy() || workerModels.heldRegistryReading() || rowControls.controlsRunning() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : motionGovernor.nextIdleFrame(b.motion, true, now, liveGlyphs.WORK_TICK_MS, TICK * 6)
+    const settled = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" || b.reading != 0 || pickerReads(b) || olderHistory.busy() || workerModels.heldRegistryReading() || rowControls.controlsRunning() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : motionGovernor.nextIdleFrame(b.motion, true, now, liveGlyphs.WORK_TICK_MS, TICK * 6)
     storesMoved(now)
     const moved = storeMoveWait(now)
     const wait = moved < 0 ? settled : min(settled, moved)
@@ -2635,10 +2684,11 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       if (b.liveDraft.text != draftBefore || b.markedIds.join("\n") != marksBefore) {
         b.broadcastArmed = false
       }
-      if (b.landing != null) {
-        keyCarry.keep(found.slice(i + 1))
-        break
+      if (b.landing == null) {
+        continue
       }
+      keyCarry.keep(found.slice(i + 1))
+      break
     }
     if (b.landing != null) {
       break
@@ -2683,6 +2733,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       }
     }
     if (b.landing == null) {
+      caughtPickers(b)
       paint(b, clock.now())
       if (found.length == 0) {
         workerModels.refreshHeldRegistry()

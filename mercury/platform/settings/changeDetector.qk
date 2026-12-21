@@ -330,9 +330,10 @@ function initialize() uses files, shell, clock {
       continue
     }
     const path = settings.getSettingsFilePathForSource(source)
-    if (path != null && path != "") {
-      targets.push({ path, source })
+    if (path == null || path == "") {
+      continue
     }
+    targets.push({ path, source })
   }
   const candidate = managedPath.getManagedSettingsDropInDir()
   let dir: string | null = null

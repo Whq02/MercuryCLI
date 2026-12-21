@@ -97,16 +97,18 @@ door function pendingCount(): int {
 
 door function known(requestId: string) {
   const ask = pending.get(requestId)
-  if (ask != null) {
-    pending.set(requestId, { ...ask, heldUnknown: false })
+  if (ask == null) {
+    return
   }
+  pending.set(requestId, { ...ask, heldUnknown: false })
 }
 
 door function obliged(requestId: string, obligationId: string) {
   const ask = pending.get(requestId)
-  if (ask != null) {
-    pending.set(requestId, { ...ask, obligationId })
+  if (ask == null) {
+    return
   }
+  pending.set(requestId, { ...ask, obligationId })
 }
 
 door function rememberRetired(requestId: string, cause: string) {
@@ -147,9 +149,10 @@ door function settledCloudSeat(requestId: string, answer: json.Value): PendingCl
 
 door function knownCloudSeat(requestId: string) {
   const ask = pendingCloudSeat.get(requestId)
-  if (ask != null) {
-    pendingCloudSeat.set(requestId, { ...ask, heldUnknown: false })
+  if (ask == null) {
+    return
   }
+  pendingCloudSeat.set(requestId, { ...ask, heldUnknown: false })
 }
 
 door function allCloudSeat(): PendingCloudSeatAsk[] {
@@ -188,9 +191,10 @@ function readGitInitAsks(): Map<string, string> uses files, shell {
       return out
     }
     for (const [key, value] of raw.map) {
-      if (value != null && value.kind == "string" && key.startsWith("git-init:")) {
-        out.set(key, value.string)
+      if (value == null || value.kind != "string" || !key.startsWith("git-init:")) {
+        continue
       }
+      out.set(key, value.string)
     }
   } catch (e: FileError | JsonError) {
     return out
@@ -599,11 +603,12 @@ function namesOf(starting: Starting[]): string[] {
 
 function dropSidecar(requestId: string) uses files, shell, clock, random, screen {
   const sidecar = readGitInitAsksToRewrite()
-  if (sidecar != null && sidecar.has(requestId)) {
-    let next = sidecar
-    next.delete(requestId)
-    writeGitInitAsks(next)
+  if (sidecar == null || !sidecar.has(requestId)) {
+    return
   }
+  let next = sidecar
+  next.delete(requestId)
+  writeGitInitAsks(next)
 }
 
 function answerPermissionAsk(requestId: string, sessionId: string, allow: bool, by: string, answer: json.Value, onGitReady: (folder: string) => Starting[] uses files, shell, screen, network, clock, random, secrets, onDenyProceed: (folder: string) => Starting[] uses files, shell, screen, network, clock, random, secrets): AskOutcome uses files, shell, screen, network, clock, random, secrets {

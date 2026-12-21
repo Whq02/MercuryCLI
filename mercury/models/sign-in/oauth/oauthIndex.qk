@@ -21,7 +21,7 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
     SignInFlow.say(manualUrl)
   } else {
     SignInFlow.say(`If it did not open, visit: ${manualUrl}`)
-    SignInFlow.say("then paste the code that page shows here and press Enter. Quicksilver waits 10 minutes.")
+    SignInFlow.say("then paste the code that page shows here and press Enter. Mercury waits 10 minutes.")
   }
   anthropicLoginModel.waitingFrom(clock.now())
   anthropicLoginModel.browserOpened(authCodeListener.openBrowser(autoUrl))

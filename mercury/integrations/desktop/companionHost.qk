@@ -255,10 +255,11 @@ function finish(after: After) uses shell, clock {
     endChild(child)
   }
   const needs = after.needs
-  if (needs != null) {
-    for (const text of after.notices) {
-      needs.notice(text)
-    }
+  if (needs == null) {
+    return
+  }
+  for (const text of after.notices) {
+    needs.notice(text)
   }
 }
 
@@ -284,9 +285,10 @@ function tell(mut host: Host, message: companionWire.ToBar) uses shell {
 
 function told(mut host: Host, message: companionWire.ToBar) uses shell {
   const live = host.live
-  if (live != null && live.phase == "shown") {
-    tell(host, message)
+  if (live == null || live.phase != "shown") {
+    return
   }
+  tell(host, message)
 }
 
 function gone(mut host: Host, child: int, mut after: After) uses clock, shell {
@@ -334,7 +336,7 @@ function notStarted(mut host: Host, mut after: After) uses shell, clock {
 
 function prepare(mut host: Host) uses files, shell, clock, random, screen {
   if (host.live != null) { return }
-  const env = subprocessEnv.subprocessEnv(true)
+  const env = subprocessEnv.subprocessEnv("own", true)
   const child = shell.start([host.needs.launch.command, ...host.needs.launch.args], { env }) catch (e) {
     debugLog.logForDebugging(`computer companion: it could not start (${e})`, "warn")
     return
@@ -592,7 +594,8 @@ function disposeCompanionHost() uses files, shell, network, clock, random, scree
   const after = disposed()
   finish(after)
   const unregister = after.unregister
-  if (unregister != null) {
-    unregister()
+  if (unregister == null) {
+    return
   }
+  unregister()
 }

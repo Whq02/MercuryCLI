@@ -36,17 +36,19 @@ door function listen(id: string, starting: bool): int | null {
 
 function wake(mut waiting: Map<string, int>, id: string) {
   const ticket = waiting.get(id)
-  if (ticket != null) {
-    waiting.delete(id)
-    jobs.wake(ticket)
+  if (ticket == null) {
+    return
   }
+  waiting.delete(id)
+  jobs.wake(ticket)
 }
 
 function waitForChange(id: string, starting: bool, limitMs: int) uses clock {
   const ticket = listen(id, starting)
-  if (ticket != null) {
-    clock.wait(ticket, limitMs)
+  if (ticket == null) {
+    return
   }
+  clock.wait(ticket, limitMs)
 }
 
 door function enrol(task: LocalShellTaskState) {
@@ -96,14 +98,15 @@ door function glance(id: string): Glance | null {
 
 door function running(id: string, pid: int, child?: int) {
   const task = tasks.get(id)
-  if (task != null && task.status == "starting") {
-    if (child != null) {
-      children.set(id, child)
-    }
-    tasks.set(id, { ...task, status: "running", pid })
-    wake(listeners, id)
-    runnerRows.factsMoved()
+  if (task == null || task.status != "starting") {
+    return
   }
+  if (child != null) {
+    children.set(id, child)
+  }
+  tasks.set(id, { ...task, status: "running", pid })
+  wake(listeners, id)
+  runnerRows.factsMoved()
 }
 
 door function settle(id: string, code: int, killedBy: string, now: int): Glance | null {
@@ -143,10 +146,11 @@ door function background(id: string, capAt: int): bool {
 
 door function list(id: string) {
   const task = tasks.get(id)
-  if (task != null && !task.listed) {
-    tasks.set(id, { ...task, listed: true })
-    runnerRows.factsMoved()
+  if (task == null || task.listed) {
+    return
   }
+  tasks.set(id, { ...task, listed: true })
+  runnerRows.factsMoved()
 }
 
 door function interruptLead() uses shell {
@@ -180,18 +184,20 @@ function done(task: LocalShellTaskState): bool {
 
 door function recordedEnd(id: string) {
   const task = tasks.get(id)
-  if (task != null) {
-    const now = { ...task, recorded: true }
-    if (done(now)) tasks.delete(id) else tasks.set(id, now)
+  if (task == null) {
+    return
   }
+  const now = { ...task, recorded: true }
+  if (done(now)) tasks.delete(id) else tasks.set(id, now)
 }
 
 door function delivered(id: string) {
   const task = tasks.get(id)
-  if (task != null) {
-    const now = { ...task, delivered: true }
-    if (done(now)) tasks.delete(id) else tasks.set(id, now)
+  if (task == null) {
+    return
   }
+  const now = { ...task, delivered: true }
+  if (done(now)) tasks.delete(id) else tasks.set(id, now)
 }
 
 door function notify(id: string): bool {

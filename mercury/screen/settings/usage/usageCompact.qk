@@ -112,22 +112,25 @@ function usageCompactLines(plan: usagePlan.UsageSection[], look: usageLines.Look
     if (section.id == "anthropic") {
       for (const w of usage.windows.filter(w => w.state == "live")) {
         const line = compactWindowLine(w, w.key == "5h" ? "Current session" : (w.key == "7d" ? "Current week (all models)" : `Window (${w.label})`), look.zone)
-        if (line != null) {
-          windows.push(line)
+        if (line == null) {
+          continue
         }
+        windows.push(line)
       }
       for (const w of usage.pools.filter(w => w.state == "live")) {
         const line = compactWindowLine(w, `Current week (${w.label})`, look.zone)
-        if (line != null) {
-          windows.push(line)
+        if (line == null) {
+          continue
         }
+        windows.push(line)
       }
     } else {
       for (const w of usage.windows) {
         const line = compactWindowLine(w, w.label == "wk" ? "Current week" : (w.label == "7d" ? "Current week (7d)" : `Window (${w.label})`), look.zone)
-        if (line != null) {
-          windows.push(line)
+        if (line == null) {
+          continue
         }
+        windows.push(line)
       }
     }
     for (const line of windows) {
@@ -147,9 +150,10 @@ function usageCompactLines(plan: usagePlan.UsageSection[], look: usageLines.Look
       lines.push({ text: `  ${credits}`, heading: false })
     }
     const full = usageLines.fullWindowLine(usage, look)
-    if (full != null) {
-      lines.push({ text: `  ${full}`, heading: false })
+    if (full == null) {
+      continue
     }
+    lines.push({ text: `  ${full}`, heading: false })
   }
   return lines
 }

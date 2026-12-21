@@ -104,9 +104,10 @@ function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigge
         continue
       }
       candidateIds.push(block.id)
-      if (block.name == READ_TOOL_NAME && filePath != null) {
-        readPathsById.set(block.id, filePath)
+      if (block.name != READ_TOOL_NAME || filePath == null) {
+        continue
       }
+      readPathsById.set(block.id, filePath)
     }
   }
   if (candidateIds.length == 0) {

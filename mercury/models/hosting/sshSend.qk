@@ -151,9 +151,10 @@ function probeRemoteSizes(args: string[], remoteRoot: string, entries: LocalEntr
       continue
     }
     const size = int(line.slice(0, tab))
-    if (size != null && size >= 0) {
-      sizes.set(line.slice(tab + 1), size)
+    if (size == null || !(size >= 0)) {
+      continue
     }
+    sizes.set(line.slice(tab + 1), size)
   }
   return sizes
 }
@@ -172,9 +173,10 @@ function verifyRemoteChecksums(args: string[], remoteRoot: string, checksums: Ss
     }
     const match = regex.find(SHA_FAILED, line, 0)
     const rel = match == null ? null : regex.group(match, line, 1)
-    if (rel != null && checksums.sums.has(rel) && !failed.includes(rel)) {
-      failed.push(rel)
+    if (rel == null || !checksums.sums.has(rel) || failed.includes(rel)) {
+      continue
     }
+    failed.push(rel)
   }
   return { ok: rc == 0 && failed.length == 0, failed, output }
 }

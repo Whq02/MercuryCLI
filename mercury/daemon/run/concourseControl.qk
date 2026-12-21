@@ -13,9 +13,10 @@ function sessionControlActions(): string[] {
   for (const row of sessionVerbs.SESSION_VERBS) {
     const face = row.daemon
     const action = face?.action
-    if (face != null && face.op == "sessionControl" && action != null) {
-      actions.push(action)
+    if (face == null || face.op != "sessionControl" || action == null) {
+      continue
     }
+    actions.push(action)
   }
   return actions
 }
@@ -143,6 +144,15 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
   const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
   if (rec == null) {
     return { outcome: "refused", detail: "unknown-session: no live worker record owns this session" }
+  }
+  if (action == sessionVerbs.daemonAction("windowEnvironment")) {
+    const env = windowEnvironments.parsed(raw.get("environment"))
+    if (env == null) {
+      return { outcome: "refused", detail: "window-environment requires { environment: { name: value } }" }
+    }
+    windowEnvironments.kept(sessionId, env, concourseStore.readSessionWorkers().values().filter(r => r.endedAt == null).map(r => r.sessionId))
+    windowEnvironments.handOn(rec.runnerId, sessionId)
+    return { outcome: "applied", detail: "" }
   }
   if (action == sessionVerbs.daemonAction("typing")) {
     runnerConnection.notify(rec.runnerId, sessionVerbs.runnerName("typing"), { kind: "map", map: { session_id: jsonvalue.text(sessionId) } })

@@ -70,9 +70,10 @@ function toolResultText(content: json.Value): string | null {
   let texts: string[] = []
   for (const block of content.list) {
     const value = wirecore.at(block, "text")
-    if (wirecore.text(block, "type") == "text" && value != null && value.kind == "string") {
-      texts.push(value.string)
+    if (wirecore.text(block, "type") != "text" || value == null || value.kind != "string") {
+      continue
     }
+    texts.push(value.string)
   }
   return texts.length > 0 ? texts.join("\n") : null
 }
@@ -132,7 +133,7 @@ function argvOf(opts: SpawnChildOptions): string[] uses shell {
 }
 
 function envOf(opts: SpawnChildOptions): Map<string, string> uses shell {
-  let env = hostEnv.hostEnv()
+  let env = hostEnv.hostEnv("window")
   env.set("MERCURY_TASKS", flagRegistry.flagEnv("MERCURY_TASKS") ?? "1")
   env.set("MERCURY_TASK_LIST_ID", opts.resumeSessionId != "" ? opts.resumeSessionId : opts.sessionId)
   if (opts.effort != "") {
@@ -222,20 +223,22 @@ function offerOf(result: json.Value): ModelOffer | null {
 
 door function answeredStart(key: string, start: RunnerStart) {
   const found = children.get(key)
-  if (found != null) {
-    let c: ChildState = found
-    c.start = start
-    children.set(key, c)
+  if (found == null) {
+    return
   }
+  let c: ChildState = found
+  c.start = start
+  children.set(key, c)
 }
 
 door function initializedAs(key: string, state: "waiting" | "done" | "failed") {
   const found = children.get(key)
-  if (found != null) {
-    let c: ChildState = found
-    c.init = state
-    children.set(key, c)
+  if (found == null) {
+    return
   }
+  let c: ChildState = found
+  c.init = state
+  children.set(key, c)
 }
 
 function sessionNamed(key: string, sessionId: string) uses files, shell, screen, network, clock, random, secrets {
@@ -298,7 +301,7 @@ function pump(key: string, p: int, command: string, env: Map<string, string>): i
     }
     const c = childOf(key)
     if (c != null && c.closedByUs) {
-      ended(child)
+      ended(child, c.turnOpen || c.queuedPromptId != "")
       exited(key, -1)
       return 0
     }
@@ -312,9 +315,9 @@ function pump(key: string, p: int, command: string, env: Map<string, string>): i
   return 0
 }
 
-function ended(child: int) uses shell {
+function ended(child: int, working: bool) uses shell {
   try {
-    shell.wait(child, IDLE_EXIT_MS)
+    shell.wait(child, working ? 0 : IDLE_EXIT_MS)
   } catch (e: shell.TimedOut) {
     shell.signal(shell.pid(child), "TERM")
     try {
@@ -458,9 +461,10 @@ function onRow(key: string, row: json.Value) uses files, shell, screen, network,
       errors.push(message.string)
     }
     for (const item of wirecore.list(error, "detail")) {
-      if (item != null && item.kind == "string") {
-        errors.push(item.string)
+      if (item == null || item.kind != "string") {
+        continue
       }
+      errors.push(item.string)
     }
     attach.onTurnEnd(key, status == "completed" ? "success" : status == "interrupted" ? "cancelled" : "error", { status, stopReason: wirecore.text(row, "stop"), errors })
   }
@@ -551,11 +555,12 @@ function writeUserPrompt(key: string, content: json.Value[], cancelled: () => bo
 
 door function unqueue(key: string, id: string) {
   const found = children.get(key)
-  if (found != null && found.queuedPromptId == id) {
-    let c: ChildState = found
-    c.queuedPromptId = ""
-    children.set(key, c)
+  if (found == null || found.queuedPromptId != id) {
+    return
   }
+  let c: ChildState = found
+  c.queuedPromptId = ""
+  children.set(key, c)
 }
 
 function interrupt(key: string) uses files, shell, screen, network, clock, random, secrets {
@@ -617,9 +622,10 @@ function withdraw(key: string, p: int, queued: string): int uses files, shell, s
 
 function requestInterrupt(key: string) uses files, shell, screen, network, clock, random, secrets {
   const c = childOf(key)
-  if (c != null) {
-    asking(c.peer, "turn/interrupt")
+  if (c == null) {
+    return
   }
+  asking(c.peer, "turn/interrupt")
 }
 
 door function asking(p: int, method: string) uses files, shell, screen, network, clock, random, secrets {

@@ -44,7 +44,7 @@ function consolePageFound(): int | null uses shell {
     return null
   }
   try {
-    return parseChcpCodepage(shell.run(["chcp.com"], { timeout: 5000 }).stdout)
+    return parseChcpCodepage(shell.run(["chcp.com"], { timeout: 5000, env: shell.environ() }).stdout)
   } catch (e: shell.TimedOut | shell.NotStarted) {
     return null
   }

@@ -223,9 +223,10 @@ function restoreReceipts(history: dialog.Turn[]) {
       if (part.meta == true && part.attachment == "queued_command" && fields != null && wirecore.text(fields, "commandMode") == "task-notification") {
         const ids = wirecore.list(fields, "boardEventIds")
         for (const id of ids) {
-          if ((id != null && id.kind == "string")) {
-            received.set(id.string, true)
+          if ((id == null || id.kind != "string")) {
+            continue
           }
+          received.set(id.string, true)
         }
         if (ids.length == 0) {
           legacyReceipts(wirecore.text(fields, "prompt"), events, received)
@@ -326,7 +327,10 @@ function seenIds(history: dialog.Turn[]): string[] {
     for (const part of turn.parts) {
       if (part.kind == "text" && part.attachment == "queued_command" && part.meta == true) {
         for (const id of wirecore.list(part.fields ?? null, "boardEventIds")) {
-          if ((id != null && id.kind == "string")) seen.push(id.string)
+          if ((id == null || id.kind != "string")) {
+            continue
+          }
+          seen.push(id.string)
         }
       } else if (part.kind == "result" && reads.includes(part.id)) {
         const packet = wirecore.parse(part.text)
@@ -501,10 +505,11 @@ function swarmPayloadNotice(byAgent: string, toAgents: string[], text: string, p
   let names: string[] = []
   for (const agent of toAgents) {
     const seat = seats.find(each => each.agent == agent)
-    if (agent != byAgent && !seated.includes(agent) && seat != null) {
-      seated.push(agent)
-      names.push(seat.name)
+    if (agent == byAgent || seated.includes(agent) || seat == null) {
+      continue
     }
+    seated.push(agent)
+    names.push(seat.name)
   }
   const poster = seats.find(each => each.agent == byAgent)
   if (seated.length == 0 || poster == null) {

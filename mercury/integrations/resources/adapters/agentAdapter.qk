@@ -1,6 +1,9 @@
 const ADAPTER: resourceContracts.ResourceAdapter = { kind: "agent", describe: prompts.RESOURCE_AGENT_DESCRIBE, resolve: (ref, _ctx) => resolveAgent(ref) }
 
 const AGENT_TAIL_READ_CAP_BYTES = 524288
+const AGENT_BRIEF_SHOWN_BYTES = 300
+const AGENT_STEPS_SHOWN = 10
+const TRUNCATED_READ_NOTE = "[transcript exceeded the full-read ceiling \u{2014} head+tail windows were read]"
 
 type TaskRow = { id: string, type: string, status: string, description: string, startTime: int, endTime: int | null, outputFile: string }
 
@@ -29,7 +32,12 @@ function tasksNow(): TaskRow[] {
 function contentPathFor(id: string, task: TaskRow | null): string | null uses files, shell, random, clock {
   let candidates: string[] = []
   const record = crew.attached()
-  if (task == null && record != "") {
+  const seat = record == "" ? "" : crew.seatOf(id)
+  if (seat != "") {
+    candidates.push(crewmateTranscriptReader.crewmateTranscriptFileIn(record, seat))
+  }
+  if (task == null && record != "" && seat == "") {
+    candidates.push(crewmateTranscriptReader.crewmateTranscriptFileIn(record, id))
     const launch = crewAddress.recordedLaunchNamed(record, id)
     if (launch != null && launch.agentId == id) {
       candidates.push(crewmateTranscriptReader.crewmateTranscriptFileIn(record, launch.name))
@@ -77,13 +85,39 @@ function reportText(view: crewmateTranscriptReader.CrewmateTranscriptView, runni
       lines.push(prompts.RESOURCE_AGENT_STILL_RUNNING)
     }
   } else {
-    lines.push(running ? prompts.RESOURCE_AGENT_NO_REPORT_YET : prompts.RESOURCE_AGENT_NO_FINAL_TEXT)
-    for (const call of view.toolCalls.slice(max(0, view.toolCalls.length - 5))) {
+    const calls = view.toolCalls.slice(max(0, view.toolCalls.length - 5))
+    lines.push(calls.length == 0 ? (running ? prompts.RESOURCE_AGENT_NO_STEP_YET : prompts.RESOURCE_AGENT_NO_TEXT_NO_STEP) : running ? prompts.RESOURCE_AGENT_NO_REPORT_YET : prompts.RESOURCE_AGENT_NO_FINAL_TEXT)
+    for (const call of calls) {
       lines.push(`  ${call.name}(${call.inputSummary})${call.isError ? " [ERROR]" : ""}`)
     }
   }
   if (view.truncatedRead) {
-    lines.push("", "[transcript exceeded the full-read ceiling — head+tail windows were read]")
+    lines.push("", TRUNCATED_READ_NOTE)
+  }
+  return lines.join("\n")
+}
+
+function activityText(view: crewmateTranscriptReader.CrewmateTranscriptView, running: bool): string {
+  let lines: string[] = []
+  const brief = view.prompt
+  if (brief != null) {
+    lines.push(prompts.resourceAgentBrief(crewmateTranscriptReader.clip(strings.collapseWhitespace(brief).trim(), AGENT_BRIEF_SHOWN_BYTES)))
+  }
+  const calls = view.toolCalls.slice(max(0, view.toolCalls.length - AGENT_STEPS_SHOWN))
+  lines.push(prompts.resourceAgentSteps(view.toolCallsTotal, calls.length))
+  for (const call of calls) {
+    const result = call.resultPreview ?? ""
+    lines.push(`  ${call.name}(${call.inputSummary})${call.isError ? " [ERROR]" : ""}${result == "" ? "" : ` \u{2192} ${result}`}`)
+  }
+  const final = view.finalText
+  lines.push("")
+  if (final == null) {
+    lines.push(running ? prompts.RESOURCE_AGENT_NO_TEXT_YET : prompts.RESOURCE_AGENT_ENDED_WITHOUT_TEXT)
+  } else {
+    lines.push(running ? prompts.RESOURCE_AGENT_LATEST_TEXT : prompts.RESOURCE_AGENT_FINAL_TEXT, final)
+  }
+  if (view.truncatedRead) {
+    lines.push("", TRUNCATED_READ_NOTE)
   }
   return lines.join("\n")
 }
@@ -182,9 +216,19 @@ function resolveAgent(ref: resourceContracts.ParsedRef): resourceContracts.Resou
   if (task == null && contentPath == null) {
     return resourceContracts.missing("absent", prompts.resourceNoAgent(agentId))
   }
+  const crewmate = task == null || task.type == "local_agent"
   let outputTail = prompts.RESOURCE_AGENT_OUTPUT_UNREADABLE
   let page: resourceContracts.Page | null = null
-  if (contentPath != null) {
+  let transcript: crewmateTranscriptReader.CrewmateTranscriptView | null = null
+  if (contentPath != null && crewmate) {
+    transcript = crewmateTranscriptReader.readCrewmateTranscript(contentPath)
+    if (transcript != null) {
+      const view = resourceContracts.boundedTextView(activityText(transcript, task != null && task.status == "running"), ref.selectors, 100, false)
+      page = view.page
+      const hint = resourceContracts.pageHint(view.page, view.text == "" ? 0 : view.text.split("\n").length)
+      outputTail = `${view.text}${hint == null ? "" : `\n${hint}`}`
+    }
+  } else if (contentPath != null) {
     try {
       const window = readTailWindow(contentPath)
       const view = resourceContracts.boundedTextView(window.text, ref.selectors, 100, true)
@@ -199,8 +243,7 @@ function resolveAgent(ref: resourceContracts.ParsedRef): resourceContracts.Resou
   if (task != null) {
     status = agentStatusWord.agentStatusWord(task.status)
   } else {
-    const view = contentPath == null ? null : crewmateTranscriptReader.readCrewmateTranscript(contentPath)
-    status = crewmateTranscriptReader.transcriptEndWords(view == null ? null : view.end)
+    status = crewmateTranscriptReader.transcriptEndWords(transcript == null ? null : transcript.end)
   }
   const reportChild: resourceContracts.ResourceChild = { ref: `${ref.canonical}?child=report`, title: prompts.RESOURCE_AGENT_REPORT_CHILD_TITLE, summary: prompts.RESOURCE_AGENT_REPORT_CHILD_SUMMARY }
   let checked: resourceContracts.ResourceChild | null = null

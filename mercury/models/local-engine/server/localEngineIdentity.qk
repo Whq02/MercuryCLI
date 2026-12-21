@@ -119,9 +119,10 @@ function llamaReleasePick(platform: string, arch: string, drivers: GraphicsDrive
   let published: LlamaReleaseAsset[] = []
   for (const build of builds) {
     const asset = LLAMACPP_RELEASE_ASSETS.get(`${platform}-${arch}-${build}`)
-    if (asset != null) {
-      published.push(asset)
+    if (asset == null) {
+      continue
     }
+    published.push(asset)
   }
   for (const row of published) {
     const needs = row.glibc
@@ -132,9 +133,10 @@ function llamaReleasePick(platform: string, arch: string, drivers: GraphicsDrive
   let needs: string[] = []
   for (const row of published) {
     const asked = row.glibc
-    if (asked != null) {
-      needs.push(asked)
+    if (asked == null) {
+      continue
     }
+    needs.push(asked)
   }
   needs.sort((a, b) => versionOrder(a, b))
   const least = needs[0] ?? null

@@ -13,7 +13,7 @@ function localUid(): int | null uses files, shell {
   if (files.system() == "windows") {
     return null
   }
-  const said = shell.run(["id", "-u"], { timeout: 10000 }) catch {
+  const said = shell.run(["id", "-u"], { timeout: 10000, env: shell.environ() }) catch {
     return null
   }
   return int(said.stdout.trim())

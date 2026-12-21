@@ -88,7 +88,7 @@ function rows(v: json.Value, key: string): json.Value[] {
 
 function runForText(file: string, args: string[]): string | null uses files, shell {
   try {
-    const ran = shell.run(spawnPlan.commandLineOf([file, ...args]), { timeout: LOCAL_SERVER_EXEC_TIMEOUT_MS, env: subprocessEnv.subprocessEnv(false) })
+    const ran = shell.run(spawnPlan.commandLineOf([file, ...args]), { timeout: LOCAL_SERVER_EXEC_TIMEOUT_MS, env: subprocessEnv.subprocessEnv("own", false) })
     return ran.code == 0 ? ran.stdout : null
   } catch (e: shell.NotStarted | shell.TimedOut) {
     return null
@@ -283,9 +283,10 @@ function readProcessTruth(kind: compatWire.LocalServerKind | null): ProcessSide 
   let runners: RunnerTruth[] = []
   for (const row of found.runners) {
     const runner = parseRunnerCommand(row.command, row.pid)
-    if (runner != null) {
-      runners.push(runner)
+    if (runner == null) {
+      continue
     }
+    runners.push(runner)
   }
   const server = found.server
   if (server == null) {
@@ -544,9 +545,10 @@ function readOllama(root: string): ServerFacts | null uses network {
     }
     const arch = str(info, "general.architecture")
     const trained = arch != null ? num(info, `${arch}.context_length`) : null
-    if (trained != null && listed[i].trainedContext == null) {
-      listed[i].trainedContext = trained
+    if (trained == null || listed[i].trainedContext != null) {
+      continue
     }
+    listed[i].trainedContext = trained
   }
   return { server: { kind: "ollama", root, version: v, label: v != null ? `Ollama ${v}` : "Ollama" }, loaded, listed }
 }
@@ -580,9 +582,10 @@ function readOther(kind: compatWire.LocalServerKind, root: string): ServerFacts 
     let loaded: LoadedModelTruth[] = []
     for (const m of rows(body, "data")) {
       const name = str(m, "id")
-      if (name != null) {
-        loaded.push({ name, contextLength: num(m, "max_model_len") })
+      if (name == null) {
+        continue
       }
+      loaded.push({ name, contextLength: num(m, "max_model_len") })
     }
     return { server: { kind, root, version, label: version != null ? `vLLM ${version}` : "vLLM" }, loaded, listed: loaded.map(m => ({ name: m.name })) }
   }
@@ -630,9 +633,10 @@ function readLocalServerTruth(now: int): LocalServerTruth uses files, shell, net
       continue
     }
     facts = target.kind == "ollama" || target.kind == "openai-compatible" ? readOllama(target.root) : readOther(target.kind, target.root)
-    if (facts != null) {
-      break
+    if (facts == null) {
+      continue
     }
+    break
   }
   const side = readMachineSide(facts?.server.kind)
   return { server: facts?.server, loaded: facts?.loaded ?? [], listed: facts?.listed ?? [], process: side.process, runners: side.runners, launchForm: side.launchForm, machine: side.machine, readAtMs: now }

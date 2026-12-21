@@ -88,9 +88,10 @@ function ValidationErrorsList(errors: validation.ValidationError[], width: int):
       }
       seen.push(key)
       const suggestion = error.suggestion
-      if (suggestion != null) {
-        suggestions.push(suggestion)
+      if (suggestion == null) {
+        continue
       }
+      suggestions.push(suggestion)
     }
     if (suggestions.length > 0) {
       lines.push("")

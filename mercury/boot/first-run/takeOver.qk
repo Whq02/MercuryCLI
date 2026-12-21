@@ -1,5 +1,6 @@
 const CARRIED = ["settings.json", ".mercury.json"]
-const INSTRUCTIONS = "MERCURY.md"
+const KEPT = ["MERCURY.md", "keybindings.json"]
+const SKILLS = "skills"
 const KEY_SUFFIX = "ApiKey"
 const REFUSALS = ".sign-in-refusals"
 const LEDGER = ".sign-ins.json"
@@ -12,7 +13,10 @@ function takeOver() uses files, shell, clock, random, screen, secrets {
   }
   const style = filesPath.style()
   const theirs = paths.join(style, user, ".mercury")
-  instructions(paths.join(style, theirs, INSTRUCTIONS), ours)
+  for (const name of KEPT) {
+    kept(paths.join(style, theirs, name), paths.join(style, ours, name), ours)
+  }
+  skills(paths.join(style, theirs, SKILLS), paths.join(style, ours, SKILLS))
   if (folders.exists(globalConfig.getGlobalMercuryFile()) || !folders.exists(theirs)) {
     return
   }
@@ -50,8 +54,7 @@ function takeOver() uses files, shell, clock, random, screen, secrets {
   unknownKeyRemoval.removeUnknownKeys(unknownKeyRemoval.removableUnknownKeys(settings.getSettingsWithErrors().errors).filter(each => each.source == "userSettings"))
 }
 
-function instructions(from: string, ours: string) uses files {
-  const to = paths.join(filesPath.style(), ours, INSTRUCTIONS)
+function kept(from: string, to: string, ours: string) uses files {
   if (folders.exists(to)) {
     return
   }
@@ -64,6 +67,38 @@ function instructions(from: string, ours: string) uses files {
     files.write(to, text)
     files.chmod(to, 0o600)
   } catch (e: NotFound | Denied) {
+  }
+}
+
+function skills(from: string, to: string) uses files {
+  if (folders.exists(to) || !folders.exists(from)) {
+    return
+  }
+  tree(from, to)
+}
+
+function tree(from: string, to: string) uses files {
+  folders.make(to) catch {
+    return
+  }
+  const entries = files.list(from) catch {
+    return
+  }
+  for (const entry of entries) {
+    const source = paths.join(filesPath.style(), from, entry.name)
+    const target = paths.join(filesPath.style(), to, entry.name)
+    if (entry.kind == "folder") {
+      tree(source, target)
+    } else if (entry.kind == "link") {
+      const held = files.readlink(source) catch {
+        continue
+      }
+      files.symlink(held, target) catch {
+      }
+    } else if (entry.kind == "file") {
+      files.copy(source, target) catch {
+      }
+    }
   }
 }
 
@@ -177,9 +212,10 @@ function claudeSubscription(theirs: string): oauthShapesTypes.OAuthTokens | null
   const whole: json.Value = { kind: "map", map: kept }
   let scopes: string[] = []
   for (const scope of wirecore.list(whole, "scopes")) {
-    if (scope != null && scope.kind == "string") {
-      scopes.push(scope.string)
+    if (scope == null || scope.kind != "string") {
+      continue
     }
+    scopes.push(scope.string)
   }
   const tokens: oauthShapesTypes.OAuthTokens = { accessToken: held.accessToken, refreshToken: held.refreshToken, expiresAt: held.expiresAt, scopes, subscriptionType: wirecore.text(whole, "subscriptionType"), rateLimitTier: wirecore.text(whole, "rateLimitTier"), email: "", accountUuid: theirStore.account(theirs) }
   const taken = oauthLifecycle.takenOver(tokens) catch {

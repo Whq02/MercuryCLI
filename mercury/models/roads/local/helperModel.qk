@@ -127,9 +127,10 @@ function sessionLocalRecord(): localDiscovery.LocalModelRecord | null uses files
 
 function banked4b(): recipes.HostRecipe | null uses files, shell {
   for (const recipe of hostBank.bankedHostRecipes(hostBank.bankFolder())) {
-    if (regex.test(HELPER_4B_PATTERN, recipe.model) && recipe.weightFile != null) {
-      return recipe
+    if (!regex.test(HELPER_4B_PATTERN, recipe.model) || recipe.weightFile == null) {
+      continue
     }
+    return recipe
   }
   return null
 }
@@ -312,10 +313,11 @@ function adoptHelper(size: localEngineContracts.HelperModelSize): bool uses file
         continue
       }
       const service = serviceManager.reconcileRecord(project, HELPER_SERVICE_NAME)
-      if (service != null && engineServe.LIVE_STATES.includes(service.state) && service.pid != null) {
-        keepHelperProcess({ size, port, pid: service.pid })
-        return true
+      if (service == null || !engineServe.LIVE_STATES.includes(service.state) || service.pid == null) {
+        continue
       }
+      keepHelperProcess({ size, port, pid: service.pid })
+      return true
     }
   }
   keepHelperProcess(null)

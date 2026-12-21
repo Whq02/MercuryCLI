@@ -103,9 +103,10 @@ function readFragments(dir: string): Fragments uses files {
   let matched: Fragment[] = []
   for (const entry of entries) {
     const fragment = fragmentOf(entry.name)
-    if (fragment != null) {
-      matched.push(fragment)
+    if (fragment == null) {
+      continue
     }
+    matched.push(fragment)
   }
   matched.sort((a, b) => {
     const rank = eventRank(a.event) - eventRank(b.event)

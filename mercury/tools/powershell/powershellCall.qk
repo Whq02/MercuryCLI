@@ -39,7 +39,7 @@ function isGitBashAvailable(): bool uses files, shell {
   if (files.system() != "windows") {
     return true
   }
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("window")
   const probeKey = `${env.get("PATH") ?? ""}\u{0}${flagRegistry.flagEnv("MERCURY_GIT_BASH_PATH") ?? ""}`
   const held = gitBashProbe(probeKey)
   if (held != null) {

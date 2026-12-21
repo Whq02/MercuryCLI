@@ -153,9 +153,10 @@ function nestedScripts(command: reading.ReadCommand, from: int, commands: readin
       }
       for (const at of feeding) {
         const printed = printedBy(commands, at)
-        if (printed != null) {
-          out.push({ text: printed, dialect: "posix", from, same: sameBash && !POSIX_SHELLS.includes(program) })
+        if (printed == null) {
+          continue
         }
+        out.push({ text: printed, dialect: "posix", from, same: sameBash && !POSIX_SHELLS.includes(program) })
       }
     }
     if (POSIX_SHELLS.includes(program)) {

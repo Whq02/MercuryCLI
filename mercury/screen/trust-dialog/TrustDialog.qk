@@ -6,38 +6,53 @@ function stoppedLine(): string {
   return STOPPED.split("mercury").join(product.binaryName())
 }
 
-function TrustDialog(inner: int, rows: int, selected: int, tone: int, folder: string, grantRoot: string, exitNotice: string): string[] uses files {
-  const shortFrame = rows < 18
+function TrustDialog(inner: int, room: int, selected: int, tone: int, folder: string, grantRoot: string, exitNotice: string): string[] uses files {
+  for (let tight = 0; tight < 4; tight += 1) {
+    const card = trustCard(inner, tight, selected, tone, folder, grantRoot, exitNotice)
+    if (card.length <= room) {
+      return card
+    }
+  }
+  return trustCard(inner, 4, selected, tone, folder, grantRoot, exitNotice)
+}
+
+function trustCard(inner: int, tight: int, selected: int, tone: int, folder: string, grantRoot: string, exitNotice: string): string[] uses files {
   const t = useMercuryTokens.tokens()
   const width = inner
   const body = width - 6
-  let content: string[] = [color.bold("Trust this folder?", tone), ""]
-  for (const line of wrap.lines(folder, body)) {
+  const gap: string[] = tight < 2 ? [""] : []
+  let content: string[] = [color.bold("Trust this folder?", tone), ...gap]
+  for (const line of tight < 3 ? wrap.lines(folder, body) : [truncate.truncatePathMiddle(folder, body)]) {
     content.push(style.paint(line, { ...style.plain(), bold: true }))
   }
-  content.push("")
-  if (!shortFrame) {
+  content = [...content, ...gap]
+  if (tight == 0) {
     for (const line of wrap.lines("Trust a folder only if you know what is in it: its settings can run hooks and helper commands, and its files can carry instructions for the model.", body)) {
       content.push(line)
     }
     content.push("")
   }
-  content.push("Mercury reads, edits and runs files here.")
-  if (!shortFrame && grantRoot != configProjectConfig.normalizePathForConfigKey(folder)) {
+  if (tight < 3) {
+    content.push("Mercury reads, edits and runs files here.")
+  }
+  if (tight == 0 && grantRoot != configProjectConfig.normalizePathForConfigKey(folder)) {
     content.push("")
     for (const line of wrap.lines(`This folder is inside a repository \u{2014} trusting it covers the whole repository at ${grantRoot}, including its other folders and worktrees.`, body)) {
       content.push(line)
     }
   }
-  content.push("")
+  content = [...content, ...gap]
   for (let i = 0; i < OPTIONS.length; i += 1) {
     const label = `${i + 1}. ${OPTIONS[i]}`
     const chosen = color.paint("\u{276f}", t.accent) + " " + color.paint(label, t.accent)
     content.push(i == selected ? SelectInputOption.banded(chosen, body) : `  ${label}`)
   }
   if (exitNotice != "") {
-    content.push("")
+    content = [...content, ...gap]
     content.push(ThemedText.dimColor(exitNotice))
+  }
+  if (tight == 4) {
+    return content
   }
   let boxed = [color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, tone)]
   for (const line of content) {

@@ -60,9 +60,10 @@ function inside(path: string): string | null uses files, shell {
   const system: paths.Style = files.system() == "windows" ? "windows" : "posix"
   for (const folder of [getOriginalCwd(), physical()]) {
     const rel = paths.relative(system, folder, path)
-    if (rel != null && rel != ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !paths.isAbsolute(system, rel)) {
-      return rel == "." ? "" : rel.split("\\").join("/")
+    if (rel == null || rel == ".." || rel.startsWith("../") || rel.startsWith("..\\") || paths.isAbsolute(system, rel)) {
+      continue
     }
+    return rel == "." ? "" : rel.split("\\").join("/")
   }
   return null
 }

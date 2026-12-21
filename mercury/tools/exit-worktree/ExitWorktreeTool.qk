@@ -54,9 +54,10 @@ function restoreOriginalDirectory(originalCwd: string) uses files, shell {
 
 function endTmux(held: session.WorktreeSession) uses files, shell {
   const name = held.tmuxSessionName
-  if (name != null && name != "") {
-    worktree.runTmuxSync(["kill-session", "-t", name], held.originalCwd, false)
+  if (name == null || name == "") {
+    return
   }
+  worktree.runTmuxSync(["kill-session", "-t", name], held.originalCwd, false)
 }
 
 function validated(given: json.Value, _use: tool.Use): tool.Validation uses files, shell {

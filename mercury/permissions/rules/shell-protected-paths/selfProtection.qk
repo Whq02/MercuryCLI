@@ -111,9 +111,10 @@ function killOfNamedPid(text: string): string | null uses files, shell, clock {
   }
   for (const number of numbers.slice(0, 32)) {
     const reason = runtimeProtection.runtimeProcessRefusal([["kill", number]], [])
-    if (reason != null) {
-      return reason
+    if (reason == null) {
+      continue
     }
+    return reason
   }
   return null
 }
@@ -121,9 +122,10 @@ function killOfNamedPid(text: string): string | null uses files, shell, clock {
 function scriptKills(code: string): string | null uses files, shell, clock {
   for (const killCall of regex.all(KILL_CALL, code)) {
     const reason = runtimeProtection.runtimeProcessRefusal([["kill", groupOf(code, killCall, 1) ?? ""]], [])
-    if (reason != null) {
-      return reason
+    if (reason == null) {
+      continue
     }
+    return reason
   }
   return null
 }
@@ -141,9 +143,10 @@ function namedSelfProtectionReason(walk: shellWalk.WalkState[]): string | null u
       for (const call of regex.all(PS_NET_RUNTIME_WRITER, state.text)) {
         const path = groupOf(state.text, call, 2) ?? ""
         const hit = runtimeProtection.runtimeWritePath(path, state.cwd, true)
-        if (hit != null) {
-          return changing(path, hit)
+        if (hit == null) {
+          continue
         }
+        return changing(path, hit)
       }
     }
     const processReason = runtimeProtection.runtimeProcessRefusal(state.commands.map(entry => entry.argv), state.commands.map(entry => entry.end))
@@ -152,17 +155,19 @@ function namedSelfProtectionReason(walk: shellWalk.WalkState[]): string | null u
     }
     for (const target of shellWords.runtimeOperands(state.argv, state.powershell)) {
       const hit = runtimeProtection.runtimeWritePath(target.path, state.cwd, target.removesTree)
-      if (hit != null) {
-        return changing(target.path, hit)
+      if (hit == null) {
+        continue
       }
+      return changing(target.path, hit)
     }
     const script = inlineScripts.inlineScriptOfArgv(shellWords.verb(state.argv.length > 0 ? state.argv[0] : ""), state.argv)
     if (script != null) {
       for (const target of inlineScripts.inlineScriptWrites(script)) {
         const hit = runtimeProtection.runtimeWritePath(target, state.cwd, true)
-        if (hit != null) {
-          return changing(target, hit)
+        if (hit == null) {
+          continue
         }
+        return changing(target, hit)
       }
       const killed = scriptKills(script)
       if (killed != null) {
@@ -235,9 +240,10 @@ function selfProtectionFromRead(commandReading: reading.CommandReading, cwd: str
         for (const call of regex.all(PS_NET_RUNTIME_WRITER, simple.text)) {
           const path = groupOf(simple.text, call, 2) ?? ""
           const hit = runtimeProtection.runtimeWritePath(path, here, true)
-          if (hit != null) {
-            return changing(path, hit)
+          if (hit == null) {
+            continue
           }
+          return changing(path, hit)
         }
       }
       for (const redirect of simple.redirects) {
@@ -245,9 +251,10 @@ function selfProtectionFromRead(commandReading: reading.CommandReading, cwd: str
           continue
         }
         const hit = runtimeProtection.runtimeWritePath(redirect.target, here, false)
-        if (hit != null) {
-          return changing(redirect.target, hit)
+        if (hit == null) {
+          continue
         }
+        return changing(redirect.target, hit)
       }
       for (const layer of layers.layersOf(simple.argv, null)) {
         const written = shellWords.writtenLayerArgv(simple, layer)
@@ -263,9 +270,10 @@ function selfProtectionFromRead(commandReading: reading.CommandReading, cwd: str
         for (let k = 0; k < argvs.length; k += 1) {
           const processArgv = k == 0 && ownArgv ? shellWords.spelledUserArgv(argvs[k], written) : argvs[k]
           const reason = runtimeProtection.runtimeProcessRefusal(killReceiver ? [processArgv, ["kill"]] : [processArgv], [])
-          if (reason != null) {
-            return reason
+          if (reason == null) {
+            continue
           }
+          return reason
         }
         const writtenScript = written != null ? inlineScripts.inlineScriptOfArgv(layer.program, written) : null
         const script = inlineScripts.inlineScriptOf(layer)
@@ -279,18 +287,20 @@ function selfProtectionFromRead(commandReading: reading.CommandReading, cwd: str
         for (const code of codes) {
           for (const target of inlineScripts.inlineScriptWrites(code)) {
             const hit = runtimeProtection.runtimeWritePath(target, here, true)
-            if (hit != null) {
-              return changing(target, hit)
+            if (hit == null) {
+              continue
             }
+            return changing(target, hit)
           }
           const killedByCall = scriptKills(code)
           if (killedByCall != null) {
             return killedByCall
           }
           const killed = killOfNamedPid(code)
-          if (killed != null) {
-            return killed
+          if (killed == null) {
+            continue
           }
+          return killed
         }
         const unreadOperand = layer.argv.some(word => word.includes(reading.UNREAD_PART))
         if (layer.program == "kill" && (piped || unreadOperand)) {
@@ -326,11 +336,12 @@ function selfProtectionFromRead(commandReading: reading.CommandReading, cwd: str
           const found = runtimeTargetsOf(layer.program, argv).concat(shellWords.runtimeOperands(argv, ps))
           for (const target of found) {
             const hit = runtimeProtection.runtimeWritePath(target.path, here, target.removesTree)
-            if (hit != null) {
-              const removes = target.removesTree
-              const shown = shellWords.spelledTargetWord(target.path, argv, displayWritten, (candidate: string): bool => runtimeProtection.runtimeWritePath(candidate, here, removes) != null)
-              return changing(shown, hit)
+            if (hit == null) {
+              continue
             }
+            const removes = target.removesTree
+            const shown = shellWords.spelledTargetWord(target.path, argv, displayWritten, (candidate: string): bool => runtimeProtection.runtimeWritePath(candidate, here, removes) != null)
+            return changing(shown, hit)
           }
         }
         if (credentialWrite.TREE_REMOVERS.includes(layer.program) && (piped || unreadOperand)) {
@@ -342,9 +353,10 @@ function selfProtectionFromRead(commandReading: reading.CommandReading, cwd: str
                   continue
                 }
                 const hit = runtimeProtection.runtimeWritePath(word, there, false)
-                if (hit != null) {
-                  return changing(word, hit)
+                if (hit == null) {
+                  continue
                 }
+                return changing(word, hit)
               }
             }
           }
@@ -358,9 +370,10 @@ function selfProtectionFromRead(commandReading: reading.CommandReading, cwd: str
       for (const layer of layers.layersOf(simple.argv, null)) {
         for (const target of runtimeTargetsOf(layer.program, layer.argv).concat(shellWords.runtimeOperands(layer.argv, false))) {
           const hit = runtimeProtection.runtimeWritePath(target.path, cwd, target.removesTree)
-          if (hit != null) {
-            return changing(target.path, hit)
+          if (hit == null) {
+            continue
           }
+          return changing(target.path, hit)
         }
       }
     }
@@ -386,18 +399,20 @@ function readSelfProtection(floor: storeHomes.ShellFloor): string | null uses fi
   if (removes || words.some(word => shellWords.WRITERS.includes(shellWords.verb(word)) || shellWords.OTHER_WRITERS.includes(shellWords.verb(word)) || shellWords.RUNTIME_WRITERS.includes(shellWords.verb(word))) || (words.length > 0 && regex.test(shellWords.WRITE_REDIRECT, command))) {
     for (const word of words) {
       const found = shellWords.pathLike(word) ? runtimeProtection.runtimeWritePath(word, cwd, removes) : null
-      if (found != null) {
-        return `${changing(word, found)} ${shellWords.UNREAD_ADVICE}.`
+      if (found == null) {
+        continue
       }
+      return `${changing(word, found)} ${shellWords.UNREAD_ADVICE}.`
     }
   }
   if (!powershell) {
     for (const place of shellFolders.previousFolders(read, cwd, null)) {
       const again = storeHomes.readForFloors(command, false, cwd, place, null)
       const found = selfProtectionFromRead(again, cwd)
-      if (found != null) {
-        return again.exact.kind == "parse-unavailable" ? `${found} ${shellWords.UNREAD_ADVICE}.` : found
+      if (found == null) {
+        continue
       }
+      return again.exact.kind == "parse-unavailable" ? `${found} ${shellWords.UNREAD_ADVICE}.` : found
     }
   }
   return null

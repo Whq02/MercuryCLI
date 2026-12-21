@@ -9,45 +9,56 @@ door function firstOpen(record: string): bool {
 }
 
 function open(record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
-  let found = transcriptReader.read(record)
-  if (found == null) {
+  if (!firstOpen(record)) {
+    const known = transcriptReader.read(record)
+    if (known == null) {
+      return null
+    }
+    return journaled(record, setting, known)
+  }
+  let whole = transcriptReader.readWhole(record)
+  if (whole == null) {
     return null
   }
   const sessionId = transcriptsPaths.sessionIdOf(record)
-  if (sessionId != null && lastRowSession(found.text) != sessionId && branchManifest.completeBranchSession(record) > 0) {
-    found = transcriptReader.read(record)
-    if (found == null) {
+  if (sessionId != null && lastRowSession(whole.text) != sessionId && branchManifest.completeBranchSession(record) > 0) {
+    whole = transcriptReader.readWhole(record)
+    if (whole == null) {
       return null
     }
   }
-  if (firstOpen(record)) {
-    const settled = transcriptsFold.recovery(found.text) catch (e) {
+  let found = whole.read
+  const settled = transcriptsFold.recovery(whole.text) catch (e) {
+    chat.say(`record: ${record} is damaged`)
+    return null
+  }
+  if (settled.length > 0 && !transcriptsWriter.recovered(record, settled)) {
+    return null
+  }
+  if (found.begun != "") {
+    const left: transcriptEntries.Note = json.parse(found.begun) catch (e) {
       chat.say(`record: ${record} is damaged`)
       return null
     }
-    if (settled.length > 0 && !transcriptsWriter.recovered(record, settled)) {
+    if (left.kind == "begin" && !transcriptsWriter.keep(record, transcriptsWriter.ended(left.turn, 1, [], -1, -1))) {
       return null
     }
-    if (found.begun != "") {
-      const left: transcriptEntries.Note = json.parse(found.begun) catch (e) {
-        chat.say(`record: ${record} is damaged`)
-        return null
-      }
-      if (left.kind == "begin" && !transcriptsWriter.keep(record, transcriptsWriter.ended(left.turn, 1, [], -1, -1))) {
-        return null
-      }
-    }
-    if (settled.length > 0 || found.begun != "") {
-      found = transcriptReader.read(record)
-      if (found == null) {
-        return null
-      }
-    }
   }
-  restoreInvokedSkills(found.text)
-  if (found.text.includes("\"bound_prefix\"")) {
+  if (settled.length > 0 || found.begun != "") {
+    whole = transcriptReader.readWhole(record)
+    if (whole == null) {
+      return null
+    }
+    found = whole.read
+  }
+  restoreInvokedSkills(whole.text)
+  if (whole.text.includes("\"bound_prefix\"")) {
     boundPrefixRecord.restoreBoundPrefixFromMessages(transcriptReader.past(record).history, {})
   }
+  return journaled(record, setting, found)
+}
+
+function journaled(record: string, setting: string, found: transcriptReader.Read): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   const kept: transcriptsWriter.Kept = { record: record, setting: setting, status: found.status, last: found.last, effort: "" }
   const path = `${record}.turn`
   const present = transcriptsWriter.entries(path) catch (e) {
@@ -306,9 +317,10 @@ function replyStops(rows: Map<string, json.Value>[]): Map<string, string> {
   let stops: Map<string, string> = new Map()
   for (const row of rows) {
     const stop = rowGraph.messageOf(row).get("stop_reason")
-    if (rowGraph.typeOf(row) == "assistant" && stop != null && stop.kind == "string") {
-      stops.set(rowGraph.messageIdOf(row), stop)
+    if (rowGraph.typeOf(row) != "assistant" || stop == null || stop.kind != "string") {
+      continue
     }
+    stops.set(rowGraph.messageIdOf(row), stop)
   }
   return stops
 }

@@ -77,9 +77,10 @@ function foundGgufs(folder: string): FoundGguf[] uses files, shell {
   let known: string[] = []
   for (const recipe of hostBank.bankedHostRecipes(folder)) {
     const weight = recipe.weightFile
-    if (weight != null) {
-      known.push(`${hostBank.bankModelPath(folder, recipe)}\n${weight}`)
+    if (weight == null) {
+      continue
     }
+    known.push(`${hostBank.bankModelPath(folder, recipe)}\n${weight}`)
   }
   let found: FoundGguf[] = []
   for (const directory of childFolders(folder)) {

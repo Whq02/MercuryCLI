@@ -64,9 +64,10 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
           env.set(key, value)
         }
         for (const [key, value] of jsonvalue.mapOf(server.config.get("env"))) {
-          if (value != null && value.kind == "string") {
-            env.set(key, substitute(ext, value.string))
+          if (value == null || value.kind != "string") {
+            continue
           }
+          env.set(key, substitute(ext, value.string))
         }
         const declared = extensionRecords.textOr(server.config, "command")
         const carried = declared == "${MERCURY_NODE}"
@@ -83,9 +84,10 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
       } else {
         let headers: Map<string, string> = new Map()
         for (const [key, value] of jsonvalue.mapOf(server.config.get("headers"))) {
-          if (value != null && value.kind == "string") {
-            headers.set(key, substitute(ext, value.string))
+          if (value == null || value.kind != "string") {
+            continue
           }
+          headers.set(key, substitute(ext, value.string))
         }
         config.type = server.transport
         config.url = substitute(ext, extensionRecords.textOr(server.config, "url"))

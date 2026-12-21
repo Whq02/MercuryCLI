@@ -966,10 +966,11 @@ function boundaryOf(b: Board, agent: string, seen: string[], pending: int[]): Bo
     let waits: json.Value[] = []
     let words: string[] = []
     for (const seat of seatsOf(b)) {
-      if (seat.wait != null) {
-        waits.push({ seat: seat.name, event: waitWords(seat.wait.predicate) })
-        words.push(crewFrames.proseForCaller(`${seat.name}${itemGap.GAP}waiting on ${waitWords(seat.wait.predicate)}`))
+      if (seat.wait == null) {
+        continue
       }
+      waits.push({ seat: seat.name, event: waitWords(seat.wait.predicate) })
+      words.push(crewFrames.proseForCaller(`${seat.name}${itemGap.GAP}waiting on ${waitWords(seat.wait.predicate)}`))
     }
     const id = `waits:${hash.sha256Hex(json.stringify(waits))}`
     if (waits.length > 0 && !seen.includes(id)) {
@@ -1098,9 +1099,10 @@ function reserveCount(b: Board, team: string, agent: string): int {
   let agents: string[] = []
   for (const one of b.members) {
     const label = b.teams.get(one.agent)
-    if (one.enrolled && one.agent != agent && one.agent != LEAD && label != null && labelKey(label) == labelKey(team) && !agents.includes(one.agent)) {
-      agents.push(one.agent)
+    if (!one.enrolled || one.agent == agent || one.agent == LEAD || label == null || labelKey(label) != labelKey(team) || agents.includes(one.agent)) {
+      continue
     }
+    agents.push(one.agent)
   }
   for (const one of b.enrollments) {
     if (!one.captain && one.agent != agent && one.team != "" && labelKey(one.team) == labelKey(team) && !agents.includes(one.agent)) {
@@ -1166,14 +1168,15 @@ function enrolling(mut b: Board, agent: string, name: string, id: string) {
     appoint(b, team, agent, id)
   }
   let cloud = b.cloud
-  if (cloud != null) {
-    for (const seat of cloud.seats) {
-      if (seat.agent != agent && !cloud.joinNotices.some(notice => notice.agent == seat.agent && notice.recipient == agent)) {
-        cloud.joinNotices.push({ agent: seat.agent, recipient: agent, id: `cloud-join:${seat.agent}`, text: cloudDoor.cloudJoinNoticeText(nameOf(b, seat.agent), seat.target), presented: false })
-      }
-    }
-    b.cloud = cloud
+  if (cloud == null) {
+    return
   }
+  for (const seat of cloud.seats) {
+    if (seat.agent != agent && !cloud.joinNotices.some(notice => notice.agent == seat.agent && notice.recipient == agent)) {
+      cloud.joinNotices.push({ agent: seat.agent, recipient: agent, id: `cloud-join:${seat.agent}`, text: cloudDoor.cloudJoinNoticeText(nameOf(b, seat.agent), seat.target), presented: false })
+    }
+  }
+  b.cloud = cloud
 }
 
 door function open(sessionId: string, waveId: string) {
@@ -1187,6 +1190,10 @@ door function open(sessionId: string, waveId: string) {
 
 door function wave(): string {
   return board.waveId
+}
+
+door function unansweredAsks(agent: string): Event[] {
+  return board.events.filter(event => event.agent == agent && event.post.kind == "ask" && event.addresses.some(address => folded(address) == LEAD) && !board.events.some(later => later.seq > event.seq && (later.post.replyTo == event.eventId || later.post.kind == "answer" && later.threadId == event.threadId)))
 }
 
 door function waiting(): Map<string, int> {
@@ -1531,14 +1538,19 @@ door function release(agent: string) {
   board.claims.delete(agent)
 }
 
-door function leadWakeDue(): bool {
-  if (board.notices.some(notice => notice.recipient == LEAD && notice.id.startsWith("notice:wake:"))) {
+function leadWakeDue(): bool {
+  return wakeDue(LEAD, [])
+}
+
+door function wakeDue(agent: string, seen: string[]): bool {
+  if (board.notices.some(notice => notice.recipient == agent && notice.id.startsWith("notice:wake:") && !seen.includes(notice.id))) {
     return true
   }
   indexDeliveries(board, inboxes)
-  for (const i of inboxes.pending.get(LEAD) ?? []) {
+  for (const i of inboxes.pending.get(agent) ?? []) {
     const delivery = board.deliveries[i]
-    if (delivery.recipient == LEAD && delivery.mode == "mention-wake-body" && delivery.state == "pending" && !board.seen.has(seenKey(LEAD, delivery.event))) {
+    const waking = agent == LEAD ? delivery.mode == "mention-wake-body" : delivery.mode.startsWith("mention-") && delivery.mode != "mention-held"
+    if (delivery.recipient == agent && waking && delivery.state == "pending" && !board.seen.has(seenKey(agent, delivery.event)) && !seen.includes(delivery.event)) {
       return true
     }
   }
@@ -1721,14 +1733,15 @@ function seatJson(seat: Seat): json.Value {
 
 function includeChannel(mut fields: Map<string, json.Value>, event: Event) {
   const channel = event.channel
-  if (channel != null) {
-    let value: Map<string, json.Value> = new Map()
-    value.set("kind", channel.kind)
-    if (channel.kind != "general") {
-      value.set("target", channel.target)
-    }
-    fields.set("channel", { kind: "map", map: value })
+  if (channel == null) {
+    return
   }
+  let value: Map<string, json.Value> = new Map()
+  value.set("kind", channel.kind)
+  if (channel.kind != "general") {
+    value.set("target", channel.target)
+  }
+  fields.set("channel", { kind: "map", map: value })
 }
 
 function eventJson(e: Event, sessionId: string, waveId: string): json.Value {

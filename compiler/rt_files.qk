@@ -91,6 +91,8 @@ function denialCode(word: number): string {
       return "ESTALE"
     case -122:
       return "EDQUOT"
+    case -4097:
+      return "EXPOSED"
   }
   return "UNKNOWN"
 }
@@ -182,7 +184,7 @@ function parts(h: block, paths: text, most: number): int {
   }
   const packed = bundle(h, names, tasks, count, most)
   for (let j = 0; j < width; j += 1) {
-    rt_heap.finish(load(slots + j * rt_job.PARTS_BYTES + rt_job.PRIVATE_HEAP))
+    rt_arena.discard(load(slots + j * rt_job.PARTS_BYTES + rt_job.PRIVATE_HEAP))
   }
   if (guard != 0) {
     rt_heap.free(h, guard)
@@ -252,7 +254,7 @@ function spread(h: block, slots: block, tasks: block, count: number, most: numbe
   for (let j = 0; j < width; j += 1) {
     const data = slots + j * rt_job.PARTS_BYTES
     store(data + rt_job.FILE_INPUT, rt_job.PARTS_INPUT)
-    store(data + rt_job.PRIVATE_HEAP, rt_heap.begin())
+    store(data + rt_job.PRIVATE_HEAP, rt_arena.begin())
     store(data + rt_job.PARTS_TASKS, tasks)
     store(data + rt_job.PARTS_FROM, j * count / width)
     store(data + rt_job.PARTS_TO, (j + 1) * count / width)

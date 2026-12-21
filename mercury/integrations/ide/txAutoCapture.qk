@@ -289,9 +289,10 @@ function onTerminal(event: effectObserver.ToolTerminalEvent) uses files, shell, 
   let touched: string[] = []
   for (const file of effect.changedPaths) {
     const local = relativeInRoot(root, event.cwd, file)
-    if (local != null && !touched.includes(local)) {
-      touched.push(local)
+    if (local == null || touched.includes(local)) {
+      continue
     }
+    touched.push(local)
   }
   let outcome = outcomeOf(kind, effect, event.ok)
   if (effect.operation == "git.commit") {

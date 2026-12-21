@@ -355,9 +355,10 @@ function isServerAllowed(serverName: string, config: mcpServerRecords.ServerConf
   }
   const field = isStdio && commands ? "serverCommand" : isRemote && urls ? "serverUrl" : "serverName"
   for (const entry of allowList) {
-    if (wirecore.at(entry, field) != null && entryMatches(entry, serverName, config)) {
-      return true
+    if (wirecore.at(entry, field) == null || !entryMatches(entry, serverName, config)) {
+      continue
     }
+    return true
   }
   return false
 }
@@ -422,9 +423,10 @@ function dedupAnthropicConnectors(connectors: Map<string, mcpServerRecords.Serve
   let claimed: Map<string, string> = new Map()
   for (const [name, config] of narrowToConnectable(manual)) {
     const signature = getMcpServerSignature(config)
-    if (signature != null && !claimed.has(signature)) {
-      claimed.set(signature, name)
+    if (signature == null || claimed.has(signature)) {
+      continue
     }
+    claimed.set(signature, name)
   }
   let servers: Map<string, mcpServerRecords.ServerConfig> = new Map()
   for (const [name, config] of connectors) {
@@ -522,11 +524,12 @@ function mcpServerSkippedForApprovalLine(name: string, config: mcpServerRecords.
   const local = settings.getEnabledSettingsForSource("localSettings")
   let declinedHere = false
   for (const entry of wirecore.list(wirecore.at(local, "kit"), "projectOff")) {
-    if (entry != null && entry.kind == "string" && normalization.normalizeNameForMCP(entry.string) == normalization.normalizeNameForMCP(name)) {
-      declinedHere = true
+    if (entry == null || entry.kind != "string" || normalization.normalizeNameForMCP(entry.string) != normalization.normalizeNameForMCP(name)) {
+      continue
     }
+    declinedHere = true
   }
-  return declinedHere ? `MCP server ${name} (project) skipped: declined${itemGap.GAP}run mercury mcp trust-reset (it resets every choice for this folder's servers), then open Mercury in this folder to approve it` : `MCP server ${name} (project) skipped: declined in your user settings${itemGap.GAP}remove it from kit.projectOff there, then open Mercury in this folder to approve it`
+  return declinedHere ? `MCP server ${name} (project) skipped: declined${itemGap.GAP}run ${product.binaryName()} mcp trust-reset (it resets every choice for this folder's servers), then open Mercury in this folder to approve it` : `MCP server ${name} (project) skipped: declined in your user settings${itemGap.GAP}remove it from kit.projectOff there, then open Mercury in this folder to approve it`
 }
 
 function mcpServersSkippedForApprovalLines(): SkippedLine[] uses files, shell {
@@ -540,9 +543,10 @@ function mcpServersSkippedForApprovalLines(): SkippedLine[] uses files, shell {
       continue
     }
     const line = mcpServerSkippedForApprovalLine(name, config)
-    if (line != null) {
-      lines.push({ name, line })
+    if (line == null) {
+      continue
     }
+    lines.push({ name, line })
   }
   return lines
 }
@@ -576,9 +580,10 @@ function dedupExtensionMcpServers(extensionConfigs: Map<string, mcpServerRecords
   let claimed: Map<string, string> = new Map()
   for (const [name, config] of narrowToConnectable(manualServers)) {
     const signature = getMcpServerSignature(config)
-    if (signature != null && !claimed.has(signature)) {
-      claimed.set(signature, name)
+    if (signature == null || claimed.has(signature)) {
+      continue
     }
+    claimed.set(signature, name)
   }
   let servers: Map<string, mcpServerRecords.ServerConfig> = new Map()
   let heldAside: string[] = []
@@ -603,9 +608,10 @@ function dedupExtensionMcpServers(extensionConfigs: Map<string, mcpServerRecords
   }
   for (const name of heldAside) {
     const config = extensionConfigs.get(name)
-    if (config != null && !servers.has(name)) {
-      servers.set(name, config)
+    if (config == null || servers.has(name)) {
+      continue
     }
+    servers.set(name, config)
   }
   return { servers, suppressed }
 }

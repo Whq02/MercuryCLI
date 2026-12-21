@@ -1,3 +1,53 @@
-function hostEnv(): Map<string, string> uses shell {
-  return shell.environ()
+type Whose = "window" | "own"
+
+let started: Map<string, string> = new Map()
+let window: Map<string, string> | null = null
+
+door function began(env: Map<string, string>) {
+  started = env
+}
+
+door function windowTaken(env: Map<string, string>) {
+  window = env
+}
+
+door function windowHeld(): Map<string, string> | null {
+  return window
+}
+
+door function windowVar(name: string): string | null uses shell {
+  const held = window
+  if (held == null) {
+    return shell.env(name)
+  }
+  const exact = held.get(name)
+  if (exact != null || files.system() != "windows") {
+    return exact
+  }
+  for (const [key, value] of held) {
+    if (key.toUpperCase() == name.toUpperCase()) {
+      return value
+    }
+  }
+  return null
+}
+
+door function windowOwn(): Map<string, string> uses shell {
+  let env = shell.environ()
+  for (const name of shell.secrets()) {
+    const value = started.get(name)
+    if (value == null) {
+      continue
+    }
+    env.set(name, value)
+  }
+  return env
+}
+
+function hostEnv(whose: Whose): Map<string, string> uses shell {
+  return whose == "window" ? windowHeld() ?? shell.environ() : shell.environ()
+}
+
+function carried(whose: Whose): bool {
+  return whose == "window" && windowHeld() != null
 }

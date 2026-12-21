@@ -65,9 +65,10 @@ function flowedUsage(docs: mnemeTopicDocs.MnemeTopicDoc[], usage: Map<string, mn
             }
           }
           const earlier = supersedesOf.get(seq)
-          if (earlier != null) {
-            queue.push(...mnemeFootnotes.expandSeqRange(earlier))
+          if (earlier == null) {
+            continue
           }
+          queue.push(...mnemeFootnotes.expandSeqRange(earlier))
         }
         if (count != (own?.count ?? 0) || last != (own?.last ?? "")) {
           out.set(`${entry.seq}`, { last, count })
@@ -114,9 +115,10 @@ function rulingLinkedIds(pool: mnemeLookup.LookupCandidate[], ruling: string, ct
     const entry = candidate.seq >= 0 ? entries.get(candidate.seq) : null
     const row = entry == null ? pending.get(candidate.id) : null
     const made: mnemeTopicDocs.MnemeEntry | null = entry ?? (row != null ? { text: "", seq: 0, time: row.ts, source: row.source } : null)
-    if (made != null && mnemeFootnotes.footnotesOf(made, ctx).ruling == ruling) {
-      linked.push(candidate.id)
+    if (made == null || mnemeFootnotes.footnotesOf(made, ctx).ruling != ruling) {
+      continue
     }
+    linked.push(candidate.id)
   }
   return linked
 }

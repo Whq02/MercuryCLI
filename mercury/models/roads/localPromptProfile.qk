@@ -71,9 +71,10 @@ function shortenSchema(schema: string, form: LocalToolForm): string {
   }
   let required: string[] = []
   for (const each of wirecore.list(root, "required")) {
-    if (each != null && each.kind == "string") {
-      required.push(each.string)
+    if (each == null || each.kind != "string") {
+      continue
     }
+    required.push(each.string)
   }
   let kept: Map<string, json.Value> = new Map()
   for (const [name, value] of properties.map) {

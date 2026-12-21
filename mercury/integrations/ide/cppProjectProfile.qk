@@ -115,9 +115,10 @@ function readPresetFile(file: string, root: string): PresetFileRead uses files {
     for (const p of buildPresets.list) {
       const name = p?.name
       const hidden = p?.hidden
-      if (name != null && name.kind == "string" && !(hidden != null && hidden.kind == "bool" && hidden.bool)) {
-        build.push(name.string)
+      if (name == null || name.kind != "string" || (hidden != null && hidden.kind == "bool" && hidden.bool)) {
+        continue
       }
+      build.push(name.string)
     }
   }
   return { configure, build, error: "" }
@@ -191,7 +192,7 @@ function findCppBuildDirs(root: string, presets: CppCmakePreset[]): CppBuildDirI
 }
 
 function profileKey(root: string, from: string): string uses files, shell {
-  return [root, filesPath.expandPath(from, filesCwd.getCwd("")), shell.env("PATH") ?? ""].join("\x00")
+  return [root, filesPath.expandPath(from, filesCwd.getCwd("")), hostEnv.windowVar("PATH") ?? ""].join("\x00")
 }
 
 function evidenceOf(path: string, name: string): Evidence uses files {

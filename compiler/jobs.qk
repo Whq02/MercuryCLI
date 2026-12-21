@@ -164,9 +164,10 @@ function alone(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piece[
   let own: Map<int, bool> = new Map()
   for (const id of t.arrows) {
     const piece = index.get(closures.ARROW + String(id))
-    if (piece != null && t.called.has(id)) {
-      own.set(piece, true)
+    if (piece == null || !t.called.has(id)) {
+      continue
     }
+    own.set(piece, true)
   }
   let placed: Map<int, string> = new Map()
   let mixed: Map<string, bool> = new Map()
@@ -177,26 +178,29 @@ function alone(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piece[
   for (const id of t.arrows) {
     const piece = index.get(closures.ARROW + String(id))
     const ty = values.get(closures.ARROW + String(id))
-    if (piece != null && ty != null && !own.has(piece)) {
-      wants.set(piece, t.sigs[t.outer[ty]].doors)
-      const field = placed.get(id)
-      for (const bare of [false, true]) {
-        const shape = closures.shape(t, ty, bare)
-        if (field == null || loose.has(field)) {
-          hold(held, shape, piece)
-        }
-        if (field != null) {
-          hold(held, `${shape}\n${field}`, piece)
-        }
+    if (piece == null || ty == null || own.has(piece)) {
+      continue
+    }
+    wants.set(piece, t.sigs[t.outer[ty]].doors)
+    const field = placed.get(id)
+    for (const bare of [false, true]) {
+      const shape = closures.shape(t, ty, bare)
+      if (field == null || loose.has(field)) {
+        hold(held, shape, piece)
       }
+      if (field == null) {
+        continue
+      }
+      hold(held, `${shape}\n${field}`, piece)
     }
   }
   let known: Map<int, int[]> = new Map()
   for (const start of doors.keys()) {
     const root = doors.get(start)
-    if (root != null && b.error == "") {
-      reaches(t, b, functions, index, asks, held, wants, mixed, own, doors, known, start, root)
+    if (root == null || b.error != "") {
+      continue
     }
+    reaches(t, b, functions, index, asks, held, wants, mixed, own, doors, known, start, root)
   }
 }
 

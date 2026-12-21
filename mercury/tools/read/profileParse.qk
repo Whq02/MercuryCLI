@@ -83,9 +83,10 @@ function parseV8Profile(value: json.Value): profileModel.ProfileReading | null {
     if (listed != null && listed.kind == "list") {
       for (const child of listed.list) {
         const n = whole(child)
-        if (n != null) {
-          children.push(n)
+        if (n == null) {
+          continue
         }
+        children.push(n)
       }
     }
     const hits = finite(item.map.get("hitCount") ?? null)
@@ -113,9 +114,10 @@ function parseV8Profile(value: json.Value): profileModel.ProfileReading | null {
     const interval = total > 0 ? (reading.duration ?? 0.0) / total : 0.0
     for (const id of reading.order) {
       const node = reading.nodes.get(id)
-      if (node != null) {
-        reading.nodes.set(id, { ...node, self: node.hits * interval })
+      if (node == null) {
+        continue
       }
+      reading.nodes.set(id, { ...node, self: node.hits * interval })
     }
     profileModel.note(reading, "Sample/time-delta pairs are unavailable; timing is estimated from hit counts, not measured per frame.")
   }
@@ -273,10 +275,11 @@ function parseSampleProfile(text: string): profileModel.ProfileReading | null {
   }
   for (const nodeId of reading.order) {
     const node = reading.nodes.get(nodeId)
-    if (node != null && node.self < 0.0) {
-      reading.nodes.set(nodeId, { ...node, self: 0.0 })
-      profileModel.note(reading, "Child samples exceed their parent; negative self estimates were omitted.")
+    if (node == null || !(node.self < 0.0)) {
+      continue
     }
+    reading.nodes.set(nodeId, { ...node, self: 0.0 })
+    profileModel.note(reading, "Child samples exceed their parent; negative self estimates were omitted.")
   }
   return reading.nodes.size > 0 ? reading : null
 }

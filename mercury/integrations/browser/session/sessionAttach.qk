@@ -244,9 +244,10 @@ function attachPage(mut w: sessionShapes.World, h: int, info: json.Value) uses f
 function refreshAttachedTabs(mut w: sessionShapes.World) uses files, network, shell, clock, random, secrets {
   for (let h = 0; h < w.holds.length; h += 1) {
     const attached = w.holds[h].attached
-    if (attached != null && w.holds[h].connected && !w.holds[h].gone) {
-      adoptPages(w, h)
+    if (attached == null || !w.holds[h].connected || w.holds[h].gone) {
+      continue
     }
+    adoptPages(w, h)
   }
 }
 

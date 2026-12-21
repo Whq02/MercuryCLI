@@ -48,9 +48,10 @@ function readTerminalText(driver: desktopDriver.DesktopDriver, app: desktopDrive
     }
     let areas: desktopDriver.DesktopTreeElement[] = []
     for (const element of read.elements) {
-      if (element.role.startsWith("AXTextArea") && element.value != null) {
-        areas.push(element)
+      if (!element.role.startsWith("AXTextArea") || element.value == null) {
+        continue
       }
+      areas.push(element)
     }
     let area: desktopDriver.DesktopTreeElement | null = null
     for (const element of areas) {

@@ -315,9 +315,10 @@ function validateSessionKitEdit(raw: json.Value): KitEditValidation {
     if (raw.map.has(field) && (v == null || v.kind != "list")) {
       return refusedEdit(`kitEdit.${field} must be an array of dials`)
     }
-    if (v != null && v.kind == "list" && v.list.length > KIT_LIST_CAP) {
-      return refusedEdit(`kitEdit.${field} names ${v.list.length} dials (cap ${KIT_LIST_CAP})`)
+    if (v == null || v.kind != "list" || !(v.list.length > KIT_LIST_CAP)) {
+      continue
     }
+    return refusedEdit(`kitEdit.${field} names ${v.list.length} dials (cap ${KIT_LIST_CAP})`)
   }
   if (raw.map.has("mcpKnown")) {
     const known = validateNames(raw.map.get("mcpKnown"), "kitEdit.mcpKnown", MCP_GRAMMAR, isKitMcpName)

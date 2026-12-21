@@ -43,7 +43,7 @@ function ropeChanges(cwd: string, folder: string, request: RopeRequest): Map<str
     }
   }
   const args = [command, "-I", "-B", "-X", "utf8", script, asked, ...wheels]
-  const ran = catch shell.run(args, { cwd: folder, timeout: ROPE_TIMEOUT_MS, env: subprocessEnv.languageServerEnv() })
+  const ran = catch shell.run(args, { cwd: folder, timeout: ROPE_TIMEOUT_MS, env: subprocessEnv.languageServerEnv("window") })
   files.remove(script) catch {}
   files.remove(asked) catch {}
   if (!ran.ok) {

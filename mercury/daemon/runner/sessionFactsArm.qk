@@ -72,9 +72,10 @@ door function atRecord(record: string, model: string): CommittedFill uses files,
   if (prior != null && at != "" && prior.record == record && prior.at == at && prior.model == model) {
     return prior
   }
+  const held = record != "" && resumeSnapshot.holds(record)
   const history: dialog.Turn[] = record == "" ? [] : transcriptReader.history(record)
   const reading = measure(record, at, model, history, false)
-  resumeSnapshot.released(record)
+  if (!held) resumeSnapshot.released(record)
   latestFill = reading
   return reading
 }
@@ -120,9 +121,10 @@ function usageFacts(record: string, model: string): json.Value uses files, shell
     const window = laneWindowFact.laneWindowFact(family, now) catch {
       continue
     }
-    if (window != null) {
-      out.set(`${family}Window`, valueOf(json.stringify(window)))
+    if (window == null) {
+      continue
     }
+    out.set(`${family}Window`, valueOf(json.stringify(window)))
   }
   out.set("jev", jevFacts(now))
   return { kind: "map", map: out }

@@ -13,9 +13,10 @@ door function forgetConversation(conversation: string) {
 function lastAssistantRowOf(turns: dialog.Turn[]): string | null {
   for (let index = turns.length - 1; index >= 0; index -= 1) {
     const row = turns[index].row
-    if (turns[index].role == "assistant" && row != null) {
-      return row
+    if (turns[index].role != "assistant" || row == null) {
+      continue
     }
+    return row
   }
   return null
 }
@@ -23,9 +24,10 @@ function lastAssistantRowOf(turns: dialog.Turn[]): string | null {
 function conversationEditKey(owner: string, turns: dialog.Turn[]): string {
   for (const turn of turns) {
     const row = turn.row
-    if ((turn.role == "user" || turn.role == "assistant") && row != null) {
-      return `${owner}|${row}`
+    if (!(turn.role == "user" || turn.role == "assistant") || row == null) {
+      continue
     }
+    return `${owner}|${row}`
   }
   return `${owner}|`
 }

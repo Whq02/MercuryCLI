@@ -52,9 +52,10 @@ function boot(mut e: Engine, made: wasm.Instance) fails wasm.Trap {
   }
   for (const name of ["__wasm_apply_data_relocs", "__wasm_call_ctors"]) {
     const found = made.functions.get(name)
-    if (found != null) {
-      call(e, found, [])
+    if (found == null) {
+      continue
     }
+    call(e, found, [])
   }
 }
 

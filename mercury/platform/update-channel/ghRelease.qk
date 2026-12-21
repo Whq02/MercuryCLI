@@ -16,7 +16,7 @@ function gh(args: string[], opts: GhSpawnOptions): GhResult uses files, shell {
   const deadlineMs = opts.timeoutMs ?? GH_TIMEOUT_MS
   const maxBuffer = opts.maxBuffer ?? MAX_GH_BYTES
   try {
-    const env = subprocessEnv.subprocessEnv(false)
+    const env = subprocessEnv.subprocessEnv("own", false)
     const folder = opts.cwd
     const out = folder == null ? shell.run(["gh", ...args], { timeout: deadlineMs, env }) : shell.run(["gh", ...args], { timeout: deadlineMs, env, cwd: folder })
     const words = out.stderr.trim()

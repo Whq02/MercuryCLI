@@ -295,9 +295,10 @@ function remoteCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
   payload.set("text", text)
   for (const field of ["mentions", "about", "replyTo", "corrects"]) {
     const value = wirecore.at(given, field)
-    if (value != null) {
-      payload.set(field, value)
+    if (value == null) {
+      continue
     }
+    payload.set(field, value)
   }
   return reply(use, remoteBoardPost(payload))
 }

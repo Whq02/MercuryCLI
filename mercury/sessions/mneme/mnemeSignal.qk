@@ -65,9 +65,10 @@ door function noteMemoryOffered(query: string, ids: string[], dir: string) {
       let features: Map<string, SignalFeatures> = new Map()
       for (const hit of offered) {
         const known = scored.get(hit)
-        if (known != null) {
-          features.set(hit, known)
+        if (known == null) {
+          continue
         }
+        features.set(hit, known)
       }
       drafts[i].queries.push({ query: id, offered, features })
       return
@@ -174,9 +175,10 @@ function idsOf(v: json.Value): string[] {
   let ids: string[] = []
   if (v != null && v.kind == "list") {
     for (const item of v.list) {
-      if (item != null && item.kind == "string") {
-        ids.push(item.string)
+      if (item == null || item.kind != "string") {
+        continue
       }
+      ids.push(item.string)
     }
   }
   return cleanIds(ids)
@@ -192,9 +194,10 @@ function featuresOf(v: json.Value): Map<string, SignalFeatures> {
     const recency = numberOf(wirecore.at(f, "recency"))
     const pinned = wirecore.at(f, "pinned")
     const kind = wirecore.text(f, "kind")
-    if (regex.test(VALID_ID, id) && bm25 != null && recency != null && pinned != null && pinned.kind == "bool" && SIGNAL_KINDS.includes(kind)) {
-      out.set(id, { bm25, recency, pinned: pinned.bool, kind })
+    if (!regex.test(VALID_ID, id) || bm25 == null || recency == null || pinned == null || pinned.kind != "bool" || !SIGNAL_KINDS.includes(kind)) {
+      continue
     }
+    out.set(id, { bm25, recency, pinned: pinned.bool, kind })
   }
   return out
 }

@@ -70,5 +70,8 @@ door function finishOrphan() uses clock, shell {
 
 door function armWorkerParentWatch() uses files, shell, clock, random, screen, network, secrets {
   const pid = parseWorkerParentPid()
-  if (pid != null) jobs.kept(spawn watchWorkerParent(pid))
+  if (pid == null) {
+    return
+  }
+  jobs.kept(spawn watchWorkerParent(pid))
 }

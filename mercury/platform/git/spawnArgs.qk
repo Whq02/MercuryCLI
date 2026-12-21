@@ -144,7 +144,7 @@ function executablePaths(command: string, root: string): string[] uses files, sh
       out.push(git.resolved(root, candidate))
       continue
     }
-    for (const directory of (subprocessEnv.subprocessEnv(false).get("PATH") ?? "").split(style == "windows" ? ";" : ":")) {
+    for (const directory of (subprocessEnv.subprocessEnv("own", false).get("PATH") ?? "").split(style == "windows" ? ";" : ":")) {
       if (directory != "") {
         out.push(paths.join(style, directory, candidate))
       }
@@ -155,7 +155,7 @@ function executablePaths(command: string, root: string): string[] uses files, sh
 
 function readGitSync(args: string[], cwd: string): string | null uses files, shell {
   try {
-    const out = shell.run([gitExe.gitExe(), ...GIT_SPAWN_CONFIG, ...args], { cwd, timeout: 5000, env: subprocessEnv.subprocessEnv(false) })
+    const out = shell.run([gitExe.gitExe(), ...GIT_SPAWN_CONFIG, ...args], { cwd, timeout: 5000, env: subprocessEnv.subprocessEnv("own", false) })
     return out.code == 0 ? out.stdout : null
   } catch {
     return null
@@ -205,11 +205,12 @@ function repositoryFilters(cwd: string): string[] uses files, shell {
   let filters: Map<string, string[]> = new Map()
   for (const line of (readGitSync(FILTER_ARGS, layout.root) ?? "").split("\n")) {
     const found = filterLine(line)
-    if (found != null) {
-      let commands = filters.get(found[0]) ?? []
-      commands.push(found[1])
-      filters.set(found[0], commands)
+    if (found == null) {
+      continue
     }
+    let commands = filters.get(found[0]) ?? []
+    commands.push(found[1])
+    filters.set(found[0], commands)
   }
   let skipped: string[] = []
   for (const name of filters.keys()) {

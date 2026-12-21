@@ -38,9 +38,10 @@ function textOf(content: json.Value): string {
   let texts: string[] = []
   for (const block of content.list) {
     const text = wirecore.at(block, "text")
-    if (wirecore.text(block, "type") == "text" && text != null && text.kind == "string") {
-      texts.push(text.string)
+    if (wirecore.text(block, "type") != "text" || text == null || text.kind != "string") {
+      continue
     }
+    texts.push(text.string)
   }
   return texts.join(" ")
 }

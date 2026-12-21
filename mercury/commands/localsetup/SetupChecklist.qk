@@ -110,16 +110,18 @@ door function stopNow() {
 }
 
 door function answered(answer: ggufRoad.SetupAnswer) {
-  if (checklist.ask != null) {
-    checklist.answer = answer
+  if (checklist.ask == null) {
+    return
   }
+  checklist.answer = answer
 }
 
 door function moved(delta: int) {
   const ask = checklist.ask
-  if (ask != null) {
-    checklist.cursor = max(0, min(ask.choices.length - 1, checklist.cursor + delta))
+  if (ask == null) {
+    return
   }
+  checklist.cursor = max(0, min(ask.choices.length - 1, checklist.cursor + delta))
 }
 
 door function typing(field: input.Input | null) {

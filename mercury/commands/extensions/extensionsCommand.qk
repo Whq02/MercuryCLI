@@ -61,7 +61,8 @@ function tick(now: int) uses files, shell, screen, network, clock, random, secre
     return
   }
   const line = extensionBoardActions.heardLine()
-  if (line != null) {
-    chat.modal({ kind: "extensions", extensions: extensionBoardActions.heardIn(open.extensions, line) })
+  if (line == null) {
+    return
   }
+  chat.modal({ kind: "extensions", extensions: extensionBoardActions.heardIn(open.extensions, line) })
 }

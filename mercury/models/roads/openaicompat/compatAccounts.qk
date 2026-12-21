@@ -29,9 +29,10 @@ door function readStoredCompatApiKey(name: string): string | null uses secrets, 
 function keyHostEnvKey(host: keyHost.KeyHost): CompatKey | null uses secrets {
   for (const name of host.keyEnv) {
     const key = envValue(name)
-    if (key != null) {
-      return { key, source: "env", envName: name }
+    if (key == null) {
+      continue
     }
+    return { key, source: "env", envName: name }
   }
   return null
 }
@@ -83,9 +84,10 @@ function compatKeyEnvName(name: string): string fails compatEndpoints.CompatSett
 function storedCompatKeyNames(configured: compatEndpoints.CompatEndpoint[]): string[] uses secrets, files, shell {
   let names: string[] = []
   for (const name of keyHost.keyHosts().map(host => host.id).concat(configured.map(endpoint => endpoint.name))) {
-    if (!names.includes(name) && readStoredCompatApiKey(name) != null) {
-      names.push(name)
+    if (names.includes(name) || readStoredCompatApiKey(name) == null) {
+      continue
     }
+    names.push(name)
   }
   return names
 }
@@ -244,9 +246,10 @@ function compatEndpointAccount(endpoint: compatEndpoints.CompatEndpoint): Compat
 function heldCompatAccount(): CompatAccount | null uses files, shell, secrets fails compatEndpoints.CompatSettingsError {
   for (const endpoint of configuredCompatEndpoints()) {
     const account = accountOfKey(endpoint, heldCompatApiKey(endpoint.name))
-    if (account != null) {
-      return account
+    if (account == null) {
+      continue
     }
+    return account
   }
   return null
 }
@@ -275,9 +278,10 @@ function resolveCompatAccount(name: string | null): CompatAccount | null uses fi
       continue
     }
     const account = compatEndpointAccount(endpoint)
-    if (account != null) {
-      return account
+    if (account == null) {
+      continue
     }
+    return account
   }
   return null
 }
@@ -321,9 +325,10 @@ function isCompatModelCredentialed(model: string): bool uses files, shell, clock
   const endpoints = configuredCompatEndpoints()
   if (model == "openai-compat") {
     for (const endpoint of endpoints) {
-      if (compatEndpointAccount(endpoint) != null) {
-        return true
+      if (compatEndpointAccount(endpoint) == null) {
+        continue
       }
+      return true
     }
     return false
   }

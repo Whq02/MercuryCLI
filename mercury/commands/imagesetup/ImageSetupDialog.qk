@@ -466,9 +466,10 @@ function obeyPull() uses files, shell, network, clock, random, screen, secrets {
 
 function obeyDefault() uses files, shell, network, clock, random, screen, secrets {
   const row = chosenRow(current())
-  if (row != null) {
-    perform(row.model.id, defaultWorkOf(row.model.kind, row.model.id))
+  if (row == null) {
+    return
   }
+  perform(row.model.id, defaultWorkOf(row.model.kind, row.model.id))
 }
 
 door function preview(rows: string[]) {

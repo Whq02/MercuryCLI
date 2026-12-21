@@ -8,7 +8,7 @@ let userContexts: cwdMemo.Contexts = cwdMemo.empty()
 
 function gitOutcome(cwd: string, args: string[]): Outcome uses shell {
   try {
-    const said = shell.run(["git", "-C", cwd, ...args], { timeout: GIT_LIMIT })
+    const said = shell.run(["git", "-C", cwd, ...args], { timeout: GIT_LIMIT, env: shell.environ() })
     return said.code == 0 ? { stdout: said.stdout.trim(), code: 0 } : { stdout: "", code: said.code }
   } catch (e: shell.TimedOut | shell.NotStarted) {
     return { stdout: "", code: -1 }

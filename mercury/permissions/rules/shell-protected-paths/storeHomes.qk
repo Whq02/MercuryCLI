@@ -23,7 +23,7 @@ function currentUser(): string | null uses shell {
 }
 
 function floorsWorld(cwd: string): reading.ReadWorld uses files, shell {
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("window")
   const ownHome = env.get("HOME") ?? ""
   const profile = env.get("USERPROFILE") ?? ""
   const home = (ownHome != "" ? ownHome : (profile != "" ? profile : filesPath.homedir())).split("\\").join("/")
@@ -126,9 +126,10 @@ function secretsHeld(home: string): string[] uses files, shell {
   }
   let held: string[] = []
   for (const entry of entries) {
-    if (shellWordPaths.mercurySecretPath(`${home}/${entry.name}`, home) != null) {
-      held.push(entry.name.toLowerCase())
+    if (shellWordPaths.mercurySecretPath(`${home}/${entry.name}`, home) == null) {
+      continue
     }
+    held.push(entry.name.toLowerCase())
   }
   return held
 }

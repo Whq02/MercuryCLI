@@ -33,13 +33,13 @@ function serverHeaders(name: string, config: mcpServerRecords.ServerConfig): Map
   if (helper == null || helper == "") {
     return out
   }
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   env.set("MERCURY_MCP_SERVER_NAME", name)
   env.set("MERCURY_MCP_SERVER_URL", config.url)
   const argv = files.system() == "windows" ? ["cmd.exe", "/d", "/s", "/c", helper] : ["/bin/sh", "-c", helper]
   let cause = ""
   try {
-    const run = shell.run(argv, { cwd: filesCwd.getCwd(""), timeout: HELPER_TIMEOUT_MS, env, secrets: subprocessEnv.handedOnSecrets(false) })
+    const run = shell.run(argv, { cwd: filesCwd.getCwd(""), timeout: HELPER_TIMEOUT_MS, env, secrets: subprocessEnv.handedOnSecrets("own", false) })
     if (run.code != 0) {
       cause = `exited with code ${run.code}${run.stderr != "" ? ` (${run.stderr.trim()})` : ""}`
     } else if (run.stdout.trim() == "") {
@@ -262,9 +262,10 @@ function rest(s: network.Stream): string uses network fails network.TimedOut | n
 function matched(body: json.Value, id: string): mcpClient.Answer {
   if (body != null && body.kind == "list") {
     for (const item of body.list) {
-      if (wirecore.at(item, "id") != null && json.stringify(wirecore.at(item, "id")) == id) {
-        return { kind: "frame", frame: item, code: 0, oversized: 0, status: 200 }
+      if (wirecore.at(item, "id") == null || json.stringify(wirecore.at(item, "id")) != id) {
+        continue
       }
+      return { kind: "frame", frame: item, code: 0, oversized: 0, status: 200 }
     }
     return { kind: "ended", frame: null, code: -1, oversized: 0, status: 200 }
   }

@@ -15,6 +15,7 @@ case $host in
     'Darwin arm64')
         s=seed/zero/seed
         h=seed/core
+        [ -x "$s" ] || chmod +x "$s"
         "$s" -d
         "$s" < seed/zero/resolve.hex > "$a"
         "$s" -s < "$a" > "$p"
@@ -63,6 +64,7 @@ case $host in
             isa=arm
         fi
         s=$h/seed
+        [ -x "$s" ] || chmod +x "$s"
         "$s" -d
         "$s" < "$h/resolve.hex" > "$p"
         "$s" "$p" "$d/resolve"

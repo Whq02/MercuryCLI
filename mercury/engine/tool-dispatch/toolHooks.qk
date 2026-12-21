@@ -127,9 +127,10 @@ function hookContexts(result: hookFire.HookFireResult): dialog.Part[] uses files
   let parts: dialog.Part[] = []
   for (const row of hookRowsOf(result)) {
     const notice = row.notice
-    if (notice != null) {
-      parts.push({ kind: "text", id: "", text: notice, meta: true, attachment: "hook", fields: wirecore.parse(json.stringify({ outcome: row.outcome, event: row.event, name: row.name, words: row.words })) })
+    if (notice == null) {
+      continue
     }
+    parts.push({ kind: "text", id: "", text: notice, meta: true, attachment: "hook", fields: wirecore.parse(json.stringify({ outcome: row.outcome, event: row.event, name: row.name, words: row.words })) })
   }
   return parts
 }
@@ -161,9 +162,10 @@ function hookLines(result: hookFire.HookFireResult): string[] {
       continue
     }
     for (const words of [state.answer.block, state.answer.stop, state.answer.notice]) {
-      if (words != null) {
-        lines.push(words)
+      if (words == null) {
+        continue
       }
+      lines.push(words)
     }
   }
   for (const conflict of result.answer.conflicts) {

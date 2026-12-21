@@ -63,10 +63,11 @@ function publishedLocked(args: PublishArgs): SessionDescriptorV1 uses files, she
     let toDrop = byAge.length - MAX_DESCRIPTORS
     let dropped: string[] = []
     for (const d of byAge) {
-      if (toDrop > 0 && d.sessionId != args.sessionId && d.retiredAt != null) {
-        dropped.push(d.sessionId)
-        toDrop -= 1
+      if (!(toDrop > 0) || d.sessionId == args.sessionId || d.retiredAt == null) {
+        continue
       }
+      dropped.push(d.sessionId)
+      toDrop -= 1
     }
     for (const d of byAge) {
       if (toDrop > 0 && d.sessionId != args.sessionId && !dropped.includes(d.sessionId)) {

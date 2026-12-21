@@ -84,9 +84,10 @@ function isNewer(a: string, b: string): bool {
 function newestOf(versions: (string | null)[]): string {
   let newest = "0.0.0"
   for (const version of versions) {
-    if (version != null && isNewer(version, newest)) {
-      newest = version
+    if (version == null || !isNewer(version, newest)) {
+      continue
     }
+    newest = version
   }
   return newest
 }
@@ -479,9 +480,10 @@ function awaitPeerAnswer(home: string, claim: ClientContractRead): ClientContrac
   while (last.answer == null && clock.now() < until) {
     clock.sleep(PEER_POLL_MS)
     const read = storedRecord(home).lastRead
-    if (read != null && read.atMs >= claim.atMs) {
-      last = read
+    if (read == null || !(read.atMs >= claim.atMs)) {
+      continue
     }
+    last = read
   }
   return last
 }

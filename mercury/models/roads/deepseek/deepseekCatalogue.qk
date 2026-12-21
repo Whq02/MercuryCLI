@@ -16,9 +16,10 @@ function decodeDeepseekModel(raw: json.Value): compatRoadCatalogue.Live | null {
   if (levels != null && levels.kind == "list" && levels.list.every(level => level != null && level.kind == "string")) {
     let reported: string[] = []
     for (const level of levels.list) {
-      if (level != null && level.kind == "string" && level.string != "" && !reported.includes(level.string)) {
-        reported.push(level.string)
+      if (level == null || level.kind != "string" || level.string == "" || reported.includes(level.string)) {
+        continue
       }
+      reported.push(level.string)
     }
     efforts = reported
   }

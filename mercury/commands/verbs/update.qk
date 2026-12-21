@@ -39,7 +39,7 @@ function resolveInstallProvenance(roots: installLayout.LayoutRoots): Provenance 
   return { kind: "unrecognized", activeRoot: dir }
 }
 
-function provenanceStatusWords(p: Provenance): string {
+function provenanceStatusWords(p: Provenance): string uses files {
   switch (p.kind) {
     case "nix":
       return `installed by Nix at ${p.activeRoot} \u{2014} ${nixInstallRoot.UPDATE_REMEDY}`
@@ -48,7 +48,7 @@ function provenanceStatusWords(p: Provenance): string {
     case "extracted-release":
       return `a release archive run in place at ${p.activeRoot} \u{2014} \`${cli()} update\` manages the install under the versions directory`
     case "development":
-      return `a source checkout at ${p.activeRoot} \u{2014} rebuild it with \`git pull && ./build\``
+      return `a source checkout at ${p.activeRoot} \u{2014} ${installProvenance.rebuildRemedy(p.activeRoot)}`
     default:
       return `an unrecognized install shape at ${p.activeRoot != "" ? p.activeRoot : "(no entry path)"} \u{2014} adopt the managed layout with \`${cli()} install\` for update support`
   }
@@ -67,7 +67,7 @@ function ok(text: string): int uses screen {
 }
 
 function bad(reinstall: string, text: string): int uses screen {
-  screen.error(`${text}\n${reinstall}`)
+  screen.error(reinstall == "" ? text : `${text}\n${reinstall}`)
   return 1
 }
 
@@ -203,9 +203,10 @@ function updateInto(mut out: Map<string, json.Value>, result: updateService.Upda
     }
   }
   const receipt = result.receiptPath
-  if (receipt != null) {
-    out.set("receiptPath", receipt)
+  if (receipt == null) {
+    return
   }
+  out.set("receiptPath", receipt)
 }
 
 function daemonJson(moved: handshake.DaemonMoveReceipt): Map<string, json.Value> {
@@ -280,7 +281,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
   const reinstall = updateRemedy.updateReinstallCommand(shell.program())
   const sourceCheckout = provenance.kind == "development" && installLayout.readCurrentVersionState(roots).state == "absent"
   const sourceCheckoutReason = `this Mercury is a source checkout at ${provenance.activeRoot} and no managed install lives under ${roots.versionsDir}; \`${cli()} update\` manages installs made by \`${cli()} install\` or the install script`
-  const sourceCheckoutRemedy = "rebuild it with `git pull && ./build`"
+  const sourceCheckoutRemedy = installProvenance.rebuildRemedy(provenance.activeRoot)
   const picked = [check, status, rollback].filter(on => on).length
   if (picked > 1) {
     screen.error(`${cli()} update: --check, --status and --rollback are mutually exclusive\n${reinstall}`)
@@ -322,7 +323,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
     }
     if (sourceCheckout) {
       const remedy = `a checkout has no earlier version to return to \u{2014} ${sourceCheckoutRemedy}, or check out an earlier commit`
-      return asJson ? refusedJson("rollback", "", sourceCheckoutReason, remedy, provenance, reinstall) : bad(reinstall, `rollback refused: ${sourceCheckoutReason}\n  ${remedy}`)
+      return asJson ? refusedJson("rollback", "", sourceCheckoutReason, remedy, provenance, reinstall) : bad("", `rollback refused: ${sourceCheckoutReason}\n  ${remedy}`)
     }
     const rolled = updateService.performRollback(roots, progress)
     if (rolled.state == "rolled-back") {
@@ -376,7 +377,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
     }
   }
   if (sourceCheckout) {
-    return asJson ? refusedJson("update", "provenance", sourceCheckoutReason, sourceCheckoutRemedy, provenance, reinstall) : bad(reinstall, `update refused: ${sourceCheckoutReason}\n  ${sourceCheckoutRemedy}\nthe active installation was not changed`)
+    return asJson ? refusedJson("update", "provenance", sourceCheckoutReason, sourceCheckoutRemedy, provenance, reinstall) : bad("", `update refused: ${sourceCheckoutReason}\n  ${sourceCheckoutRemedy}\nthe active installation was not changed`)
   }
   const result = updateService.performUpdate(roots, progress, allowUnsigned)
   const installCurrent = result.state == "updated" || (result.state == "no-update" && result.check != null && result.check.state == "current")

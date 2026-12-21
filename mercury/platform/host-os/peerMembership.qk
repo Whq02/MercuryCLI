@@ -5,9 +5,10 @@ type JobHolding<T> = { kind: "none" | "runner" | "makers" | "unread", runner: in
 function runnerAbove(above: int[], runnerSession: (pid: int) => string | null): RunnerHolding | null {
   for (const runner of above) {
     const session = runnerSession(runner)
-    if (session != null) {
-      return { runner, session }
+    if (session == null) {
+      continue
     }
+    return { runner, session }
   }
   return null
 }

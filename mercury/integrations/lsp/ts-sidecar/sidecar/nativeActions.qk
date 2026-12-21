@@ -5,9 +5,10 @@ function changes(edit: json.Value): bool {
   const byFile = wirecore.at(edit, "changes")
   if (byFile != null && byFile.kind == "map") {
     for (const edits of byFile.map.values()) {
-      if (edits != null && edits.kind == "list" && edits.list.length > 0) {
-        return true
+      if (edits == null || edits.kind != "list" || !(edits.list.length > 0)) {
+        continue
       }
+      return true
     }
   }
   for (const change of wirecore.list(edit, "documentChanges")) {
@@ -73,7 +74,10 @@ function advertised(w: lspServerManager.World, path: string, kind: string): bool
   const i = lspServerManager.getServerForFile(w, path)
   if (i < 0) return false
   for (const offered of wirecore.list(wirecore.at(w.servers[i].capabilities, "codeActionProvider"), "codeActionKinds")) {
-    if ((offered != null && offered.kind == "string") && (offered.string == kind || offered.string == `${kind}.ts`)) return true
+    if ((offered == null || offered.kind != "string") || !(offered.string == kind || offered.string == `${kind}.ts`)) {
+      continue
+    }
+    return true
   }
   return false
 }

@@ -431,9 +431,10 @@ function freshStamps(): Stamp[] uses files, shell {
       continue
     }
     const path = getSettingsFilePathForSource(source)
-    if (path != null) {
-      out.push(stampOf(path))
+    if (path == null) {
+      continue
     }
+    out.push(stampOf(path))
   }
   out.push(stampOf(managedPath.getManagedSettingsDropInDir()))
   out.push({ path: "sources", seen: settingSources.getEnabledSettingSources().join(",") })
@@ -512,9 +513,10 @@ function getSettingsWithErrors(): Parsed uses files, shell {
       continue
     }
     const inline = validInlineFlagSettings()
-    if (inline != null) {
-      settings = mergedInto(settings, inline)
+    if (inline == null) {
+      continue
     }
+    settings = mergedInto(settings, inline)
   }
   const merged = { settings, errors }
   keepMerged(stamps, merged)
@@ -610,9 +612,10 @@ function getApiKeyHelperFromOutsideCheckoutSources(): string | null uses files, 
 function hasSkipSovereignConsentPrompt(): bool uses files, shell {
   for (const source of OUTSIDE_CHECKOUT_SOURCES) {
     const seen = wirecore.at(wirecore.at(getSettingsForSource(source), "guardrails"), "sovereignConsentSeen")
-    if (seen != null && seen.kind == "bool" && seen.bool) {
-      return true
+    if (seen == null || seen.kind != "bool" || !seen.bool) {
+      continue
     }
+    return true
   }
   return false
 }

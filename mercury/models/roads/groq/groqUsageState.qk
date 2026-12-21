@@ -82,9 +82,10 @@ function groqHeaderWaitMs(headers: Map<string, string>): int | null {
       continue
     }
     const ms = durationMs(retryAfter.headerValue(headers, `x-ratelimit-reset-${name}`))
-    if (ms != null && (wait == null || ms > wait)) {
-      wait = ms
+    if (ms == null || !(wait == null || ms > wait)) {
+      continue
     }
+    wait = ms
   }
   return wait == null ? null : Math.round(wait)
 }

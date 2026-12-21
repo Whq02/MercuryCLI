@@ -70,6 +70,7 @@ const NO_DEADLINE = 0x7fffffff
 const SEGMENTS = 0x15B0
 const SITE = 0x15B8
 const WATCHES = SITE + 48
+const CENSUS = SITE + 64
 const OPERATION = 127
 const WORD = 0x80
 const PAIR = 0x100

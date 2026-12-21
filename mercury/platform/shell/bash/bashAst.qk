@@ -303,9 +303,10 @@ function checkSemantics(commands: reading.SimpleCommand[]): SemanticCheckResult 
       return { ok: false, reason: "bare xargs chooses its command implicitly; spell out the command, or approve" }
     }
     const reason = semanticReason(name, peeled.words, command)
-    if (reason != null) {
-      return { ok: false, reason }
+    if (reason == null) {
+      continue
     }
+    return { ok: false, reason }
   }
   return { ok: true, reason: "" }
 }

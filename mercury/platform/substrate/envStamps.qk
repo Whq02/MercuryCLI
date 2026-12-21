@@ -39,9 +39,10 @@ function stampSpawnReceipt(mut env: Map<string, string>, names: string[]) {
   }
   for (const name of names) {
     const value = env.get(name)
-    if (value != null) {
-      receipt.set(name, value)
+    if (value == null) {
+      continue
     }
+    receipt.set(name, value)
   }
   if (receipt.size > 0) {
     env.set(SPAWN_STAMP_RECEIPT, json.stringify(receipt))

@@ -67,9 +67,10 @@ function decodeKeyPayload(parsed: json.Value, now: int): OpenrouterKeyUsage | nu
     let read: OpenrouterBudget[] = []
     for (const row of listed.list) {
       const budget = decodeBudget(row)
-      if (budget != null) {
-        read.push(budget)
+      if (budget == null) {
+        continue
       }
+      read.push(budget)
     }
     budgets = read
   }

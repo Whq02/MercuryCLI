@@ -172,9 +172,10 @@ function saturnSummaryRows(f: SaturnScreenFactsV1, nowMs: int): splashCore.BootM
   let soonest: int | null = null
   for (const r of f.rows) {
     const next = saturn.saturnStandingOf(r.schedule, r.held).nextFireMs
-    if (next != null && (soonest == null || next < soonest)) {
-      soonest = next
+    if (next == null || !(soonest == null || next < soonest)) {
+      continue
     }
+    soonest = next
   }
   return [
     { key: "Schedules", value: `${f.rows.length}`, tone: "" },

@@ -81,9 +81,10 @@ function fetchAnthropicLiveModels(door: AnthropicDoor, now: int): Listed uses fi
     const parsed = wirecore.parse(answered.body)
     for (const raw of wirecore.list(parsed, "data")) {
       const model = decodeAnthropicModel(raw)
-      if (model != null) {
-        models.push(model)
+      if (model == null) {
+        continue
       }
+      models.push(model)
     }
     const more = wirecore.at(parsed, "has_more")
     const lastId = wirecore.text(parsed, "last_id")

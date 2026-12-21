@@ -151,9 +151,10 @@ function keyOfId(listed: modelPickerChoice.ModelChoice[], groups: modelPickerGro
       continue
     }
     const deep = (full.get(group.group) ?? []).find(m => m.id == id)
-    if (deep != null) {
-      return modelPickerGroups.rowKey(deep)
+    if (deep == null) {
+      continue
     }
+    return modelPickerGroups.rowKey(deep)
   }
   return null
 }
@@ -214,9 +215,10 @@ function fullRowsOf(props: Props, groups: modelPickerGroups.PickerGroup[]): Map<
   let full: Map<string, modelPickerChoice.ModelChoice[]> = new Map()
   const expand = props.expand
   for (const group of groups) {
-    if (group.door != null) {
-      full.set(group.group, expand == null ? [] : expand.get(group.group) ?? [])
+    if (group.door == null) {
+      continue
     }
+    full.set(group.group, expand == null ? [] : expand.get(group.group) ?? [])
   }
   return full
 }
@@ -347,9 +349,10 @@ function marked(props: Props, state: State): State {
     }
     marks.set(row.repo, { serving, refused })
     const prev = state.engineRowMarks.get(row.repo)
-    if (prev != null && ((prev.serving && !serving) || (refused != "" && prev.refused != refused))) {
-      next.engineWindows.delete(row.repo)
+    if (prev == null || !((prev.serving && !serving) || (refused != "" && prev.refused != refused))) {
+      continue
     }
+    next.engineWindows.delete(row.repo)
   }
   next.engineRowMarks = marks
   return next
@@ -656,9 +659,10 @@ function landed(props: Props, before: View, mut state: State, mut events: Event[
     state.cursor = after.landing
   }
   const server = truthWanted(after)
-  if (server != null && localKey(after) != localKey(before)) {
-    events.push({ kind: "truth", server })
+  if (server == null || localKey(after) == localKey(before)) {
+    return
   }
+  events.push({ kind: "truth", server })
 }
 
 function press(props: Props, state: State, key: keys.Key, pressedOutside: bool, slot: Slot, tokens: mercuryTokens.Tokens): Pressed uses files, shell {

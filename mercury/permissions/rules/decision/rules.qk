@@ -31,12 +31,13 @@ function buildRuleTable(context: permissions.ToolPermissionContext): RuleTable {
           case "ask":
             table.ask.push(rule)
         }
-        if (ruleValue.ruleContent != null) {
-          const key = contentBucketKey(behavior, ruleValue.toolName)
-          let bucket = table.contentScoped.get(key) ?? []
-          bucket.push(rule)
-          table.contentScoped.set(key, bucket)
+        if (ruleValue.ruleContent == null) {
+          continue
         }
+        const key = contentBucketKey(behavior, ruleValue.toolName)
+        let bucket = table.contentScoped.get(key) ?? []
+        bucket.push(rule)
+        table.contentScoped.set(key, bucket)
       }
     }
   }
@@ -144,9 +145,10 @@ function getRuleByContentsForToolName(context: permissions.ToolPermissionContext
   let found: Map<string, permissions.PermissionRule> = new Map()
   for (const rule of buildRuleTable(context).contentScoped.get(contentBucketKey(behavior, toolName)) ?? []) {
     const content = rule.ruleValue.ruleContent
-    if (content != null) {
-      found.set(content, rule)
+    if (content == null) {
+      continue
     }
+    found.set(content, rule)
   }
   return found
 }

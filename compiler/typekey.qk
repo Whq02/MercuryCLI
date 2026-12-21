@@ -623,9 +623,10 @@ function settle(mut t: schema.Tree, mut b: schema.Table) {
   for (const names of [doors(), SECRETS]) {
     for (const door of names) {
       const decl = b.symbols.get(qualifiedName(t, b, "", door))
-      if (decl != null) {
-        t.nodes[decl].target = FAILURE
+      if (decl == null) {
+        continue
       }
+      t.nodes[decl].target = FAILURE
     }
   }
   for (const event of b.signatures) {
@@ -721,9 +722,10 @@ function clauses(mut t: schema.Tree, mut b: schema.Table, id: int, module: strin
 
 function failed(mut t: schema.Tree, b: schema.Table, ty: int) {
   const decl = b.symbols.get(t.types[ty])
-  if (decl != null) {
-    t.nodes[decl].target = FAILURE
+  if (decl == null) {
+    return
   }
+  t.nodes[decl].target = FAILURE
 }
 
 function unique(mut t: schema.Tree, mut b: schema.Table, ids: int[], what: string) {

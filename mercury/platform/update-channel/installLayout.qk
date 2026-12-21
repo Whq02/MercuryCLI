@@ -285,7 +285,7 @@ function commandPathOf(roots: LayoutRoots, version: string): string uses files {
 function trial(binary: string, version: string): string uses files, shell {
   const folder = paths.dirname(filesPath.style(), binary)
   try {
-    const answer = shell.run([binary, "--version"], { cwd: folder, timeout: NATIVE_TRIAL_TIMEOUT_MS })
+    const answer = shell.run([binary, "--version"], { cwd: folder, timeout: NATIVE_TRIAL_TIMEOUT_MS, env: shell.environ() })
     if (answer.code != 0) {
       return `${binary} ended with exit code ${answer.code}`
     }
@@ -507,9 +507,10 @@ function listInstalledVersions(roots: LayoutRoots): string[] uses files {
   }
   let versions: string[] = []
   for (const entry of entries) {
-    if (entry.kind == "folder" && channelCore.parsePrivateVersion(entry.name) != null) {
-      versions.push(entry.name)
+    if (entry.kind != "folder" || channelCore.parsePrivateVersion(entry.name) == null) {
+      continue
     }
+    versions.push(entry.name)
   }
   versions.sort()
   return versions.reverse()
@@ -532,9 +533,10 @@ function versionDirIntact(roots: LayoutRoots, version: string): bool uses files 
 function pruneSupersededVersions(roots: LayoutRoots, live: string): PruneReport uses files, shell, clock {
   let keep: string[] = []
   for (const pointer of [readCurrentVersion(roots), readPreviousVersion(roots)]) {
-    if (pointer != null) {
-      keep.push(pointer)
+    if (pointer == null) {
+      continue
     }
+    keep.push(pointer)
   }
   let report: PruneReport = { removed: [], kept: [], left: [] }
   for (const version of listInstalledVersions(roots)) {
@@ -599,7 +601,7 @@ const HANDED_BY_THE_WINDOW = ["psmodulepath", "psexecutionpolicypreference"]
 
 function scriptPolicyEnv(): Map<string, string> uses files, shell {
   let env: Map<string, string> = new Map()
-  for (const [name, value] of subprocessEnv.subprocessEnv(false)) {
+  for (const [name, value] of subprocessEnv.subprocessEnv("own", false)) {
     if (!HANDED_BY_THE_WINDOW.includes(name.toLowerCase())) {
       env.set(name, value)
     }

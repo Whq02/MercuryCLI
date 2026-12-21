@@ -245,9 +245,10 @@ function cacheFieldRefused(target: route.Target, sent: dialog.Request, reply: di
 
 function settled(target: route.Target) {
   const own = road(target.family)?.settled
-  if (own != null) {
-    own(target)
+  if (own == null) {
+    return
   }
+  own(target)
 }
 
 type Remedy = { auth?: string, billing?: string }

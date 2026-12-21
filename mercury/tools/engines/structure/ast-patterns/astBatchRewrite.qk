@@ -439,9 +439,10 @@ function closeBatchPlan(scope: astScope.AstScope, rules: astRewriteParts.AstRewr
       for (const file of run.held) {
         run.totalChangedMatches += file.changed
         const admission = file.admission
-        if (admission != null) {
-          admit(run, ruleStates, admission)
+        if (admission == null) {
+          continue
         }
+        admit(run, ruleStates, admission)
       }
     }
   }

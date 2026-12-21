@@ -275,9 +275,10 @@ function readCensusMemory(home: string): Map<string, int> | null uses files {
   const kept = parsed.map.get("memory")
   if (kept != null && kept.kind == "map") {
     for (const [key, value] of kept.map) {
-      if ((value != null && value.kind == "int")) {
-        memory.set(key, value.int)
+      if ((value == null || value.kind != "int")) {
+        continue
       }
+      memory.set(key, value.int)
     }
   }
   return memory
@@ -317,9 +318,10 @@ function gather(askOwn: bool): Gathered uses files, shell, network, clock {
       recordedPids.push(plane.daemon.pid)
     }
     for (const runner of processSweep.planeRunners(plane)) {
-      if (runner.pid != null) {
-        recordedPids.push(runner.pid)
+      if (runner.pid == null) {
+        continue
       }
+      recordedPids.push(runner.pid)
     }
   }
   for (const registration of registrations ?? []) {
@@ -499,9 +501,10 @@ type Ending = { outcome: "ended" | "survived" | "refused", road: "daemon" | "sig
 
 function clearWindowRegistration(entry: processSweep.ProcessSweepEntry, home: string) uses files {
   const id = entry.registrationId
-  if (entry.kind == "window" && id != null) {
-    clearRegistrationById(home, id)
+  if (entry.kind != "window" || id == null) {
+    return
   }
+  clearRegistrationById(home, id)
 }
 
 function endOnWindows(entry: processSweep.ProcessSweepEntry, waitMs: int, home: string): Ending uses files, shell, network, clock {
@@ -616,7 +619,8 @@ door function stopCockpitRegistry() uses files {
   cockpitStopped = true
   const held = cockpit
   cockpit = null
-  if (held != null) {
-    clearCockpit(held)
+  if (held == null) {
+    return
   }
+  clearCockpit(held)
 }

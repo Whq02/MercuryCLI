@@ -209,9 +209,10 @@ door function dropped(chat: string): bool {
 
 door function advanced(chat: string, ahead: Known) {
   const facts = known.get(chat)
-  if (facts != null && ahead.mark > facts.mark) {
-    known.set(chat, { ...facts, mark: ahead.mark, seen: ahead.seen })
+  if (facts == null || !(ahead.mark > facts.mark)) {
+    return
   }
+  known.set(chat, { ...facts, mark: ahead.mark, seen: ahead.seen })
 }
 
 function placeJson(place: ReplyPlace | null): json.Value {

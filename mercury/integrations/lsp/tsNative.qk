@@ -12,7 +12,7 @@ function open(cwd: string): Session uses files, shell, network, clock fails lspS
   const confined = toolExecution.confined()
   let s: Session = { channel: rpcChild.closed("length"), id: 0, confined, retained: false, recent: null }
   try {
-    s.channel.child = shell.start([command, "--api", "-async"], { cwd, confine: confined })
+    s.channel.child = shell.start([command, "--api", "-async"], { cwd, env: subprocessEnv.languageServerEnv("window"), confine: confined })
     s.channel.ended = false
     request(s, "initialize", "null")
   } catch (e: shell.NotStarted) {
@@ -27,7 +27,10 @@ function open(cwd: string): Session uses files, shell, network, clock fails lspS
 function stop(mut w: lspServerManager.World) uses shell, network {
   let s = w.compiler
   w.compiler = null
-  if (s != null) rpcChild.close(s.channel)
+  if (s == null) {
+    return
+  }
+  rpcChild.close(s.channel)
 }
 
 function take(mut w: lspServerManager.World): Session uses files, shell, network, clock fails lspServerManager.LspError {

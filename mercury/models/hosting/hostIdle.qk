@@ -100,9 +100,10 @@ function readIdleSince(record: hostStore.HostRecord): IdleRead uses files, shell
   const marks = [lastStepAt(record, step => step == "ready"), record.advancedAt, turn, media.value]
   let since: int | null = null
   for (const mark of marks) {
-    if (mark != null && (since == null || mark > since)) {
-      since = mark
+    if (mark == null || !(since == null || mark > since)) {
+      continue
     }
+    since = mark
   }
   return { since, unread: null }
 }

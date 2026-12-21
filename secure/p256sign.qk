@@ -4,9 +4,10 @@ function pair(): Pair uses random {
   while (true) {
     const secret = scalar()
     const point = p256.publicKey(secret)
-    if (point != null && point.length == 65) {
-      return { secret, point }
+    if (point == null || point.length != 65) {
+      continue
     }
+    return { secret, point }
   }
   return { secret: [], point: [] }
 }
@@ -24,9 +25,10 @@ function scalar(): int[] uses random {
 function sign(secret: int[], digest: int[]): int[] uses random {
   while (true) {
     const made = signed(secret, digest, scalar())
-    if (made != null) {
-      return made
+    if (made == null) {
+      continue
     }
+    return made
   }
   return []
 }

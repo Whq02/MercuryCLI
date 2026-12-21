@@ -165,7 +165,7 @@ function launch(executable: string, args: string[], ignored: string[], userDataD
   const command = windows ? `${windowsQuote(executable)} ${quoted.join(" ")} >NUL 2>${windowsQuote(logFile)}` : `exec ${shellQuote(executable)} ${quoted.join(" ")} >/dev/null 2>${shellQuote(logFile)}`
   let child = -1
   try {
-    child = shell.start(command)
+    child = shell.start(command, { env: shell.environ() })
   } catch (e: shell.NotStarted) {
     folders.remove(tempDir) catch {}
     fail LaunchFailed { message: prompts.browserNotStarted(executable, e.code) }

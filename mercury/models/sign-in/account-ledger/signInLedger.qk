@@ -58,9 +58,10 @@ function readSignInLedger(): Map<string, SignInRecord> uses files, shell {
     const name = normaliseFamily(family)
     const at = wirecore.at(value, "at")
     const kind = wirecore.text(value, "kind")
-    if (name != null && at != null && at.kind == "int" && at.int > 0 && KINDS.includes(kind)) {
-      out.set(name, { at: at.int, kind })
+    if (name == null || at == null || at.kind != "int" || !(at.int > 0) || !KINDS.includes(kind)) {
+      continue
     }
+    out.set(name, { at: at.int, kind })
   }
   return out
 }
@@ -171,17 +172,19 @@ function recordSignOut(families: string[]): bool uses files, shell, clock, rando
   let counted: string[] = []
   for (const family of families) {
     const name = normaliseFamily(family)
-    if (name != null && countsSignOuts(name)) {
-      counted.push(name)
+    if (name == null || !countsSignOuts(name)) {
+      continue
     }
+    counted.push(name)
   }
   let withdrawn: string[] = []
   for (const name of counted) {
     const switched = switchedFamilyOf(name)
     const record = records.get(switched)
-    if (!withdrawn.includes(switched) && record != null && record.kind == "operator-switch" && record.at != stampIn(existing, switched)) {
-      withdrawn.push(switched)
+    if (withdrawn.includes(switched) || record == null || record.kind != "operator-switch" || record.at == stampIn(existing, switched)) {
+      continue
     }
+    withdrawn.push(switched)
   }
   if (counted.length == 0) {
     return false

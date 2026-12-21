@@ -55,9 +55,10 @@ function readMnemeDirectoryOverride(): string | null uses files, shell {
   const sources: settingSources.SettingSource[] = ["policySettings", "flagSettings", "localSettings", "userSettings"]
   for (const source of sources) {
     const value = wirecore.at(wirecore.at(settings.getEnabledSettingsForSource(source), "memory"), "directory")
-    if (value != null && value.kind == "string") {
-      return value
+    if (value == null || value.kind != "string") {
+      continue
     }
+    return value
   }
   return null
 }

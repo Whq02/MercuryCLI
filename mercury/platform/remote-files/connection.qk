@@ -118,7 +118,7 @@ function sshDestination(authority: target.RemoteAuthority): string[] {
 }
 
 function sshEnv(): Map<string, string> uses files, shell {
-  return subprocessEnv.subprocessEnv(true)
+  return subprocessEnv.subprocessEnv("own", true)
 }
 
 function lastWords(text: string): string {
@@ -438,8 +438,9 @@ function resolveRemoteAuthority(authority: target.RemoteAuthority) uses files, s
     return
   }
   const facts = configured(authority)
-  if (facts != null) {
-    target.noteResolvedAuthority(authority, facts)
-    noteResolved(key, clock.now())
+  if (facts == null) {
+    return
   }
+  target.noteResolvedAuthority(authority, facts)
+  noteResolved(key, clock.now())
 }

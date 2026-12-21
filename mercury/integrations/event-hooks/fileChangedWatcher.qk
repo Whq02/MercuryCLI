@@ -145,9 +145,10 @@ function handleWatchEvent(event: string, path: string, watchedPaths: string[]) u
   }
   background.bankHookOutcomes(result.outcomes)
   const watch = result.answer.watch
-  if (watch != null && watch.length > 0) {
-    updateWatchPaths(watch.map(entry => resolved(cwd, entry)))
+  if (watch == null || !(watch.length > 0)) {
+    return
   }
+  updateWatchPaths(watch.map(entry => resolved(cwd, entry)))
 }
 
 function fileSize(path: string): int | null uses files {
@@ -208,9 +209,10 @@ function presentIn(arm: Arm): string[] uses files {
   }
   for (const entry of listed) {
     const path = paths.join(style, arm.folder, entry.name)
-    if ((arm.every || arm.names.includes(entry.name)) && fileSize(path) != null) {
-      present.push(path)
+    if (!(arm.every || arm.names.includes(entry.name)) || fileSize(path) == null) {
+      continue
     }
+    present.push(path)
   }
   return present
 }

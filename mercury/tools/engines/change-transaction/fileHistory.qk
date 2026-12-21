@@ -204,9 +204,10 @@ function fileHistoryMakeSnapshot(messageId: string): string uses files, shell, c
     const livePrevious = live.snapshots[live.snapshots.length - 1]
     for (const key of live.trackedFiles) {
       const entry = livePrevious.trackedFileBackups.get(key)
-      if (!backups.has(key) && entry != null) {
-        backups.set(key, entry)
+      if (backups.has(key) || entry == null) {
+        continue
       }
+      backups.set(key, entry)
     }
   }
   const committed: FileHistorySnapshot = { messageId, trackedFileBackups: backups, timestamp: now }
@@ -286,9 +287,10 @@ function resolveTargetBackup(state: FileHistoryState, trackedFileBackups: Map<st
   }
   for (const candidate of state.snapshots) {
     const entry = candidate.trackedFileBackups.get(key)
-    if (entry != null && entry.version == 1) {
-      return entry
+    if (entry == null || entry.version != 1) {
+      continue
     }
+    return entry
   }
   return null
 }

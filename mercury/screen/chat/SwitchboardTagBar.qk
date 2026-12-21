@@ -180,7 +180,7 @@ function statusLine(facts: useComposerState.Facts): string {
 
 function escBackHint(facts: useComposerState.Facts): string {
   const seat = facts.seat
-  const rung = seat == null ? escRung.escRungOf(facts.busy, false, false) : escRung.escRungOf(seat.live.inFlight, seat.status.interrupting, seat.status.hardStopping)
+  const rung = seat == null ? escRung.escRungOf(facts.busy, facts.waiting, false, false) : escRung.escRungOf(seat.live.inFlight, facts.waiting, seat.status.interrupting, seat.status.hardStopping)
   const hint = facts.escapeOwned ? "" : escRung.escRungHint(rung)
   const background = facts.shellRunning && rung == "in-flight" ? keyHintLabel.keyHintLabel("\u{21e7}b backgrounds", facts.system) : ""
   const sends = facts.sendNow && rung == "in-flight" ? sendNowChord.SEND_NOW_HINT : ""

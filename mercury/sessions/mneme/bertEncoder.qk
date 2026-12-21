@@ -1,5 +1,5 @@
-door function linear(x: int, out: int, matrix: ggufBert.Pair, rows: int, inputs: int, outputs: int) uses files, shell {
-  f32.matmul(x, matrix.weight, out, rows, outputs, inputs)
+door function linear(x: int, out: int, matrix: ggufBert.Pair, rows: int, inputs: int, outputs: int, scratch: int) uses files, shell {
+  f32.matmul(x, ggufBert.matrix(matrix, inputs * outputs, scratch), out, rows, outputs, inputs)
   if (matrix.bias != 0) {
     f32.bias(out, matrix.bias, rows, outputs)
   }
@@ -12,19 +12,21 @@ door function normalize(x: int, matrix: ggufBert.Pair, rows: int, m: ggufBert.Me
 door function embed(model: ggufBert.Model, ids: int[], dst: int) uses files, shell {
   const d = model.meta.dim
   const pos = model.positions
+  const place = system.memory(4 * d)
   for (let i = 0; i < ids.length; i += 1) {
     const row = dst + 4 * d * i
-    const token = model.tokens + 4 * d * ids[i]
-    if (pos != null && (i + 1) * d <= pos.count) {
-      f32.add(token, pos.data + 4 * d * i, row, d)
-    } else {
-      system.write(row, system.read(token, 4 * d))
+    ggufBert.row(model.tokens, ids[i], d, row)
+    if (pos == null || (i + 1) * d > pos.count) {
+      continue
     }
+    ggufBert.row(pos, i, d, place)
+    f32.add(row, place, row, d)
   }
-  const types = model.types
-  if (types != null) {
-    f32.bias(dst, types.data, ids.length, d)
+  system.release(place)
+  if (model.types == 0) {
+    return
   }
+  f32.bias(dst, model.types, ids.length, d)
 }
 
 door function rotate(row: int, half: int, sin: float, cos: float) uses shell {
@@ -120,13 +122,14 @@ door function encode(model: ggufBert.Model, texts: string[], query: bool): float
   }
   normalize(x, model.embedding, total, m)
   const gpu = bertCompute.encode(model, x, inputs, total)
+  const scratch = gpu ? 0 : system.memory(4 * d * max(3 * d, wide))
   for (let depth = 0; !gpu && depth < model.layers.length; depth += 1) {
     const layer = model.layers[depth]
     const firstOnly = depth + 1 == model.layers.length && m.pool == 2
-    linear(x, q, layer.query, total, d, stride)
+    linear(x, q, layer.query, total, d, stride, scratch)
     if (!combined) {
-      linear(x, k, layer.key, total, d, d)
-      linear(x, v, layer.value, total, d, d)
+      linear(x, k, layer.key, total, d, d, scratch)
+      linear(x, v, layer.value, total, d, d, scratch)
     }
     let start = 0
     let keep = 0
@@ -143,17 +146,17 @@ door function encode(model: ggufBert.Model, texts: string[], query: bool): float
       keep += rows
       start += ids.length
     }
-    linear(heads, q, layer.projection, keep, d, d)
+    linear(heads, q, layer.projection, keep, d, d, scratch)
     residual(x, q, layer.attention, keep, m)
-    linear(x, q, layer.up, keep, d, wide)
+    linear(x, q, layer.up, keep, d, wide, scratch)
     const next = q + 4 * keep * wide
     if (combined) {
-      f32.matmul(x, layer.gate, next, keep, wide, d)
+      f32.matmul(x, ggufBert.matrix(layer.gate, d * wide, scratch), next, keep, wide, d)
       gated(q, next, keep * wide)
     } else {
       f32.gelu(q, keep * wide)
     }
-    linear(q, next, layer.down, keep, wide, d)
+    linear(q, next, layer.down, keep, wide, d, scratch)
     residual(x, next, layer.output, keep, m)
   }
   let vectors: float[][] = []
@@ -162,6 +165,9 @@ door function encode(model: ggufBert.Model, texts: string[], query: bool): float
     const count = m.pool == 2 ? 1 : ids.length
     vectors.push(pooled(x + start * 4 * d, count, d))
     start += gpu ? ids.length : count
+  }
+  if (scratch != 0) {
+    system.release(scratch)
   }
   system.release(x)
   return vectors

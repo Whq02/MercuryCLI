@@ -439,9 +439,10 @@ function instanceIds(value: json.Value): string[] {
   if (value != null && value.kind == "list") {
     for (const row of value.list) {
       const id = row != null && row.kind == "int" ? row.int : hostHttp.whole(row, "id")
-      if (id != null) {
-        ids.push(`${id}`)
+      if (id == null) {
+        continue
       }
+      ids.push(`${id}`)
     }
   }
   return ids
@@ -453,9 +454,10 @@ function listOf(value: json.Value, keys: string[]): json.Value {
   }
   for (const key of keys) {
     const found = wirecore.at(value, key)
-    if (found != null) {
-      return found
+    if (found == null) {
+      continue
     }
+    return found
   }
   return null
 }

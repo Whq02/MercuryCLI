@@ -17,22 +17,25 @@ door function store(next: Watch | null) {
 }
 
 door function clearTrees() {
-  if (current != null) {
-    current.trees = new Map()
+  if (current == null) {
+    return
   }
+  current.trees = new Map()
 }
 
 door function epochMoved(counter: int, epoch: int) {
-  if (current != null && current.counter == counter) {
-    current.epoch = epoch
-    current.trees = new Map()
+  if (current == null || current.counter != counter) {
+    return
   }
+  current.epoch = epoch
+  current.trees = new Map()
 }
 
 door function addTree(key: string, tree: nativeHost.HostTree, epoch: int) {
-  if (current != null && current.epoch == epoch) {
-    current.trees.set(key, tree)
+  if (current == null || current.epoch != epoch) {
+    return
   }
+  current.trees.set(key, tree)
 }
 
 door function runLoop(): int uses shell fails system.Missing {

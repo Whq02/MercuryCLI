@@ -614,9 +614,10 @@ function writeOperands(argv: string[], powershell: bool): string[] {
   if (powershell) {
     for (const arg of args) {
       const fused = regex.find(FUSED_VALUE, arg, 0)
-      if (fused != null) {
-        operands.push(arg.slice(fused.groups[2], fused.groups[3]))
+      if (fused == null) {
+        continue
       }
+      operands.push(arg.slice(fused.groups[2], fused.groups[3]))
     }
   }
   if (name == "sed") {

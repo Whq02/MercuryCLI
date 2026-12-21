@@ -83,9 +83,10 @@ function collectNamesFromPayload(value: json.Value, mut out: string[]) {
       }
       for (const field of ["channels", "results", "items", "data"]) {
         const inner = value.map.get(field)
-        if (inner != null) {
-          collectNamesFromPayload(inner, out)
+        if (inner == null) {
+          continue
         }
+        collectNamesFromPayload(inner, out)
       }
   }
 }
@@ -105,9 +106,10 @@ function parseChannelsFromToolResult(result: mcpContentSize.McpResult): string[]
     const parsed = json.parse(text) catch {
       for (const found of regex.all(HASH_NAME, text)) {
         const name = normalizeChannelName(regex.group(found, text, 1) ?? "")
-        if (name != null && !out.includes(name)) {
-          out.push(name)
+        if (name == null || out.includes(name)) {
+          continue
         }
+        out.push(name)
       }
       continue
     }
@@ -182,10 +184,11 @@ door function findSlackChannelPositions(text: string): Position[] {
   for (const found of regex.all(CHANNEL_MENTION, text)) {
     const name = regex.group(found, text, 3)
     const closed = found.end == text.length || text[found.end] == " " || text[found.end] == "\t" || text[found.end] == "\n"
-    if (name != null && closed && knownChannels.has(name)) {
-      const start = found.start + (regex.group(found, text, 1) ?? "").length
-      positions.push({ start, end: start + 1 + name.length })
+    if (name == null || !closed || !knownChannels.has(name)) {
+      continue
     }
+    const start = found.start + (regex.group(found, text, 1) ?? "").length
+    positions.push({ start, end: start + 1 + name.length })
   }
   return positions
 }

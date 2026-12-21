@@ -246,9 +246,10 @@ function fromChat(chat: string, extra: string): string fails dialog.Fault {
   }
   let rows: json.Value[] = []
   for (const row of messages) {
-    if (row != null && row.kind == "map" && row.map.has("content")) {
-      rows.push(chatMessage(row, names))
+    if (row == null || row.kind != "map" || !row.map.has("content")) {
+      continue
     }
+    rows.push(chatMessage(row, names))
   }
   let body: Map<string, json.Value> = new Map()
   body.set("model", wirecore.at(parsed, "model"))

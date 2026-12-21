@@ -228,9 +228,10 @@ function checkJson(c: HealthCheck): json.Value {
   out.set("status", c.status)
   out.set("evidence", c.evidence)
   for (const [key, value] of [["detail", c.detail], ["fix", c.fix], ["link", c.link]]) {
-    if (value != null) {
-      out.set(key, value)
+    if (value == null) {
+      continue
     }
+    out.set(key, value)
   }
   const remedy = c.remedy
   if (remedy != null) {

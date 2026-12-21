@@ -155,9 +155,10 @@ function validateInput(given: Input, seat: string) uses files, shell fails Refus
     fail refusalOf(notebookResultWords.INVALID)
   }
   const refusal = cellRefusal(cellsOf(notebook), given.cell_id, mode)
-  if (refusal != null) {
-    fail refusalOf(refusal)
+  if (refusal == null) {
+    return
   }
+  fail refusalOf(refusal)
 }
 
 function randomCellId(): string uses random {

@@ -7,9 +7,10 @@ function getLSPDiagnosticAttachments(offered: dialog.Tool[], seat: string): cont
   for (const set of lspActor.diagnostics(seat)) {
     const fields = wirecore.parse(json.stringify({ files: set.files, isNew: true }))
     const text = attachmentText.attachmentPart("diagnostics", fields)
-    if (text != null) {
-      rows.push({ type: "diagnostics", text, fields })
+    if (text == null) {
+      continue
     }
+    rows.push({ type: "diagnostics", text, fields })
   }
   return rows
 }

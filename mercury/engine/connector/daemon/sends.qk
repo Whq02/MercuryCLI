@@ -44,9 +44,10 @@ function queueOrderedSends(sends: daemonShared.SeatSend[], queue: seatProjection
   for (let i = 0; i < queue.length; i += 1) {
     const entry = queue[i]
     const uuid = entry.uuid
-    if (uuid != null && !position.has(uuid)) {
-      position.set(uuid, i)
+    if (uuid == null || position.has(uuid)) {
+      continue
     }
+    position.set(uuid, i)
   }
   let slots: int[] = []
   for (let i = 0; i < sends.length; i += 1) {
@@ -105,9 +106,10 @@ function reconcileQueuedSends(mut s: State, facts: seatProjections.SessionFactsV
   let queuedIds: string[] = []
   for (const entry of queue) {
     const uuid = entry.uuid
-    if (uuid != null) {
-      queuedIds.push(uuid)
+    if (uuid == null) {
+      continue
     }
+    queuedIds.push(uuid)
   }
   for (const send of s.sends.slice()) {
     if (send.state == "pending" || send.withdrawing == true) {
@@ -183,9 +185,10 @@ function retireSendsLostWithRunner(mut s: State, queue: seatProjections.QueuedFa
   let listed = recovered.slice()
   for (const entry of queue) {
     const uuid = entry.uuid
-    if (uuid != null) {
-      listed.push(uuid)
+    if (uuid == null) {
+      continue
     }
+    listed.push(uuid)
   }
   for (let i = 0; i < s.sends.length; i += 1) {
     const send = s.sends[i]
@@ -249,9 +252,10 @@ function reconcileSends(mut s: State, rows: daemonTranscript.RowFacts, factsBusy
       if (s.queueReady && s.runnerGeneration != null) {
         for (const id of ids) {
           const send = s.sends.find(each => each.clientMessageId == id)
-          if (send != null && send.crossedRunner != true && send.runnerAtEnlist == s.runnerGeneration && settledDeliverySince(send.sentAtMs)) {
-            finished.push(id)
+          if (send == null || send.crossedRunner == true || send.runnerAtEnlist != s.runnerGeneration || !settledDeliverySince(send.sentAtMs)) {
+            continue
           }
+          finished.push(id)
         }
       }
     }

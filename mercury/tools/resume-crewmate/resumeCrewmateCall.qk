@@ -62,9 +62,10 @@ function leasesAsked(input: json.Value): string[] | null {
   }
   let asked: string[] = []
   for (const each of wirecore.list(input, "leases")) {
-    if ((each != null && each.kind == "string")) {
-      asked.push(each.string)
+    if ((each == null || each.kind != "string")) {
+      continue
     }
+    asked.push(each.string)
   }
   return asked
 }
@@ -97,7 +98,7 @@ function restored(to: string, allowed: bool): string | null uses files, shell, s
 
 function restoreSeat(record: string, meta: crew.SeatMeta, allowed: bool): string | null uses files, shell, screen, network, clock, random, secrets {
   const name = meta.name
-  const turns = crewmateTranscriptReader.readCrewmateTranscriptFile(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
+  const turns = crewmateTranscriptReader.conversationIn(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
   if (turns.length == 0) {
     return null
   }
@@ -287,6 +288,6 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   crew.revive(name)
   runnerRows.taskNote(agent.id, agent.toolUseId, prompts.MAIN_AGENT_MESSAGE_SUMMARY, clock.now())
   crew.resumedBy(name, use.id)
-  crew.begin(name, `${notice}${directoryNote.today}`)
+  crew.begin(name, `${notice}${directoryNote.today}`, "main")
   return answer(use, true, crewResult.join([resumed(named, ended, crew.outputFile(name)), directoryNote], ""))
 }

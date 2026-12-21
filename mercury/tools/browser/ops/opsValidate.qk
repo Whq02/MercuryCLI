@@ -2,9 +2,10 @@ function validateBrowserInput(asked: opsSchema.Input): resultText.Pair uses shel
   if (asked.op == "download") {
     let given = 0
     for (const value of [asked.downloadId, asked.url, asked.selector]) {
-      if (value != null && value != "") {
-        given += 1
+      if (value == null || value == "") {
+        continue
       }
+      given += 1
     }
     if (given > 1) {
       return browserValidationResultWords.DOWNLOAD_ONE_OF

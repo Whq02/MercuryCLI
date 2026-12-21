@@ -58,14 +58,16 @@ function createDefaultGlobalConfig(): Map<string, json.Value> {
   let out: Map<string, json.Value> = new Map()
   for (const key of DEFAULT_ORDER) {
     const one = fieldOf(key)
-    if (one != null && one.fallback != null) {
-      out.set(key, fallbackOf(one))
+    if (one == null || one.fallback == null) {
+      continue
     }
+    out.set(key, fallbackOf(one))
   }
   for (const one of configFields.GLOBAL_CONFIG_FIELDS) {
-    if (one.fallback != null && !out.has(one.key)) {
-      out.set(one.key, fallbackOf(one))
+    if (one.fallback == null || out.has(one.key)) {
+      continue
     }
+    out.set(one.key, fallbackOf(one))
   }
   return out
 }
@@ -234,7 +236,7 @@ function quarantine(file: string, text: string) uses files, shell, clock {
   } catch {
   }
   try {
-    files.write(paths.join(style, directory, `${stem}.corrupted.${clock.now()}`), text)
+    files.writeNew(paths.join(style, directory, `${stem}.corrupted.${clock.now()}`), text, 0o600)
   } catch {
   }
 }
@@ -274,9 +276,10 @@ function keepUnreadable(file: string) uses files, shell, clock {
 function typedOf(raw: Map<string, json.Value>): configSchema.GlobalConfig {
   let known: Map<string, json.Value> = new Map()
   for (const [key, value] of raw) {
-    if (fieldOf(key) != null) {
-      known.set(key, value)
+    if (fieldOf(key) == null) {
+      continue
     }
+    known.set(key, value)
   }
   const typed = json.parse<configSchema.GlobalConfig>(json.stringify({ kind: "map", map: known })) catch {
     return { numStartups: 0, fileCheckpointingEnabled: true, theme: "true-black", toolOutput: "compact", showTurnDuration: true, terminalProgressBarEnabled: true, autoCompactEnabled: true, tipsHistory: new Map() }
@@ -398,7 +401,7 @@ function restoreConfigFromBackup(file: string, backupPath: string): string | nul
     const dir = getConfigBackupDir()
     folders.make(dir) catch {}
     const aside = paths.join(filesPath.style(), dir, `${paths.basename(filesPath.style(), file)}.corrupted.restore-${clock.now()}`)
-    files.write(aside, files.read(file))
+    files.writeNew(aside, files.read(file), 0o600)
     quarantinePath = aside
   } catch {
   }
@@ -439,7 +442,7 @@ function backUpOutgoingConfig(file: string) uses files, shell, clock {
   const now = clock.now()
   if (newestAt == null || now - newestAt >= 60000) {
     try {
-      files.write(paths.join(style, directory, `${prefix}${now}`), text)
+      files.writeNew(paths.join(style, directory, `${prefix}${now}`), text, 0o600)
     } catch {
       return
     }

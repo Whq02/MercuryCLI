@@ -8,6 +8,7 @@ function runSummarization(s: Summariser, messages: dialog.Turn[], asked: dialog.
   const asking: dialog.Request = { ...s.base, history: [...checkpointRewind.projectRewoundWindows(messages), ...asked], querySource: "compact", skipCacheWrite: true }
   foldBound.armFoldBound(s.seat, s.family, estTokens, clock.now())
   const reply = await spawn sent(s.target, operatorRules.tailed(asking, s.rules))
+  crew.charged(s.seat, reply, asking.model, false)
   if (foldBound.hitDeadline(s.seat)) {
     fail foldLimits.Failed { message: foldBound.ERROR_MESSAGE_FOLD_TIMEOUT, cause: "error" }
   }
@@ -22,5 +23,5 @@ function runSummarization(s: Summariser, messages: dialog.Turn[], asked: dialog.
   if (malformed != null) {
     fail foldLimits.Failed { message: malformed, cause: "history" }
   }
-  fail foldLimits.Failed { message: fault.kind == "cut_off" || fault.message == "" ? foldLimits.ERROR_MESSAGE_INCOMPLETE_RESPONSE : fault.message, cause: "error" }
+  fail foldLimits.Failed { message: fault.kind == "cut_off" || fault.message == "" ? foldLimits.ERROR_MESSAGE_INCOMPLETE_RESPONSE : fault.message, cause: "error", fault }
 }

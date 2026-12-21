@@ -1115,6 +1115,7 @@ function idle(h: block, state: block): int {
     if (wait > 0) {
       rt_ospath.releaseIdle(h)
       if (rt_heap.trimIdle(h) != 0) { wait = 0 }
+      if (load(h + layout.CENSUS) > rt_segment.OFF) { rt_segment.tally(h) }
     }
     let group = 0
     store(state + QUIETED, 0)
@@ -1234,7 +1235,7 @@ function finishWorker(h: block, data: block, handle: int): int {
   if (handle >= 0) { rt_os.finishSync(h, data, handle) }
   const heap = load(data + PRIVATE_HEAP)
   store(data + FAULT_WORDS, faultOf(h, data))
-  return rt_heap.finish(heap)
+  return rt_arena.discard(heap)
 }
 
 function faultOf(h: block, data: block): int {
@@ -1270,7 +1271,7 @@ function fileLink(first: int, path: text): int {
 function startDisk(h: block, state: block, record: block): int {
   const data = load(record + FENCE)
   const reading = (load(record + CALL) & layout.OPERATION) == 1
-  const handle = startWorker(h, state, data, reading ? load(data + PRIVATE_HEAP) : rt_heap.begin())
+  const handle = startWorker(h, state, data, reading ? load(data + PRIVATE_HEAP) : rt_arena.begin())
   if (reading) {
     if (handle < 0) { store(data + OUTCOME, -11) }
     store(data + READ_HANDLE, handle)
@@ -1369,7 +1370,7 @@ function finishPublish(h: block, record: block, deliver: bool): int {
 }
 
 function startWrite(h: block, state: block, data: block): int {
-  const handle = startWorker(h, state, data, rt_heap.begin())
+  const handle = startWorker(h, state, data, rt_arena.begin())
   if (handle < 0) { store(data + OUTCOME, -1) }
   store(data + WRITE_HANDLE, handle)
   store(load(data + WRITE_RECORD) + HANDLE, handle)
@@ -1446,7 +1447,7 @@ function startNetwork(h: block, state: block, operation: int, host: text, pair: 
   const limit = lookup ? rt_network.LOOKUP_MS : rt_network.openLimit(host, port, load(pair + 8))
   if (limit < 0) return false
   const deadline = rt_clock.deadline(h, limit)
-  const heap = rt_heap.begin()
+  const heap = rt_arena.begin()
   store(heap + layout.COUNTED, 1)
   const data = rt_heap.alloc(heap, CONNECT_BYTES)
   store(data + FILE_INPUT, lookup ? RESOLVE_INPUT : CONNECT_INPUT)
@@ -1470,7 +1471,7 @@ function startNetwork(h: block, state: block, operation: int, host: text, pair: 
 }
 
 function syncFile(h: block, state: block, operation: int, path: text): bool {
-  const heap = rt_heap.begin()
+  const heap = rt_arena.begin()
   const data = rt_heap.alloc(heap, READ_BYTES)
   store(data + FILE_INPUT, SYNC_INPUT)
   store(data + NOTE_PATH, rt_text.from(heap, path + layout.TEXT, load(path + layout.LENGTH)))
@@ -1483,7 +1484,7 @@ function syncFile(h: block, state: block, operation: int, path: text): bool {
 }
 
 function readFile(h: block, state: int, operation: int, path: text): bool {
-  const heap = rt_heap.begin()
+  const heap = rt_arena.begin()
   store(heap + layout.COUNTED, 1)
   const data = rt_heap.alloc(heap, READ_BYTES)
   store(data + FILE_INPUT, rt_text.from(heap, path + layout.TEXT, load(path + layout.LENGTH)))
@@ -1504,13 +1505,13 @@ function delivered(h: block, data: block, deliver: bool): int {
   if (load(data + FILE_INPUT) == SYNC_INPUT) {
     const result = load(data + OUTCOME)
     rt_heap.free(heap, load(data + NOTE_PATH))
-    rt_heap.finish(heap)
+    rt_arena.discard(heap)
     return result
   }
   if (load(data + FILE_INPUT) == CONNECT_INPUT) {
     const socket = load(data + OUTCOME)
     rt_heap.free(heap, load(data + CONNECT_HOST))
-    rt_heap.finish(heap)
+    rt_arena.discard(heap)
     if (socket < 0) return socket
     if (!deliver) return rt_os.netClose(socket)
     return rt_handles.open(h, socket)
@@ -1520,7 +1521,7 @@ function delivered(h: block, data: block, deliver: bool): int {
   if (text > 0) { rt_heap.free(heap, text) }
   const input = load(data + FILE_INPUT)
   rt_heap.free(heap, input == RESOLVE_INPUT ? load(data + CONNECT_HOST) : input)
-  rt_heap.finish(heap)
+  rt_arena.discard(heap)
   return deliver ? result : 0
 }
 

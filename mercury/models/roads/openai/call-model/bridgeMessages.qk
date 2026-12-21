@@ -39,9 +39,10 @@ function bridgeNotes(history: dialog.Turn[], modelId: string, seat: string | nul
         models.push(named)
       }
     }
-    if (served.toLowerCase().startsWith("gpt") && turn.stop != null && !held) {
-      reconstructed += 1
+    if (!served.toLowerCase().startsWith("gpt") || turn.stop == null || held) {
+      continue
     }
+    reconstructed += 1
   }
   const threadKey = `${processState.getSessionId()}:${seat ?? "main"}`
   if (reconstructed > 0 && firstReconstruction(threadKey)) {

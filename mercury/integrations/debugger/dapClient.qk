@@ -323,9 +323,10 @@ function pump(mut w: World, i: int, limitMs: int) uses files, network, clock, sh
       return
     }
     const m = wirecore.parse(frame)
-    if (m != null && m.kind == "map") {
-      onMessage(w, k, m)
+    if (m == null || m.kind != "map") {
+      continue
     }
+    onMessage(w, k, m)
   }
   const k = find(w, serial)
   if (k >= 0 && w.sessions[k].channel.ended && !w.sessions[k].terminated) {
@@ -462,9 +463,10 @@ function treeStopped(w: World, i: int, since: int): int {
   let best = -1
   for (const k of tree(w, i)) {
     const s = w.sessions[k]
-    if (alive(s) && s.lastStopped != null && s.lastStoppedAt > since && (best < 0 || s.lastStoppedAt > w.sessions[best].lastStoppedAt)) {
-      best = k
+    if (!alive(s) || s.lastStopped == null || !(s.lastStoppedAt > since) || !(best < 0 || s.lastStoppedAt > w.sessions[best].lastStoppedAt)) {
+      continue
     }
+    best = k
   }
   return best
 }
