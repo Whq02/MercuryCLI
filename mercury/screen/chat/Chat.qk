@@ -890,7 +890,7 @@ function suggesting(): int uses files, shell, screen, clock, random, network, se
     fileSuggestions.noteSuggester(command)
     const query = command == "" ? null : fileSuggestions.suggesterClaimed()
     if (query != null) {
-      fileSuggestions.suggesterSettled(query, fileSuggestions.runFileSuggester(command, query, clock.now()))
+      fileSuggestions.suggesterSettled(query, fileSuggestions.runFileSuggester(command, query))
       chat.repaint(clock.now())
     }
     const titled = typeaheadLadder.titleClaimed()

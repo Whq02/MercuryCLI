@@ -46,17 +46,17 @@ function readToolsOf(model: string, seat: string): string[] uses files, shell, c
   return names
 }
 
-function ended(kind: "answered" | "timed_out" | "cancelled" | "failed", answer: json.Value, detail: string, startedAt: int): runnerRegistry.ModelHookEnd uses clock {
-  return { kind, answer, detail, durationMs: clock.now() - startedAt }
+function ended(kind: "answered" | "timed_out" | "cancelled" | "failed", answer: json.Value, detail: string, began: clock.Awake): runnerRegistry.ModelHookEnd uses clock {
+  return { kind, answer, detail, durationMs: clock.awake() - began }
 }
 
 function runCrewmateHook(run: runnerRegistry.ModelHookRun): runnerRegistry.ModelHookEnd uses files, shell, screen, network, clock, random, secrets {
-  const startedAt = clock.now()
+  const began = clock.awake()
   const seat = `hook-agent-${uuid.randomUUID()}`
   const verdict = StructuredOutputTool.TOOL.name
   const call = run.model == null ? utilityModel.utilityCallFor(null, false) : utilityModel.utilityCallFor(run.model, true)
   const opened = callModelRouter.open(call.model, call.effortValue ?? "") catch (e: callModelRouter.Refused) {
-    return ended("failed", null, callModelRouter.words(e), startedAt)
+    return ended("failed", null, callModelRouter.words(e), began)
   }
   const systemPrompt = [
     `You are a crewmate checking a hook in Mercury at the moment ${run.event}. The brief follows, with the moment's facts as JSON.`,
@@ -82,7 +82,7 @@ function runCrewmateHook(run: runnerRegistry.ModelHookRun): runnerRegistry.Model
     if (cut == "" && crew.halted(run.seat)) {
       cut = "cancelled"
       crew.halt(seat)
-    } else if (cut == "" && clock.now() - startedAt >= run.timeoutMs) {
+    } else if (cut == "" && clock.awake() - began >= run.timeoutMs) {
       cut = "timed_out"
       crew.halt(seat)
     }
@@ -91,16 +91,16 @@ function runCrewmateHook(run: runnerRegistry.ModelHookRun): runnerRegistry.Model
   const end = taken(id)
   guards.clearGuards(seat)
   if (end != null && end.answered) {
-    return ended("answered", structuredOutputDialect.stripExplicitNulls(end.answer), "", startedAt)
+    return ended("answered", structuredOutputDialect.stripExplicitNulls(end.answer), "", began)
   }
   if (cut == "timed_out") {
-    return ended("timed_out", null, "", startedAt)
+    return ended("timed_out", null, "", began)
   }
   if (cut == "cancelled") {
-    return ended("cancelled", null, "", startedAt)
+    return ended("cancelled", null, "", began)
   }
   if (end != null && end.detail != "") {
-    return ended("failed", null, end.detail, startedAt)
+    return ended("failed", null, end.detail, began)
   }
-  return ended("failed", null, end != null && end.turns >= CREWMATE_HOOK_TURN_CAP ? `the crewmate used its ${CREWMATE_HOOK_TURN_CAP} turns without answering` : "the crewmate ended without answering", startedAt)
+  return ended("failed", null, end != null && end.turns >= CREWMATE_HOOK_TURN_CAP ? `the crewmate used its ${CREWMATE_HOOK_TURN_CAP} turns without answering` : "the crewmate ended without answering", began)
 }

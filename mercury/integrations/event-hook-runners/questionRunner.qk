@@ -43,14 +43,14 @@ door function start(id: string, target: route.Target, request: dialog.Request): 
 }
 
 function runQuestionHook(run: runnerRegistry.ModelHookRun): runnerRegistry.ModelHookEnd uses files, shell, screen, network, clock, random, secrets {
-  const startedAt = clock.now()
+  const began = clock.awake()
   const systemPrompt = [
     `You are answering a hook in Mercury at the moment ${run.event}. The hook's question follows, with the moment's facts as JSON.`,
     "Answer with exactly one JSON object of the hook answer shape; {} when you have nothing to say.",
   ]
   const call = run.model == null ? utilityModel.utilityCallFor(null, false) : utilityModel.utilityCallFor(run.model, true)
   const opened = callModelRouter.open(call.model, call.effortValue ?? "") catch (e: callModelRouter.Refused) {
-    return ended("failed", null, callModelRouter.words(e), clock.now() - startedAt)
+    return ended("failed", null, callModelRouter.words(e), clock.awake() - began)
   }
   const request: dialog.Request = {
     model: opened.selector,
@@ -67,13 +67,13 @@ function runQuestionHook(run: runnerRegistry.ModelHookRun): runnerRegistry.Model
   const id = uuid.randomUUID()
   const token = start(id, opened.target, request)
   while (!finished(token)) {
-    if (clock.now() - startedAt >= run.timeoutMs) {
-      return ended("timed_out", null, "", clock.now() - startedAt)
+    if (clock.awake() - began >= run.timeoutMs) {
+      return ended("timed_out", null, "", clock.awake() - began)
     }
     clock.sleep(POLL_MS)
   }
   const reply = taken(id)
-  const durationMs = clock.now() - startedAt
+  const durationMs = clock.awake() - began
   if (reply == null) {
     return ended("failed", null, "the model call failed", durationMs)
   }

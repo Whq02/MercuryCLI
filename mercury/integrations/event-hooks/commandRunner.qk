@@ -8,7 +8,7 @@ type CommandHookEnd = { kind: "exited" | "ended", code: int, stdout: string, std
 
 type CommandHookRun = { command: string, shell: string, name: string, event: string, index: int, payloadJson: string, timeoutMs: int, source: hookAnswer.HookSource, cwd: string }
 
-type Started = { child: int, end: CommandHookEnd | null, startedAt: int, deadline: int, timeoutMs: int, carried: string }
+type Started = { child: int, end: CommandHookEnd | null, began: clock.Awake, deadline: clock.Awake, timeoutMs: int, carried: string }
 
 type Prepared = { command: string, env: Map<string, string>, cwd: string, secrets: string[] }
 
@@ -18,8 +18,8 @@ function bounded(text: string): string {
   return text.length >= HOOK_OUTPUT_MAX_BYTES ? text.slice(0, HOOK_OUTPUT_MAX_BYTES) + TRUNCATION_NOTE : text
 }
 
-function failedEnd(klass: string, code: int, detail: string | null, startedAt: int, now: int): CommandHookEnd {
-  return { kind: "ended", code, stdout: "", stderr: "", durationMs: now - startedAt, ending: { status: "failed", class: klass, exit_code: code, detail } }
+function failedEnd(klass: string, code: int, detail: string | null, durationMs: int): CommandHookEnd {
+  return { kind: "ended", code, stdout: "", stderr: "", durationMs, ending: { status: "failed", class: klass, exit_code: code, detail } }
 }
 
 failure Unprepared { detail: string }
@@ -134,73 +134,74 @@ function dropCarried(file: string) uses files {
   }
 }
 
-function endedEarly(run: CommandHookRun, detail: string, now: int): Started uses files, shell, secrets {
+function endedEarly(run: CommandHookRun, detail: string, began: clock.Awake): Started uses files, shell, secrets {
   if (run.source.kind == "extension") {
     extensionHealth.recordHookFailure(run.source.id, run.command, detail)
   }
-  return { child: -1, end: failedEnd("spawn", 1, detail, now, now), startedAt: now, deadline: now, timeoutMs: run.timeoutMs, carried: "" }
+  return { child: -1, end: failedEnd("spawn", 1, detail, 0), began, deadline: began, timeoutMs: run.timeoutMs, carried: "" }
 }
 
-function startCommandHook(run: CommandHookRun, sessionId: string, now: int): Started uses files, shell, clock, random, screen, secrets {
+function startCommandHook(run: CommandHookRun, sessionId: string): Started uses files, shell, clock, random, screen, secrets {
+  const began = clock.awake()
   let spawned: Spawned = { child: -1, carried: "" }
   try {
     spawned = spawnHook(run, prepareCommand(run, sessionId))
     shell.write(spawned.child, `${run.payloadJson}\n`)
   } catch (e: Unprepared) {
-    return endedEarly(run, e.detail, now)
+    return endedEarly(run, e.detail, began)
   } catch (e: NotHandedOver) {
-    return { child: -1, end: { kind: "exited", code: 2, stdout: "", stderr: e.words, durationMs: clock.now() - now, ending: { status: "ok", class: "", exit_code: 2, detail: null } }, startedAt: now, deadline: now, timeoutMs: run.timeoutMs, carried: "" }
+    return { child: -1, end: { kind: "exited", code: 2, stdout: "", stderr: e.words, durationMs: clock.awake() - began, ending: { status: "ok", class: "", exit_code: 2, detail: null } }, began, deadline: began, timeoutMs: run.timeoutMs, carried: "" }
   } catch (e: shell.NotStarted) {
-    return endedEarly(run, `spawn ${e.command} ENOENT (exit ${e.code})`, now)
+    return endedEarly(run, `spawn ${e.command} ENOENT (exit ${e.code})`, began)
   } catch (e: shell.Closed) {
   }
-  return { child: spawned.child, end: null, startedAt: now, deadline: now + run.timeoutMs, timeoutMs: run.timeoutMs, carried: spawned.carried }
+  return { child: spawned.child, end: null, began, deadline: began + run.timeoutMs, timeoutMs: run.timeoutMs, carried: spawned.carried }
 }
 
 function settledWithin(started: Started, sliceMs: int): CommandHookEnd | null uses files, shell, clock {
-  const now = clock.now()
+  const now = clock.awake()
   if (started.end != null || started.child < 0 || now >= started.deadline) {
-    return finishCommandHook(started, now)
+    return finishCommandHook(started)
   }
   try {
     const out = shell.wait(started.child, min(sliceMs, started.deadline - now))
     dropCarried(started.carried)
-    return { kind: "exited", code: out.code, stdout: bounded(out.stdout), stderr: bounded(out.stderr), durationMs: clock.now() - started.startedAt, ending: { status: "ok", class: "", exit_code: out.code, detail: null } }
+    return { kind: "exited", code: out.code, stdout: bounded(out.stdout), stderr: bounded(out.stderr), durationMs: clock.awake() - started.began, ending: { status: "ok", class: "", exit_code: out.code, detail: null } }
   } catch (e: shell.TimedOut) {
     return null
   } catch (e: shell.Closed) {
-    return finishCommandHook(started, clock.now())
+    return finishCommandHook(started)
   }
 }
 
-function cancelCommandHook(started: Started, now: int): CommandHookEnd uses files, shell {
+function cancelCommandHook(started: Started): CommandHookEnd uses files, shell, clock {
   if (started.child >= 0) {
     shell.stop(started.child)
   }
   dropCarried(started.carried)
-  return { kind: "ended", code: 143, stdout: "", stderr: "", durationMs: now - started.startedAt, ending: { status: "failed", class: "cancelled", exit_code: 143, detail: null } }
+  return { kind: "ended", code: 143, stdout: "", stderr: "", durationMs: clock.awake() - started.began, ending: { status: "failed", class: "cancelled", exit_code: 143, detail: null } }
 }
 
-function finishCommandHook(started: Started, now: int): CommandHookEnd uses files, shell, clock {
+function finishCommandHook(started: Started): CommandHookEnd uses files, shell, clock {
   const ended = started.end
   if (ended != null) {
     return ended
   }
   const child = started.child
   if (child < 0) {
-    return failedEnd("spawn", 1, null, started.startedAt, now)
+    return failedEnd("spawn", 1, null, clock.awake() - started.began)
   }
-  const left = started.deadline > now ? started.deadline - now : 0
+  const left = max(0, started.deadline - clock.awake())
   try {
     const out = shell.wait(child, left)
     dropCarried(started.carried)
-    return { kind: "exited", code: out.code, stdout: bounded(out.stdout), stderr: bounded(out.stderr), durationMs: clock.now() - started.startedAt, ending: { status: "ok", class: "", exit_code: out.code, detail: null } }
+    return { kind: "exited", code: out.code, stdout: bounded(out.stdout), stderr: bounded(out.stderr), durationMs: clock.awake() - started.began, ending: { status: "ok", class: "", exit_code: out.code, detail: null } }
   } catch (e: shell.TimedOut) {
     shell.stop(child)
     dropCarried(started.carried)
-    return { kind: "ended", code: 143, stdout: "", stderr: "", durationMs: clock.now() - started.startedAt, ending: { status: "failed", class: "timed_out", exit_code: 143, detail: textFormat.formatTimeLimit(started.timeoutMs) } }
+    return { kind: "ended", code: 143, stdout: "", stderr: "", durationMs: clock.awake() - started.began, ending: { status: "failed", class: "timed_out", exit_code: 143, detail: textFormat.formatTimeLimit(started.timeoutMs) } }
   } catch (e: shell.Closed) {
     dropCarried(started.carried)
-    return failedEnd("spawn", 1, null, started.startedAt, clock.now())
+    return failedEnd("spawn", 1, null, clock.awake() - started.began)
   }
 }

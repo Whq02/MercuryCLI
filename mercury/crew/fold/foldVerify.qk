@@ -25,7 +25,7 @@ function begun(worktreePath: string, command: string, limitMs: int, logPath: str
   if (seat != null && crew.halted(seat)) {
     fail foldContracts.Stopped { words: STOPPED_BEFORE }
   }
-  return commandRunner.startCommandHook({ command: intoLog(command, logPath), shell: "bash", name: "fold.verifyCmd", event: "fold.verifyCmd", index: 0, payloadJson: "", timeoutMs: limitMs, source: { kind: "settings", layer: "", name: "", id: "", root: "" }, cwd: worktreePath }, processState.getSessionId(), clock.now())
+  return commandRunner.startCommandHook({ command: intoLog(command, logPath), shell: "bash", name: "fold.verifyCmd", event: "fold.verifyCmd", index: 0, payloadJson: "", timeoutMs: limitMs, source: { kind: "settings", layer: "", name: "", id: "", root: "" }, cwd: worktreePath }, processState.getSessionId())
 }
 
 function ended(started: commandRunner.Started, command: string, logPath: string, seat: string | null): foldContracts.FoldVerification uses files, shell, clock, screen fails foldContracts.Stopped {
@@ -53,26 +53,26 @@ function waited(started: commandRunner.Started, seat: string | null): commandRun
   }
   const child = started.child
   if (child < 0) {
-    return commandRunner.failedEnd("spawn", 1, null, started.startedAt, clock.now())
+    return commandRunner.failedEnd("spawn", 1, null, clock.awake() - started.began)
   }
   while (true) {
-    const now = clock.now()
+    const now = clock.awake()
     if (seat != null && crew.halted(seat)) {
       shell.stop(child)
       fail foldContracts.Stopped { words: STOPPED_WHILE }
     }
     if (now >= started.deadline) {
       shell.stop(child)
-      return { kind: "ended", code: 143, stdout: "", stderr: "", durationMs: now - started.startedAt, ending: { status: "failed", class: "timed_out", exit_code: 143, detail: textFormat.formatTimeLimit(started.timeoutMs) } }
+      return { kind: "ended", code: 143, stdout: "", stderr: "", durationMs: now - started.began, ending: { status: "failed", class: "timed_out", exit_code: 143, detail: textFormat.formatTimeLimit(started.timeoutMs) } }
     }
     try {
       const out = shell.wait(child, min(GLANCE_MS, started.deadline - now))
       if (out != null) {
-        return { kind: "exited", code: out.code, stdout: commandRunner.bounded(out.stdout), stderr: commandRunner.bounded(out.stderr), durationMs: clock.now() - started.startedAt, ending: { status: "ok", class: "", exit_code: out.code, detail: null } }
+        return { kind: "exited", code: out.code, stdout: commandRunner.bounded(out.stdout), stderr: commandRunner.bounded(out.stderr), durationMs: clock.awake() - started.began, ending: { status: "ok", class: "", exit_code: out.code, detail: null } }
       }
     } catch (e: shell.Closed) {
-      return commandRunner.failedEnd("spawn", 1, null, started.startedAt, clock.now())
+      return commandRunner.failedEnd("spawn", 1, null, clock.awake() - started.began)
     }
   }
-  return commandRunner.failedEnd("spawn", 1, null, started.startedAt, clock.now())
+  return commandRunner.failedEnd("spawn", 1, null, clock.awake() - started.began)
 }

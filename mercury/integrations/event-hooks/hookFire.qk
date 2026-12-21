@@ -6,7 +6,7 @@ type HookFireResult = { event: string, answer: hookAnswer.FoldedAnswer, outcomes
 
 type PreparedHooks = { event: string, names: string[], timeoutsS: int[], matched: hookMatching.MatchedHook[], payloadJson: string, options: HookFireOptions }
 
-type Running = { match: hookMatching.MatchedHook, hookId: string, name: string, started: commandRunner.Started, startedAt: int, blocks: bool, live: bool, done: hookAnswer.HookOutcome | null }
+type Running = { match: hookMatching.MatchedHook, hookId: string, name: string, started: commandRunner.Started, blocks: bool, live: bool, done: hookAnswer.HookOutcome | null }
 
 function nothingFired(event: string): HookFireResult {
   return { event, answer: hookAnswer.foldAnswers(event, []), outcomes: [] }
@@ -136,21 +136,21 @@ function endedState(event: string, name: string, end: commandRunner.CommandHookE
 }
 
 function awaited(started: commandRunner.Started, seat: string): commandRunner.CommandHookEnd uses files, shell, clock {
-  let cutAt = 0
+  let cutAt: clock.Awake | null = null
   while (true) {
     const end = commandRunner.settledWithin(started, CUT_GLANCE_MS)
     if (end != null) {
       return end
     }
-    const now = clock.now()
-    if (cutAt == 0 && crew.halted(seat)) {
-      cutAt = now
+    if (cutAt == null) {
+      cutAt = crew.halted(seat) ? clock.awake() : null
+      continue
     }
-    if (cutAt > 0 && now - cutAt >= contract.HOOK_CUT_BUDGET_MS) {
-      return commandRunner.cancelCommandHook(started, now)
+    if (clock.awake() - cutAt >= contract.HOOK_CUT_BUDGET_MS) {
+      return commandRunner.cancelCommandHook(started)
     }
   }
-  return commandRunner.finishCommandHook(started, clock.now())
+  return commandRunner.finishCommandHook(started)
 }
 
 function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell, clock, random, screen, network, secrets {
@@ -163,13 +163,13 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
   for (const match of prepared.matched) {
     const name = hookSchema.hookEntryName(match.entry)
     const blocks = failsClosed(match.entry, event)
-    const startedAt = clock.now()
     const live = !match.entry.once || hookMatching.claimOnceHook(match.id, prepared.options.scope)
     const hookId = live ? uuid.randomUUID() : ""
     if (live) {
       hookEvents.emitHookStarted(hookId, name, event)
     }
-    let started: commandRunner.Started = { child: -1, end: null, startedAt, deadline: startedAt, timeoutMs: 0, carried: "" }
+    const began = clock.awake()
+    let started: commandRunner.Started = { child: -1, end: null, began, deadline: began, timeoutMs: 0, carried: "" }
     let done: hookAnswer.HookOutcome | null = null
     const kind = hookSchema.hookKindOf(match.entry)
     if (!live) {
@@ -189,13 +189,13 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
     } else {
       const run: commandRunner.CommandHookRun = { command: match.entry.run ?? "", shell: match.entry.shell ?? "bash", name, event, index, payloadJson: prepared.payloadJson, timeoutMs: clockOf(match.entry, prepared.options.budgetMs), source: match.source, cwd: prepared.options.scope.cwd != "" ? prepared.options.scope.cwd : filesCwd.getCwd(prepared.options.scope.crewmateId) }
       if (match.entry.background || match.entry.wake) {
-        background.startBackgroundHook({ id: match.id, name, event, source: match.source, wake: match.entry.wake, run, sessionId: prepared.options.scope.sessionId, startedAt })
+        background.startBackgroundHook({ id: match.id, name, event, source: match.source, wake: match.entry.wake, run, sessionId: prepared.options.scope.sessionId })
         done = { id: match.id, name, event, source: match.source, durationMs: 0, state: hookAnswer.backgroundState() }
       } else {
-        started = commandRunner.startCommandHook(run, prepared.options.scope.sessionId, startedAt)
+        started = commandRunner.startCommandHook(run, prepared.options.scope.sessionId)
       }
     }
-    running.push({ match, hookId, name, started, startedAt, blocks, live, done })
+    running.push({ match, hookId, name, started, blocks, live, done })
     index += 1
   }
   let outcomes: hookAnswer.HookOutcome[] = []
