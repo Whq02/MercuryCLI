@@ -1,4 +1,4 @@
-type ChatRow = { id: string, at: int, name: string, colorName: string, slot: int | null, kind: string, text: string, thread: string, reply: bool, traffic: bool, crowded: bool, cloud?: string }
+type ChatRow = { id: string, at: int, name: string, colorName: string, slot: int | null, kind: string, text: string, thread: string, reply: bool, traffic: bool, crowded: bool, cloud?: string, team?: string }
 
 function parkedWords(event: string): string {
   return `parked${itemGap.GAP}waiting on ${event}`
@@ -33,6 +33,10 @@ function chatRows(lines: crew.Line[], seats: string[], descriptions: Map<string,
     const cloud = line.cloud
     if (cloud != null) {
       row.cloud = cloud
+    }
+    const team = line.team
+    if (team != null) {
+      row.team = team
     }
     rows.push(row)
   }

@@ -9,7 +9,7 @@ const VIA_LAUNCH = "launch"
 const VIA_REPLY = "reply"
 const VIA_MESSAGE = "message"
 
-type Line = { eventId?: string, posting?: bool, filtered?: bool, from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string, owner?: bool, kept?: bool, waiting?: string, agent?: string, thread?: string, reply?: bool }
+type Line = { eventId?: string, posting?: bool, filtered?: bool, from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string, owner?: bool, kept?: bool, waiting?: string, agent?: string, thread?: string, reply?: bool, team?: string }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
 type Change = { pause?: crewmatePause.Pause, state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, rested?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[], shelf?: string }
@@ -1473,6 +1473,10 @@ function appendBoardLines(previous: Line[], events: boardStore.Event[], chat: bo
     }
     if (event.threadId != "") {
       line.thread = event.threadId
+    }
+    const team = event.channel?.kind == "team" ? event.channel?.target ?? "" : event.team
+    if (team != "") {
+      line.team = team
     }
     if (event.post.replyTo != "" || event.post.threadId != "" || event.post.corrects != "") {
       line.reply = true

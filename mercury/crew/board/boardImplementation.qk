@@ -1,11 +1,30 @@
 const TIMELINE_LINES = 3
 
-type State = { selected: string | null, thread: string | null, scroll: int }
+type State = { selected: string | null, thread: string | null, scroll: int, team: string }
 
 type Drawn = { key: string, text: string }
 
 function start(): State {
-  return { selected: null, thread: null, scroll: 0 }
+  return { selected: null, thread: null, scroll: 0, team: "" }
+}
+
+function channels(all: boardChat.ChatRow[]): string[] {
+  let names = [""]
+  for (const entry of all) {
+    const team = entry.team ?? ""
+    if (!names.includes(team)) {
+      names.push(team)
+    }
+  }
+  return names
+}
+
+function shown(all: boardChat.ChatRow[], state: State): boardChat.ChatRow[] {
+  const thread = state.thread
+  if (thread != null) {
+    return all.filter(entry => entry.thread == thread)
+  }
+  return state.team == "" ? all : all.filter(entry => entry.team == state.team)
 }
 
 function clean(text: string): string {
@@ -110,7 +129,8 @@ function detailOf(entries: boardChat.ChatRow[], width: int, nameWidth: int, time
 
 function view(all: boardChat.ChatRow[], state: State, width: int, height: int, tokens: mercuryTokens.Tokens): string[] {
   const thread = state.thread
-  const entries = thread == null ? all : all.filter(entry => entry.thread == thread)
+  const entries = shown(all, state)
+  const teams = channels(all)
   const index = indexOf(entries, state)
   let nameWidth = wrap.width(`[${crew.LEAD}]`)
   let timeWidth = 5
@@ -166,12 +186,15 @@ function view(all: boardChat.ChatRow[], state: State, width: int, height: int, t
   if (entries.length == 0) {
     body.push(color.paint("No posts yet", tokens.textPrimary))
   }
-  return [color.bold("General", tokens.accent), ...compositor.block(body, width, room), color.paint(wrap.clip(`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} open thread${itemGap.GAP}\u{2190}\u{2192} channel${itemGap.GAP}esc close`, width, "\u{2026}"), tokens.textMuted)]
+  const head = teams.map(team => team == state.team ? color.bold(team == "" ? "General" : clean(team), tokens.accent) : color.paint(team == "" ? "General" : clean(team), tokens.textMuted)).join(itemGap.GAP)
+  const turn = teams.length > 1 ? `${itemGap.GAP}\u{2190}\u{2192} channel` : ""
+  return [wrap.clip(head, width, "\u{2026}"), ...compositor.block(body, width, room), color.paint(wrap.clip(`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} open thread${turn}${itemGap.GAP}esc close`, width, "\u{2026}"), tokens.textMuted)]
 }
 
 function press(mut state: State, all: boardChat.ChatRow[], key: keys.Key, width: int, height: int, tokens: mercuryTokens.Tokens): bool {
   const thread = state.thread
-  const entries = thread == null ? all : all.filter(entry => entry.thread == thread)
+  const entries = shown(all, state)
+  const teams = channels(all)
   const index = indexOf(entries, state)
   const wheel = key.mouse?.action
   const up = key.name == "up" || wheel == "wheelup"
@@ -183,6 +206,13 @@ function press(mut state: State, all: boardChat.ChatRow[], key: keys.Key, width:
       return false
     }
     return true
+  }
+  if (key.name == "left" || key.name == "right") {
+    state.team = teams[(max(0, teams.indexOf(state.team)) + (key.name == "left" ? teams.length - 1 : 1)) % teams.length]
+    state.thread = null
+    state.selected = null
+    state.scroll = 0
+    return false
   }
   if (key.name == "enter" && index >= 0 && index < entries.length) {
     state.thread = entries[index].thread
