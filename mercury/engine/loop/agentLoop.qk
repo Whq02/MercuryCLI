@@ -249,6 +249,9 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
           }
           return settled.status
         }
+        if (state.stopHookActive && session.crew.name == crew.LEAD && schemaGivenUp(reply.parts)) {
+          return 1
+        }
         continue
       }
       const board = boardSeam.boundaryParts(seat, boardSeam.seenIds([...request.history, { role: "user", parts: results }]))
@@ -316,9 +319,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (guarded.endTurn) {
         return 0
       }
-      const unmet = session.crew.name == crew.LEAD ? structuredOutputCall.unmetAfter(reply.parts) : 0
-      if (unmet > 0) {
-        budgetGuard.reach("schema_unmet", "Valid structured output was not produced within the retry limit", [`Structured output failed after ${unmet} attempts`])
+      if (session.crew.name == crew.LEAD && schemaGivenUp(reply.parts)) {
         return 1
       }
       if (cut) {
@@ -344,6 +345,15 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       return 1
     }
   }
+}
+
+function schemaGivenUp(parts: dialog.Part[]): bool uses shell {
+  const unmet = structuredOutputCall.unmetAfter(parts)
+  if (unmet == 0) {
+    return false
+  }
+  budgetGuard.reach("schema_unmet", "Valid structured output was not produced within the retry limit", [`Structured output failed after ${unmet} attempts`])
+  return true
 }
 
 type RoundRequest = { asking: dialog.Request, receipt: dialog.Part | null, notice: string }

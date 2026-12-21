@@ -14,9 +14,8 @@ door function beginTurn(schema: json.Value | null) {
 
 door function unmetAfter(parts: dialog.Part[]): int uses shell {
   if (required == null || supplied != null) return 0
-  for (const part of parts) {
-    if (part.kind == "call" && part.name == StructuredOutputTool.TOOL.name) attempts += 1
-  }
+  const calls = parts.filter(part => part.kind == "call")
+  attempts += calls.length == 0 ? 1 : calls.filter(part => dialog.nameOf(part) == StructuredOutputTool.TOOL.name).length
   const limit = parseInt(flagRegistry.flagEnv("MERCURY_STRUCTURED_OUTPUT_RETRIES") ?? `${DEFAULT_MAX_STRUCTURED_OUTPUT_RETRIES}`)
   return attempts > 0 && attempts >= limit ? attempts : 0
 }
