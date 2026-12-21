@@ -234,14 +234,19 @@ function doorCopies(theirs: string, ours: string): DoorCopy[] uses files fails N
   return copies
 }
 
-function takenOver(theirs: string, ours: string) uses files, shell, clock, random {
+function stillHosted(door: DoorRecord): bool uses shell, network {
+  const host = door.host
+  return (host != null && shell.alive(host.pid)) || doorPlace.listensAt(doorPlace.doorPortOf(door))
+}
+
+function takenOver(theirs: string, ours: string) uses files, shell, network, clock, random {
   if (folders.exists(doorRecordPath(ours)) || !folders.exists(doorRecordPath(theirs))) return
   const held = familyDoorLock(ours)
   if (held == null) return
   let written: DoorCopy[] = []
   try {
     const read = readDoorRecord(theirs)
-    if (read != null && readDoorRecord(ours) == null) {
+    if (read != null && readDoorRecord(ours) == null && !stillHosted(read)) {
       for (const copy of doorCopies(theirs, ours)) {
         made(paths.dirname(gitRoot.style(), copy.path))
         fileStore.publishAtomicSync(copy.path, copy.text, { mode: 0o600, parent: "must-stand" })

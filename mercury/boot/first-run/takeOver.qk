@@ -5,7 +5,7 @@ const KEY_SUFFIX = "ApiKey"
 const REFUSALS = ".sign-in-refusals"
 const LEDGER = ".sign-ins.json"
 
-function takeOver() uses files, shell, clock, random, screen, secrets {
+function takeOver() uses files, shell, network, clock, random, screen, secrets {
   const ours = settings.home()
   const user = filesPath.homedir()
   if (ours == null || ours != settings.primaryHome() || user == "") {
