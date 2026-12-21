@@ -250,6 +250,10 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
     configureHttp()
     return worker.runHostJobEntry(argv)
   }
+  if (argv.length > 0 && argv[0] == machineKeeper.KEEPER_FLAG) {
+    configureHttp()
+    return machineKeeper.runKeeper(argv)
+  }
   const waitedBy = flagRegistry.takeFlag("MERCURY_WAITED_BY")
   const command = parsed.operands.at(0) ?? ""
   const lean = commandLine.on(parsed.given, "lean") || command == "run" && commandLine.on(commandLine.parse(sessionDoors.runOptions(), [], parsed.unknown).given, "lean")

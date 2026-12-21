@@ -1,0 +1,83 @@
+type MachineNeed = { cores: int, memoryGb: int, diskGb: int }
+
+type MachineOffer = { vendor: hostVendors.HostVendorId, place: string, cores: int, memoryGb: int, perHourUsd: float, networkFree: bool, client?: vast.VastClient, vast?: vast.VastComputeOffer }
+
+const MACHINE_VENDORS: hostVendors.HostVendorId[] = ["vast", "modal"]
+
+const MODAL_MOST_CORES = 128
+
+const MODAL_MOST_GB = 336
+
+const WITHIN = 1.15
+
+const WITHIN_USD = 0.05
+
+const SHORT_LIST = 4
+
+function failed(message: string): computeTransport.ComputeFailed {
+  return { message }
+}
+
+function rentsMachines(vendor: string): bool {
+  return MACHINE_VENDORS.some(each => each == vendor)
+}
+
+function vastOffers(need: MachineNeed): MachineOffer[] uses files, shell, clock, network, secrets fails computeTransport.ComputeFailed {
+  const client = rental.vastClient()
+  const ask: vast.VastComputeAsk = { diskGb: hostCosts.widened(need.diskGb), cores: need.cores, memoryGb: need.memoryGb }
+  let found: vast.VastComputeOffer[] = []
+  try {
+    found = vast.computeOffers(client, ask)
+    if (found.length > 0) {
+      found = found.concat(vast.computeOffers(client, { ...ask, maxHourlyUsd: near(found[0].dphTotal) }))
+    }
+  } catch (e: hostVendors.VendorFailure) {
+    fail failed(e.message)
+  }
+  let offers: MachineOffer[] = []
+  for (const offer of found) {
+    offers.push({ vendor: "vast", place: `${offer.machineId ?? offer.id}`, cores: offer.cores, memoryGb: offer.memoryGb, perHourUsd: offer.dphTotal, networkFree: offer.networkFree, client, vast: offer })
+  }
+  return offers
+}
+
+function modalCores(need: MachineNeed): int {
+  return (need.cores + 1) / 2
+}
+
+function modalOffers(need: MachineNeed): MachineOffer[] uses files, shell, secrets fails computeTransport.ComputeFailed {
+  rental.modalClient()
+  if (need.cores > MODAL_MOST_CORES || need.memoryGb > MODAL_MOST_GB) {
+    return []
+  }
+  return [{ vendor: "modal", place: "modal", cores: need.cores, memoryGb: need.memoryGb, perHourUsd: hostCosts.modalComputeRate(modalCores(need), need.memoryGb), networkFree: true }]
+}
+
+function offers(vendor: hostVendors.HostVendorId, need: MachineNeed): MachineOffer[] uses files, shell, clock, network, secrets fails computeTransport.ComputeFailed {
+  let found = vendor == "modal" ? modalOffers(need) : vastOffers(need)
+  let places: string[] = []
+  let apart: MachineOffer[] = []
+  for (const offer of found.sort((a, b) => a.perHourUsd < b.perHourUsd ? -1 : a.perHourUsd > b.perHourUsd ? 1 : 0)) {
+    if (!places.includes(offer.place)) {
+      places.push(offer.place)
+      apart.push(offer)
+    }
+  }
+  return apart
+}
+
+function near(perHourUsd: float): float {
+  return Math.max(perHourUsd * WITHIN, perHourUsd + WITHIN_USD)
+}
+
+function shortList(offers: MachineOffer[]): MachineOffer[] {
+  return offers.filter(offer => offer.perHourUsd <= near(offers[0].perHourUsd)).slice(0, SHORT_LIST)
+}
+
+function ceiling(offers: MachineOffer[]): float {
+  let most = 0.0
+  for (const offer of offers) {
+    most = Math.max(most, offer.perHourUsd)
+  }
+  return most
+}

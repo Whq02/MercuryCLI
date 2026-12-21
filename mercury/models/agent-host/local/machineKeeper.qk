@@ -1,0 +1,62 @@
+const KEEPER_FLAG = "--mercury-machine-keeper"
+
+const LOOK_EVERY_MS = 5000
+
+const OWNER_GONE_FOR_MS = 20000
+
+const AGAIN_EVERY_MS = 30000
+
+const GIVE_UP_MS = 21600000
+
+const CLOCK_JITTER_MS = 2000
+
+function watch(lease: string): string uses files, shell {
+  const me = shell.self()
+  const env = flagRegistry.flagPair("MERCURY_CONFIG_DIR", envUtils.getMercuryHome() ?? "")
+  let whole = subprocessEnv.subprocessEnv("own", false)
+  for (const [name, value] of env) {
+    whole.set(name, value)
+  }
+  const started = catch shell.detach([shell.program(), KEEPER_FLAG, lease, `${me}`, `${ownerWatch.processStartMs(me) ?? 0}`], { cwd: hostStore.hostDirectory(), append: hostStore.joined(hostStore.hostDirectory(), "keeper.log"), env: whole, secrets: true })
+  return started.ok ? "" : `the process that ends the machine when Mercury is gone did not start: ${started.failure}`
+}
+
+function owns(pid: int, born: int): bool uses files, shell {
+  return shell.alive(pid) && (born == 0 || Math.abs((ownerWatch.processStartMs(pid) ?? born) - born) <= CLOCK_JITTER_MS)
+}
+
+function runKeeper(argv: string[]): int uses files, shell, network, clock, random, secrets {
+  const lease = argv.at(1) ?? ""
+  const pid = int(argv.at(2) ?? "") ?? 0
+  const born = int(argv.at(3) ?? "") ?? 0
+  let goneAt = 0
+  let endFrom = 0
+  let triedAt = 0
+  while (true) {
+    const record = runnerLease.readRunnerRecord(lease) catch {
+      return 0
+    }
+    if (record.status == "released") {
+      return 0
+    }
+    const now = clock.now()
+    goneAt = owns(pid, born) ? 0 : goneAt == 0 ? now : goneAt
+    const until = dates.parse(record.expiresAt) catch {
+      now
+    }
+    const orphan = goneAt != 0 && now - goneAt >= OWNER_GONE_FOR_MS
+    if (now >= until || orphan) {
+      endFrom = endFrom == 0 ? now : endFrom
+      if (triedAt == 0 || now - triedAt >= AGAIN_EVERY_MS) {
+        triedAt = now
+        runnerLease.releaseRunnerRecord(lease, orphan ? "cancelled" : "deadline") catch {
+        }
+      }
+      if (now - endFrom >= GIVE_UP_MS) {
+        return 1
+      }
+    }
+    clock.sleep(LOOK_EVERY_MS)
+  }
+  return 0
+}

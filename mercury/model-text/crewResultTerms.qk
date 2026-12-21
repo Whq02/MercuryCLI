@@ -14,5 +14,9 @@ const TERMS = [
   "realpath",
   "noun:filesystem confinement",
   "bubblewrap",
-  "noun:reviewer admission"
+  "noun:reviewer admission",
+  "cores",
+  "rent",
+  "rents",
+  "rented"
 ]

@@ -1,0 +1,20 @@
+const HOUR_MS = 3600000.0
+
+function spentNow(fact: connectorTypes.MachinesFactV1, now: int): float {
+  let spent = fact.spentUsd
+  for (const rate of fact.rates) {
+    spent += rate.perHourUsd * max(0, now - rate.fromMs) / HOUR_MS
+  }
+  return spent
+}
+
+function rows(now: int, columns: int): string[] {
+  const fact = focusedConnector.workRoster().machines
+  if (fact == null) {
+    return []
+  }
+  const tok = useMercuryTokens.tokens()
+  const head = [fact.name, fact.cores == 0 ? "" : `${fact.cores} cores`, `${fact.agents} agent${fact.agents == 1 ? "" : "s"}`, fact.doing].filter(part => part != "").join(itemGap.GAP)
+  const cost = fact.limitUsd <= 0.0 ? "" : `${itemGap.GAP}${spentNow(fact, now).toFixed(2)} of ${groupAsk.usd(fact.limitUsd)}`
+  return [" " + wrap.clip(color.paint(head, tok.textMuted) + color.paint(cost, tok.textInstruction), max(0, columns - 2), "\u{2026}")]
+}

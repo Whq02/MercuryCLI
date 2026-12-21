@@ -1,7 +1,7 @@
 import json,sys,modal
 op,*args=sys.argv[1:]
 if op == 'open':
-    name,image,key,seconds,idle,volume=args
+    name,image,key,seconds,idle,volume,cores,memory=args
     setup='''set -eu
 umask 077
 install -d -m 700 /root/.ssh
@@ -9,7 +9,7 @@ printf '%s\n' "$1" > /root/.ssh/authorized_keys
 mkdir -p /run/sshd
 ssh-keygen -q -t ed25519 -N '' -f /run/mercury_host
 exec /usr/sbin/sshd -D -e -f /dev/null -h /run/mercury_host -o PermitRootLogin=prohibit-password -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PermitUserEnvironment=no -o GatewayPorts=no -o StreamLocalBindUnlink=yes -o StreamLocalBindMask=0177 -o ClientAliveInterval=15 -o ClientAliveCountMax=4'''
-    box=modal.Sandbox.create('sh','-ec',setup,'sh',key,app=modal.App.lookup('mercury-cloud-runners',create_if_missing=True),name=name,image=modal.Image.from_id(image),cpu=(2,2),memory=(4096,4096),timeout=int(seconds),idle_timeout=int(idle),unencrypted_ports=[22],readiness_probe=modal.Probe.with_tcp(22),include_oidc_identity_token=False,volumes={'/mercury-cache':modal.Volume.from_name(volume,create_if_missing=False)} if volume else {})
+    box=modal.Sandbox.create('sh','-ec',setup,'sh',key,app=modal.App.lookup('mercury-cloud-runners',create_if_missing=True),name=name,image=modal.Image.from_id(image),cpu=(int(cores),int(cores)),memory=(int(memory),int(memory)),timeout=int(seconds),idle_timeout=int(idle),unencrypted_ports=[22],readiness_probe=modal.Probe.with_tcp(22),include_oidc_identity_token=False,volumes={'/mercury-cache':modal.Volume.from_name(volume,create_if_missing=False)} if volume else {})
     try:
         box.wait_until_ready(timeout=min(int(seconds),90))
         host,port=box.tunnels()[22].tcp_socket

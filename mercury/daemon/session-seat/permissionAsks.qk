@@ -34,7 +34,6 @@ type GitInitMint = { requestId: string | null, refused: projectBoundary.GitInitR
 const NO_CLIENT_ATTACHED_CAUSE = "no operator client is attached to the switchboard"
 const NO_SEAT_OWNER_CAUSE = "no operator holds this seat"
 const RUNNER_RESTARTED_ASK_CAUSE = "the session's runner restarted before this ask was answered \u{2014} nothing was run"
-const CLOUD_SEAT_NO_SCREEN_REFUSAL = "A cloud crewmate needs your yes on this computer\u{2019}s screen, and there is none here, so nothing was started."
 const MAX_RETIRED = 200
 const MAX_PENDING = 200
 const SETTLEMENTS_KEPT = 16
@@ -342,7 +341,7 @@ function retireWorkerAsks(short: string, cause: string): string[] uses files, sh
     settleAskObligation(ask, "withdrawn", `daemon: ${cause}`, null)
   }
   for (const ask of allCloudSeat()) {
-    if (ask.workerId != short || settledCloudSeat(ask.requestId, cloudSeatAnswer("no-screen", CLOUD_SEAT_NO_SCREEN_REFUSAL)) == null) {
+    if (ask.workerId != short || settledCloudSeat(ask.requestId, cloudSeatAnswer("no-screen", seatAsk.CLOUD_SEAT_NO_SCREEN_REFUSAL)) == null) {
       continue
     }
     sessions.set(ask.sessionId, sessions.get(ask.sessionId) ?? [])
@@ -680,21 +679,21 @@ function answerPermissionAsk(requestId: string, sessionId: string, allow: bool, 
 function holdCloudSeatAsk(short: string, params: json.Value, wireId: int): json.Value uses files, shell, screen, network, clock, random, secrets {
   const sessionId = concourseStore.readSessionWorkers().get(short)?.sessionId
   if (sessionId == null || sessionId == "") {
-    return cloudSeatAnswer("no-screen", CLOUD_SEAT_NO_SCREEN_REFUSAL)
+    return cloudSeatAnswer("no-screen", seatAsk.CLOUD_SEAT_NO_SCREEN_REFUSAL)
   }
   const askedAt = clock.now()
   const stood = operatorClientPresence(askedAt)
   if (stood == "absent") {
-    return cloudSeatAnswer("no-screen", CLOUD_SEAT_NO_SCREEN_REFUSAL)
+    return cloudSeatAnswer("no-screen", seatAsk.CLOUD_SEAT_NO_SCREEN_REFUSAL)
   }
   if (allCloudSeat().length >= MAX_PENDING) {
-    return cloudSeatAnswer("declined", "Too many cloud crewmate confirmations are waiting at once; try again after answering one.")
+    return cloudSeatAnswer("declined", "Too many questions about rented machines wait for the operator. Answer one, then try again.")
   }
-  let card: seatProjections.CloudSeatCardV1 = { title: "", subtitle: "", lines: [], yesLabel: "", cancelLabel: "", legend: "" }
+  let card: seatProjections.CloudSeatCardV1 = { title: "", yesLabel: "", cancelLabel: "" }
   try {
     card = json.parse<seatProjections.CloudSeatCardV1>(json.stringify(wirecore.at(params, "card")))
   } catch (e: JsonError) {
-    return cloudSeatAnswer("declined", "Cloud crewmate launch was cancelled before confirmation.")
+    return cloudSeatAnswer("declined", seatAsk.CANCELLED)
   }
   const requestId = `cloud-seat:${oauthLifecycle.uuid(random.bytes(16))}`
   holdCloudSeat({ requestId, workerId: short, sessionId, askedAt, card, heldUnknown: stood == "unknown" })
@@ -706,13 +705,13 @@ function holdCloudSeatAsk(short: string, params: json.Value, wireId: int): json.
     }
     const standing = heldCloudSeat(requestId)
     if (standing == null) {
-      return cloudSeatAnswer("no-screen", CLOUD_SEAT_NO_SCREEN_REFUSAL)
+      return cloudSeatAnswer("no-screen", seatAsk.CLOUD_SEAT_NO_SCREEN_REFUSAL)
     }
     if (runnerConnection.askWithdrawn(short, wireId) != null || runnerConnection.closed(short)) {
       if (droppedCloudSeat(requestId) != null) {
         publishAsksFor(sessionId, [])
       }
-      return cloudSeatAnswer("declined", "Cloud crewmate launch was cancelled before confirmation.")
+      return cloudSeatAnswer("declined", seatAsk.CANCELLED)
     }
     if (standing.heldUnknown) {
       const verdict = operatorClientPresence(clock.now())
@@ -720,7 +719,7 @@ function holdCloudSeatAsk(short: string, params: json.Value, wireId: int): json.
         knownCloudSeat(requestId)
         if (verdict != "attached" && droppedCloudSeat(requestId) != null) {
           publishAsksFor(sessionId, [])
-          return cloudSeatAnswer("no-screen", CLOUD_SEAT_NO_SCREEN_REFUSAL)
+          return cloudSeatAnswer("no-screen", seatAsk.CLOUD_SEAT_NO_SCREEN_REFUSAL)
         }
       }
     }
@@ -736,7 +735,7 @@ function answerCloudSeatAsk(requestId: string, allow: bool, by: string, sessionI
   if (sessionId != null && ask.sessionId != sessionId) {
     return { outcome: "refused", detail: `cloud-seat ask ${requestId} belongs to another session` }
   }
-  if (settledCloudSeat(requestId, allow ? cloudSeatAnswer("approved", null) : cloudSeatAnswer("declined", "You declined to start this cloud crewmate, so nothing was started.")) == null) {
+  if (settledCloudSeat(requestId, allow ? cloudSeatAnswer("approved", null) : cloudSeatAnswer("declined", seatAsk.DECLINED)) == null) {
     return { outcome: "noop", detail: `cloud-seat ask ${requestId} is no longer pending` }
   }
   publishAsksFor(ask.sessionId, [])

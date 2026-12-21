@@ -437,6 +437,9 @@ function inferRunnerKind(record: runnerLease.RunnerRecord, hasRelay: bool): stri
   if (record.kind == "agent") {
     return "agent"
   }
+  if (record.kind == "machine") {
+    return "machine"
+  }
   if (record.kind == "ci") {
     return "ci"
   }

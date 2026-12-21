@@ -1,5 +1,7 @@
 type Reason = "completed" | "failed" | "cancelled" | "idle" | "deadline" | "operator" | "network-limit"
 
+type MachineFacts = { limitUsd?: float, cores: int, memoryGb: int, agents: int, session: string }
+
 type RunnerRecord = {
   id: string,
   vendor: "box" | "modal" | "vast",
@@ -14,7 +16,10 @@ type RunnerRecord = {
   workdir: string,
   startedAt: string,
   expiresAt: string,
-  kind?: "ci" | "agent",
+  kind?: "ci" | "agent" | "machine",
+  shared?: MachineFacts,
+  machine?: string,
+  networkUsd?: float,
   status: "opening" | "running" | "released" | "unconfirmed",
   targetLabel?: string,
   reason?: string,
@@ -41,7 +46,9 @@ type RunnerLease = {
 
 type OnWarning = (words: string) => void uses screen, files, shell, clock
 
-type OpenLeaseOptions = { budget?: int, onProgress?: rental.OnProgress, onWarning?: OnWarning, prepared?: rental.Prepared, targetLabel: string, kind?: "ci" | "agent" }
+type OnMachine = { target: hostSsh.SshTarget, machine: string }
+
+type OpenLeaseOptions = { budget?: int, onProgress?: rental.OnProgress, onWarning?: OnWarning, prepared?: rental.Prepared, targetLabel: string, kind?: "ci" | "agent" | "machine", shared?: MachineFacts, on?: OnMachine, onSaved?: (id: string) => void uses files, shell, clock, random fails computeTransport.ComputeFailed, onCreated?: () => void }
 
 type OperatorStop = () => void uses files, shell, network, clock, random, secrets, screen
 
@@ -77,6 +84,10 @@ const GLANCE_MS = 200
 const CLOSE_BOX_MS = 30000
 
 const NO_RUNNER = "No runner has that id. mercury cloud ls lists them."
+
+const SHARED_BLIND_MS = 3600000
+
+const CENT = 0.01
 
 growing with runnerLeases let lives: Map<string, Live> = new Map()
 
@@ -525,8 +536,20 @@ function watchdog(id: string, cancelled: () => bool): int uses files, shell, net
   return 0
 }
 
+function networkRead(id: string, usd: float) uses files, shell, clock, random {
+  const held = live(id)
+  if (held == null || !held.attached || usd - (held.record.networkUsd ?? 0.0) < CENT) {
+    return
+  }
+  const record: RunnerRecord = { ...held.record, networkUsd: usd }
+  keep({ ...held, record })
+  save(record) catch {
+  }
+}
+
 function networkWatch(id: string, client: vast.VastClient, instance: string, label: string, limitUsd: float, startedMs: int, onWarning: OnWarning | null): int uses network, screen, files, shell, clock, random, secrets {
-  rental.startVastNetworkWatch(client, instance, label, limitUsd, startedMs, () => !watching(id), words => onWarning?.(words), error => exceeded(id, error))
+  const blindMs = live(id)?.record?.kind == "machine" ? SHARED_BLIND_MS : vastNetworkWatch.VAST_NETWORK_BLIND_MS
+  rental.startVastNetworkWatch(client, instance, label, limitUsd, blindMs, startedMs, () => !watching(id), charges => networkRead(id, charges.totalUsd), words => onWarning?.(words), error => exceeded(id, error))
   return 0
 }
 
@@ -564,14 +587,17 @@ function opening(id: string, cancelled: () => bool, pricePerHour: float, provide
 function rented(spec: computeAdmission.RunnerSpec, id: string, cancelled: () => bool, options: OpenLeaseOptions): RunnerRecord uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | hostHttp.HostCreateError {
   const held = live(id) ?? fail computeTransport.ComputeFailed { message: `Runner ${id} is not opening.` }
   const budget = options.budget
-  const beforeCreate = (pricePerHour: float, providerSeconds: int, lifetime: int | null) => opening(id, cancelled, pricePerHour, providerSeconds, lifetime)
+  const beforeCreate = (pricePerHour: float, providerSeconds: int, lifetime: int | null) => {
+    opening(id, cancelled, pricePerHour, providerSeconds, lifetime)
+    options.onSaved?.(id)
+  }
   if (spec.vendor == "modal") {
     const capUsd = spec.capUsd ?? 0.0
     if (budget != null) {
       const hold = reserved(budget, { vendor: "modal", pricePerHour: hostCosts.modalComputeRate(), seconds: seconds(capUsd, hostCosts.modalComputeRate(), spec.maxMs), networkUsd: 0.0 })
       keep({ ...(live(id) ?? held), hold })
     }
-    const got = rental.rentModal({ vendor: "modal", image: spec.image, capUsd, maxMs: spec.maxMs, idleMs: spec.idleMs, cacheVolume: spec.cacheVolume }, id, cancelled, beforeCreate, options.onProgress)
+    const got = rental.rentModal({ vendor: "modal", image: spec.image, capUsd, maxMs: spec.maxMs, idleMs: spec.idleMs, cacheVolume: spec.cacheVolume, cores: spec.cores, memoryGb: spec.memoryGb }, id, cancelled, beforeCreate, options.onProgress)
     return { ...(live(id) ?? held).record, target: got.target, pricePerHour: got.pricePerHour, resourceId: got.resourceId, providerSeconds: got.totalSeconds, expiresAt: got.expiresAt }
   }
   const prepared = options.prepared
@@ -582,7 +608,10 @@ function rented(spec: computeAdmission.RunnerSpec, id: string, cancelled: () => 
     const hold = reserved(budget, { vendor: "vast", pricePerHour: prepared.offer.dphTotal, seconds: seconds(0.0, 0.0, spec.maxMs), networkUsd: prepared.offer.networkFree ? 0.0 : prepared.facts.maxNetworkUsd })
     keep({ ...(live(id) ?? held), hold })
   }
-  const got = rental.rentVast({ vendor: "vast", askId: spec.askId, maxMs: spec.maxMs, idleMs: spec.idleMs, maxNetworkUsd: spec.maxNetworkUsd, image: spec.image }, id, cancelled, beforeCreate, { onProgress: options.onProgress, prepared, onCreated: (instance, rate) => created(id, instance, rate) })
+  const got = rental.rentVast({ vendor: "vast", askId: spec.askId, maxMs: spec.maxMs, idleMs: spec.idleMs, maxNetworkUsd: spec.maxNetworkUsd, image: spec.image, startMs: spec.startMs }, id, cancelled, beforeCreate, { onProgress: options.onProgress, prepared, onCreated: (instance, rate) => {
+    created(id, instance, rate)
+    options.onCreated?.()
+  } })
   return { ...(live(id) ?? held).record, target: got.target, pricePerHour: got.pricePerHour, resourceId: got.resourceId, providerSeconds: got.totalSeconds, expiresAt: got.expiresAt, inetUpCostPerGb: got.inetUpCostPerGb, inetDownCostPerGb: got.inetDownCostPerGb, networkFree: got.networkFree, maxNetworkUsd: got.maxNetworkUsd }
 }
 
@@ -637,13 +666,16 @@ function openRunnerLease(spec: computeAdmission.RunnerSpec, cancelled: () => boo
   const began = clock.mark()
   const startedAt = dates.iso(startedMs)
   const id = `run-${uuid.randomUUID()}`
-  let record: RunnerRecord = { id, vendor: spec.vendor, workdir: runnerWorkspace.workspaceFor(id), startedAt, expiresAt: startedAt, kind: options.kind, status: "opening", targetLabel: options.targetLabel }
+  let record: RunnerRecord = { id, vendor: spec.vendor, workdir: runnerWorkspace.workspaceFor(id), startedAt, expiresAt: startedAt, kind: options.kind, shared: options.shared, machine: options.on?.machine, status: "opening", targetLabel: options.targetLabel }
   keep({ record, path: pathOf(id), startedMs, idleMs: spec.idleMs, hold: null, created: null, actualRate: null, chargeStart: began, lifetimeMs: null, client: options.prepared?.client ?? null, saved: false, attached: true, watching: true, stopped: false, why: "", limit: null, scopes: 0, idleAt: null, deadlineAt: null, ending: "no", failure: "", retrying: false })
   let hostKeySaved: firstContact.HostKeySaved | null = null
   let lasts = 0
   if (spec.vendor == "box") {
-    const box = savedRunnerBox(spec.name)
-    hostKeySaved = firstContact.reachBox(options.targetLabel, box, cancelled)
+    const on = options.on
+    const box = on == null ? savedRunnerBox(spec.name) : on.target
+    if (on == null) {
+      hostKeySaved = firstContact.reachBox(options.targetLabel, box, cancelled)
+    }
     lasts = seconds(0.0, 0.0, spec.maxMs)
     record = { ...record, target: box, expiresAt: dates.iso(startedMs + 1000 * lasts) }
   } else {

@@ -1,4 +1,4 @@
-type RelayPolicy = { lease: string, capability: string, models: string[], maxUsd: float, maxCalls: int, maxInFlight: int, seatAgentId: string | null }
+type RelayPolicy = { lease: string, capability: string, models: string[], maxUsd: float | null, maxCalls: int | null, maxInFlight: int, seatAgentId: string | null, purse?: string }
 
 type RelayLedger = { calls: int, spentUsd: float }
 
@@ -57,11 +57,15 @@ const SEND_WITHIN_MS = 30000
 
 const BOARD_BODY_LIMIT_BYTES = 65536
 
+const NO_LIMIT_USD = 1000000000.0
+
 const NDJSON_HEAD = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
 
 let relays: Map<int, Relay> = new Map()
 
 let watches: Map<int, RelayWatch> = new Map()
+
+let purses: Map<string, float> = new Map()
 
 let lastRelay = 0
 
@@ -152,6 +156,40 @@ function heldOf(relay: Relay): float {
   return total
 }
 
+door function purseSpentUsd(purse: string): float {
+  return purses.get(purse) ?? 0.0
+}
+
+door function closePurse(purse: string) {
+  purses.delete(purse)
+}
+
+function roomOf(relay: Relay, spent: Map<string, float>): float {
+  const most = relay.policy.maxUsd
+  if (most == null) {
+    return NO_LIMIT_USD
+  }
+  const purse = relay.policy.purse
+  if (purse == null) {
+    return most - relay.spentUsd
+  }
+  return most - (spent.get(purse) ?? 0.0)
+}
+
+function heldBeside(relay: Relay, all: Map<int, Relay>): float {
+  const purse = relay.policy.purse
+  if (purse == null) {
+    return heldOf(relay)
+  }
+  let total = 0.0
+  for (const other of all.values()) {
+    if (other.policy.purse == purse) {
+      total += heldOf(other)
+    }
+  }
+  return total
+}
+
 door function takeSlot(id: int): bool {
   let relay = relays.get(id)
   if (relay == null || !relay.running || relay.inFlight >= relay.policy.maxInFlight) {
@@ -181,11 +219,13 @@ door function countCall(id: int): string | null {
   if (relay == null || !relay.running) {
     return `Runner ${relay?.policy.lease ?? ""} was taken down; no model call was started.`
   }
-  if (relay.calls >= relay.policy.maxCalls) {
-    return `This cloud runner has made its ${relay.policy.maxCalls} model calls; start it again with a larger --max-calls to go on.`
+  const most = relay.policy.maxUsd
+  const calls = relay.policy.maxCalls
+  if (calls != null && relay.calls >= calls) {
+    return `This cloud runner has made its ${calls} model calls; start it again with a larger --max-calls to go on.`
   }
-  if (relay.spentUsd >= relay.policy.maxUsd) {
-    return `This cloud runner has spent $${dollars(relay.spentUsd)} of its $${dollars(relay.policy.maxUsd)} model budget; start it again with a larger --model-budget to go on.`
+  if (most != null && roomOf(relay, purses) <= 0.0) {
+    return relay.policy.purse != null ? `The agents of this group have spent the ${dollars(most)} USD for their model calls. No model call was started.` : `This cloud runner has spent $${dollars(relay.spentUsd)} of its $${dollars(most)} model budget; start it again with a larger --model-budget to go on.`
   }
   relay.calls += 1
   relays.set(id, relay)
@@ -215,7 +255,7 @@ door function tryHold(id: int, serial: int, quote: relayMoney.CallQuote): relayM
   if (relay == null) {
     return null
   }
-  const hold = relayMoney.holdWithin(quote, relay.policy.maxUsd - relay.spentUsd - heldOf(relay), clock.mark())
+  const hold = relayMoney.holdWithin(quote, roomOf(relay, purses) - heldBeside(relay, relays), clock.mark())
   if (hold != null) {
     relay.holds.set(serial, hold.usd)
     relays.set(id, relay)
@@ -223,8 +263,14 @@ door function tryHold(id: int, serial: int, quote: relayMoney.CallQuote): relayM
   return hold
 }
 
-door function holdsElsewhere(id: int): int {
-  return relays.get(id)?.holds.size ?? 0
+door function roomLeft(id: int): float {
+  const relay = relays.get(id)
+  return relay == null ? 0.0 : roomOf(relay, purses)
+}
+
+door function holdsElsewhere(id: int): bool {
+  const relay = relays.get(id)
+  return relay != null && heldBeside(relay, relays) > 0.0
 }
 
 door function release(id: int, serial: int): bool {
@@ -243,7 +289,12 @@ door function spend(id: int, usd: float) {
     return
   }
   relay.spentUsd += usd
+  const purse = relay.policy.purse
   relays.set(id, relay)
+  if (purse == null) {
+    return
+  }
+  purses.set(purse, (purses.get(purse) ?? 0.0) + usd)
 }
 
 door function countedTokens(id: int, key: string): int | null {
@@ -630,8 +681,7 @@ function quoted(id: int, relay: Relay, call: relayWire.RelayCall, bodyBytes: int
   let groupTokens = countedTokens(id, group)
   if (groupTokens == null) {
     const before = relayMoney.quoteCall(model, bodyBytes, { tokens: kept, bytes, wholeWindow: null }, call.request.maxOutput)
-    const spent = relaySpentUsd(id)
-    if (relayMoney.leastUsd(before) > relay.policy.maxUsd - spent) {
+    if (relayMoney.leastUsd(before) > roomLeft(id)) {
       fail Refusal { status: 402, words: overBudgetWords(id, relay, before, true) }
     }
     const count = documentCount.countDocuments(model, fresh.map(at => documents[at]))
@@ -658,7 +708,7 @@ function overBudgetWords(id: int, relay: Relay, quote: relayMoney.CallQuote, cou
   const waiting = relayWaiting(id)
   const document = quote.document
   const held = counting ? ", before its document is counted," : document == null ? "" : document.wholeWindow == null ? `, with its document held at ${document.tokens} tokens by the provider\u{2019}s count,` : `, held as the model\u{2019}s whole ${document.tokens}-token window because it carries a document and ${document.wholeWindow},`
-  return `This input${held} and at least ${quote.floorTokens} tokens of reply are estimated at $${money(relayMoney.leastUsd(quote))}; $${money(waiting.spentUsd)} is spent and $${money(waiting.heldUsd)} is held for other calls, against a $${dollars(relay.policy.maxUsd)} model budget. No model call was started. Start it again with a larger --model-budget.`
+  return `This input${held} and at least ${quote.floorTokens} tokens of reply are estimated at $${money(relayMoney.leastUsd(quote))}; $${money(waiting.spentUsd)} is spent and $${money(waiting.heldUsd)} is held for other calls, against a $${dollars(relay.policy.maxUsd ?? 0.0)} model budget. No model call was started.${relay.policy.purse == null ? " Start it again with a larger --model-budget." : ""}`
 }
 
 function place(id: int, relay: Relay, serial: int, quote: relayMoney.CallQuote): relayMoney.Hold uses files, shell, screen, clock, random fails Refusal {
@@ -669,7 +719,7 @@ function place(id: int, relay: Relay, serial: int, quote: relayMoney.CallQuote):
       if (hold != null) {
         return hold
       }
-      if (relayMoney.leastUsd(quote) > relay.policy.maxUsd - relaySpentUsd(id) || holdsElsewhere(id) == 0) {
+      if (relayMoney.leastUsd(quote) > roomLeft(id) || !holdsElsewhere(id)) {
         fail Refusal { status: 402, words: overBudgetWords(id, relay, quote, false) }
       }
       if (!waited) {

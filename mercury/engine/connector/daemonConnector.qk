@@ -1117,6 +1117,10 @@ function asks(id: string): connectorTypes.SessionAskV1[] {
   return seatOf(id)?.asks?.entries ?? []
 }
 
+function cloudAsks(id: string): seatProjections.SessionCloudSeatAskProjectionV1[] {
+  return seatOf(id)?.asks?.cloud ?? []
+}
+
 function lostLineOf(id: string): seatLive.LostLineV1 | null {
   return seatOf(id)?.sends?.lostLine
 }

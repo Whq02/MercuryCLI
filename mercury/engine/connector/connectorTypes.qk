@@ -310,11 +310,16 @@ type MissionCardFactV1 = { goal: string, state: string, nextStep: string | null,
 
 type SampleRowV1 = { id: string, title: string, version: int, state: "open" | "approved" | "changes-needed", updatedAt: string, glyph: string, url?: string }
 
+type RunningRateV1 = { perHourUsd: float, fromMs: int }
+
+type MachinesFactV1 = { name: string, cores: int, agents: int, doing: string, rates: RunningRateV1[], spentUsd: float, limitUsd: float }
+
 type WorkRosterV1 = {
   rows: WorkRowV1[],
   mission: MissionRowV1[],
   missionCard?: MissionCardFactV1 | null,
   samples?: SampleRowV1[],
+  machines?: MachinesFactV1,
   reported?: bool,
   gone?: bool,
   pauseGate?: PauseGateFactsV1

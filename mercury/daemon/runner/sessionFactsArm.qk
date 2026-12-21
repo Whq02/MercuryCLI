@@ -287,6 +287,10 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
   if (live.recoveredCommandIds.length > 0) out.set("recoveredCommandIds", entryCodec.list(live.recoveredCommandIds.map(id => jsonvalue.text(id))))
   out.set("work", valueOf(json.stringify(workRoster.projectWorkRoster())))
   out.set("samples", valueOf(json.stringify(sampleFacts.sampleRowsOf(processState.getSessionId()))))
+  const machines = workRoster.machinesFact()
+  if (machines != null) {
+    out.set("machines", valueOf(json.stringify(machines)))
+  }
   const gate = pauseGate.state()
   out.set("pauseGate", { kind: "map", map: { paused: { kind: "bool", bool: gate.paused }, parked: jsonvalue.number(gate.parked) } })
   out.set("notices", valueOf(json.stringify(unreadLedger.noticeRows())))

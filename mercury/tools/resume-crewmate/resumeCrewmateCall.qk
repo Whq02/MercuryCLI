@@ -233,7 +233,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     const was = running ? "stopped" : endedWords(agent.id)
     const body = payloadContracts.messageWithPayloads(input.message, sent.payloads)
     try {
-      const outputFile = running || cloudRecord == null ? cloudSeat.interruptCloudCrewmate(agent.id, body, use.id, use.allowed) : cloudSeat.resumeCloudCrewmate(cloudRecord, body, use.id, use.allowed)
+      const outputFile = running || cloudRecord == null ? cloudGroup.interruptCloudCrewmate(agent.id, body, use.id, use.allowed) : cloudGroup.resumeCloudCrewmate(cloudRecord, body, use.id, use.allowed)
       return answer(use, true, resumed(named, was, outputFile))
     } catch (e: tools.Refused) {
       return answer(use, false, unresumed(named, was, crewResult.words(e.why, e.modelWhy), false))

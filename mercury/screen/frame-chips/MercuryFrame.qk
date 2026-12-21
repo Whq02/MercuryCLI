@@ -60,5 +60,6 @@ function compact(state: AppStateStore.AppState, columns: int, rows: int): string
 }
 
 function rows(state: AppStateStore.AppState, columns: int, rows: int, isCompact: bool): string[] uses files, shell {
-  return isCompact ? compact(state, columns, rows) : modeBand(state.permissionMode, columns)
+  const band = isCompact ? compact(state, columns, rows) : modeBand(state.permissionMode, columns)
+  return [...MachineRow.rows(state.now, columns), ...band]
 }

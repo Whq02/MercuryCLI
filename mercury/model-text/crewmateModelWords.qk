@@ -1,18 +1,16 @@
 const DESCRIPTION = { today: "", text: "Launch an independent crewmate with a brief. It returns a report. The crewmate gets no chat history. It has all session tools, and its session processes end with it.\n\nEffort: use `low` for a short search, for example to count files or to find a name. Use the default, `high`, for research, changes, reviews and tests.\n\nIn the brief, give the objective, the necessary context and if the crewmate can change files." }
 
-const FIELD_CLOUD = { today: "Run this crewmate on a Linux machine you rent or own as a cloud seat on the crew board; omitted runs locally.", text: "Run the crewmate as a cloud seat on a Linux machine you own or lease. The crew board shows the seat. Default: local." }
+const FIELD_CLOUD = { today: "", text: "Run the crewmate on a rented Linux machine, or on a machine of the user. Default: local.\n\nSend all crewmates of a group in one message. The user gets one question for the group, and the group shares the machine.\n\nMercury rents the machine, asks the user for a missing key, and ends the machine after the last crewmate. Never ask for a key." }
 
-const FIELD_CLOUD_TARGET = { today: "Cloud target: box:NAME, modal[:im-ID], or vast[:ID].", text: "Cloud target: `box:NAME`, `modal[:im-ID]` or `vast[:ID]`." }
+const FIELD_CLOUD_TARGET = { today: "", text: "A provider (`vast` or `modal`), or `box:NAME` for a machine of the user. Default: the provider that has a key." }
 
-const FIELD_CLOUD_MODEL_BUDGET_USD = { today: "Model call budget in USD; in auto mode bounded by user settings.", text: "Model budget in USD. User settings limit `auto` mode." }
+const FIELD_CLOUD_CORES = { today: "", text: "Cores for this crewmate. Default: 4." }
 
-const FIELD_CLOUD_MAX_CALLS = { today: "Maximum model calls; in auto mode bounded by user settings.", text: "Maximum model calls. User settings limit `auto` mode." }
+const FIELD_CLOUD_MEMORY_GB = { today: "", text: "Memory for this crewmate in GB. Default: 16." }
 
-const FIELD_CLOUD_CAP_USD = { today: "Modal compute cap in USD; in auto mode bounded by user settings.", text: "Modal compute limit in USD. User settings limit `auto` mode." }
+const FIELD_CLOUD_MAX_USD = { today: "", text: "Cost limit in USD for the full group. Default: 10, plus 5 for each crewmate on an API key." }
 
-const FIELD_CLOUD_MAX_SECONDS = { today: "Compute time limit in seconds; in auto mode bounded by user settings.", text: "Compute time limit in seconds. User settings limit `auto` mode." }
-
-const FIELD_CLOUD_CACHE_VOLUME = { today: "Existing Modal cache volume name.", text: "Modal cache volume name already in use." }
+const FIELD_CLOUD_MAX_HOURS = { today: "", text: "Time limit in hours for the machine. Default: 24." }
 
 const FIELD_DESCRIPTION = { today: "Short (3-5 word) task summary", text: "Task summary in 3–5 words." }
 

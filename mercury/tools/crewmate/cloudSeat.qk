@@ -1,26 +1,14 @@
-type CloudPlacementInput = { target: string, model_budget_usd?: float, max_calls?: int, cap_usd?: float, max_seconds?: int, cache_volume?: string }
+type SeatLaunch = { agentId: string, callId: string, name?: string, description: string, team?: string, captain: bool, background: bool, prompt: string, on: callModelRouter.Opened, wanted: string, allowed: bool, cwd: string, cloud: json.Value }
 
-type CloudSeatRecord = { agentId: string, name: string, team?: string, target: string, model: string, description: string, cwd: string, remainingBudgetUsd: float, remainingCalls: int, maxSeconds: int, capUsd?: float, cacheVolume?: string, lastRef?: string, lastHead?: string, commits: int, lost?: bool }
+type SeatRun = { agentId: string, callId: string, name: string, team: string | null, description: string, prompt: string, on: callModelRouter.Opened, wanted: string, allowed: bool, background: bool, resumed: bool, machine: string, group: string, target: string, repo: string, commit: string, room: sharedMachine.Room, modelUsd: float | null, maxCalls: int | null }
 
-type Resume = { lastRef?: string, leftUsd: float, leftCalls: int, lost?: bool }
+type CloudSeatRecord = { agentId: string, name: string, team?: string, target: string, model: string, description: string, repo: string, room: sharedMachine.Room, machine: string, lastRef?: string, lastHead?: string, commits: int, lost?: bool }
 
-type Admitted = { target: string, vendor: "box" | "modal" | "vast", modelBudgetUsd: float, maxCalls: int, maxSeconds: int, capUsd?: float, cacheVolume?: string, repo: string, spec: computeAdmission.RunnerSpec, prepared?: rental.Prepared }
-
-type SeatLaunch = { agentId: string, callId: string, name?: string, description: string, team?: string, captain: bool, background: bool, prompt: string, on: callModelRouter.Opened, wanted: string, allowed: bool, cwd: string }
-
-type SeatRun = { agentId: string, callId: string, name: string, team: string | null, description: string, prompt: string, on: callModelRouter.Opened, wanted: string, allowed: bool, admitted: Admitted, background: bool, resumed: bool }
-
-type Live = { lease: runnerLease.RunnerLease, door: cloudDoor.CloudDoor, relay: relayServer.ModelRelay, place: runnerSession.RunnerPlace, base: string, began: int }
+type Live = { lease: runnerLease.RunnerLease, door: cloudDoor.CloudDoor, relay: relayServer.ModelRelay, place: runnerSession.RunnerPlace, base: string, branch: string }
 
 type Progress = { tokens: int, toolUses: int, costUSD: float, unpriced: int, reported: bool, context: int, lastText: string, offset: int, head: string, ref: string, commits: int, log: pullBack.PulledCommit[], steers: string[], links: pullBack.PulledLink[], collides: string[][], controlChars: string[], uninspected: string }
 
 const CLOUD_SEAT_CALLS_IN_FLIGHT = 4
-
-const DEFAULT_ASK_MODEL_BUDGET_USD = 5.0
-
-const DEFAULT_ASK_MAX_CALLS = 1000
-
-const DEFAULT_ASK_MAX_SECONDS = 3600
 
 const MAX_ADVISORY_PATHS = 4
 
@@ -95,113 +83,8 @@ function inputSchema(): string uses files, shell {
   return cloudRunnersMode() == "off" ? deferredPrompts.CREWMATE_SCHEMA : deferredPrompts.crewmateCloudSchema()
 }
 
-function amountAt(v: json.Value, key: string): float | null {
-  const found = wirecore.at(v, key)
-  if (found != null && found.kind == "int") {
-    return 0.0 + found.int
-  }
-  return found != null && found.kind == "decimal" ? parseNumber(found.literal) : null
-}
-
-function countAt(v: json.Value, key: string): int | null {
-  const found = wirecore.at(v, key)
-  return found != null && found.kind == "int" ? found.int : null
-}
-
-function missingAutoSetting(name: string): tools.Refused {
-  return crewResult.refusal(resultText.format(crewResultWords.CLOUD_MISSING, [["name", name]]))
-}
-
 function leaseRuns(id: string): bool uses files, shell {
   return isUp(id) && cloudAgent.leaseRuns(id, false)
-}
-
-function admitCloudLaunch(placement: CloudPlacementInput, seatName: string, model: string, task: string, cwd: string, stopped: () => bool, resume: Resume | null): Admitted uses files, shell, screen, network, clock, random, secrets fails tools.Refused | computeTransport.ComputeFailed | computeTransport.ComputeStopped {
-  const mode = cloudRunnersMode()
-  if (mode == "off") {
-    fail crewResult.refusal(crewResultWords.CLOUD_OFF)
-  }
-  const target = placement.target.trim()
-  const seat = wirecore.at(wirecore.at(settings.getSettingsForSource("userSettings"), "cloudRunners"), "seat")
-  const limitCalls = countAt(seat, "maxCalls")
-  let modelBudgetUsd = resume != null ? resume.leftUsd : placement.model_budget_usd ?? DEFAULT_ASK_MODEL_BUDGET_USD
-  let maxCalls = resume != null ? resume.leftCalls : placement.max_calls ?? DEFAULT_ASK_MAX_CALLS
-  let maxSeconds = placement.max_seconds ?? DEFAULT_ASK_MAX_SECONDS
-  let capUsd = placement.cap_usd
-  if (mode == "auto") {
-    const targets = wirecore.list(seat, "targets")
-    if (targets.length == 0) {
-      fail missingAutoSetting("cloudRunners.seat.targets")
-    }
-    if (!targets.some(each => (each != null && each.kind == "string") && each.string == target)) {
-      fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_TARGET, [["target", target]]))
-    }
-    const limitBudget = amountAt(seat, "modelBudgetUsd") ?? fail missingAutoSetting("cloudRunners.seat.modelBudgetUsd")
-    const callsLimit = limitCalls ?? fail missingAutoSetting("cloudRunners.seat.maxCalls")
-    const limitSeconds = countAt(seat, "maxSeconds") ?? fail missingAutoSetting("cloudRunners.seat.maxSeconds")
-    modelBudgetUsd = resume != null ? resume.leftUsd : placement.model_budget_usd ?? limitBudget
-    if (modelBudgetUsd <= 0.0) {
-      fail crewResult.refusal(crewResultWords.CLOUD_NO_BUDGET)
-    }
-    if (modelBudgetUsd > limitBudget) {
-      fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_BUDGET, [["asked", modelBudgetUsd.toFixed(2)], ["limit", limitBudget.toFixed(2)]]))
-    }
-    maxCalls = resume != null ? resume.leftCalls : placement.max_calls ?? callsLimit
-    if (maxCalls < 1) {
-      fail crewResult.refusal(crewResultWords.CLOUD_NO_CALLS)
-    }
-    if (maxCalls > callsLimit) {
-      fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_CALLS, [["asked", `${maxCalls}`], ["limit", `${callsLimit}`]]))
-    }
-    maxSeconds = placement.max_seconds ?? limitSeconds
-    if (maxSeconds > limitSeconds) {
-      fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_SECONDS, [["asked", `${maxSeconds}`], ["limit", `${limitSeconds}`]]))
-    }
-    capUsd = null
-    if (target == "modal" || target.startsWith("modal:")) {
-      const limitCap = amountAt(seat, "capUsd") ?? fail missingAutoSetting("cloudRunners.seat.capUsd")
-      const askedCap = placement.cap_usd ?? limitCap
-      if (askedCap > limitCap) {
-        fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_CAP, [["asked", askedCap.toFixed(2)], ["limit", limitCap.toFixed(2)]]))
-      }
-      capUsd = askedCap
-    }
-  } else {
-    if (modelBudgetUsd <= 0.0) {
-      fail crewResult.refusal(crewResultWords.CLOUD_NO_BUDGET)
-    }
-    if (maxCalls < 1) {
-      fail crewResult.refusal(crewResultWords.CLOUD_NO_CALLS)
-    }
-  }
-  const basis = modelCost.modelPricingBasis(model) catch {
-    "unpriced"
-  }
-  if (basis == "unpriced" && placement.max_calls == null && limitCalls == null) {
-    fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_PRICE, [["model", model]]))
-  }
-  const modelRefusal = cloudAgent.modelRefusal(model)
-  if (modelRefusal != null) {
-    fail refusal(modelRefusal)
-  }
-  const spec = computeAdmission.runnerSpec(target, { capUsd, maxMs: maxSeconds * 1000, cacheVolume: placement.cache_volume }) catch (e: computeAdmission.Refused) {
-    fail refusal(e.message)
-  }
-  const repo = computeTransport.checked("git", ["rev-parse", "--show-toplevel"], { cwd, inputFile: null, outputFile: null }, stopped)
-  if (spec.vendor == "box") {
-    runnerLease.savedRunnerBox(spec.name)
-  }
-  const prepared = spec.vendor == "vast" ? rental.prepareVastRental({ vendor: "vast", askId: spec.askId, maxMs: spec.maxMs, idleMs: spec.idleMs, maxNetworkUsd: spec.maxNetworkUsd, image: spec.image }, stopped) : null
-  if (mode == "ask") {
-    const card = seatAsk.buildCloudSeatCard({ seat: seatName, target, vendor: spec.vendor, model, task, modelBudgetUsd, maxCalls, maxSeconds, capUsd, ratePerHourUsd: prepared?.facts.ratePerHourUsd, estimatedComputeUsd: prepared?.facts.estimatedComputeUsd, resume: resume == null ? null : { lastRef: resume.lastRef, leftUsd: resume.leftUsd, lost: resume.lost == true ? true : null } }) catch (e: hostCosts.Refused) {
-      fail refusal(e.message)
-    }
-    const asked = seatAsk.askOperatorForCloudSeat(processState.getSessionId(), card, stopped)
-    if (asked.outcome != "approved") {
-      fail refusal(asked.reason)
-    }
-  }
-  return { target, vendor: spec.vendor, modelBudgetUsd, maxCalls, maxSeconds, capUsd, cacheVolume: placement.cache_volume, repo, spec, prepared }
 }
 
 function capAdvisoryList(items: string[], limit: int): string {
@@ -266,7 +149,7 @@ function settle(run: SeatRun, status: "completed" | "failed" | "stopped", report
   crew.writeSeatMeta(name, false, status)
   boardSeam.saved()
   crew.settled(run.agentId, outcome)
-  const label = `${name} \u{b7} ${run.admitted.target}`
+  const label = `${name} on ${run.target}`
   if (!run.background) {
     runnerRows.taskEnded(run.agentId, crew.parentCall(name), p.tokens, p.toolUses, now - began, label, status, crew.outputFile(name), now)
     return
@@ -277,20 +160,19 @@ function settle(run: SeatRun, status: "completed" | "failed" | "stopped", report
   restartCarry.rememberCompletion(systemNotice.task(crewmateTask.crewmateNotification(told)), now)
 }
 
-function following(run: SeatRun, live: Live): int uses files, shell, screen, network, clock, random, secrets {
+function following(run: SeatRun, live: Live, began: int): int uses files, shell, screen, network, clock, random, secrets {
   const id = live.lease.id
   const agentId = run.agentId
   const name = run.name
-  const admitted = run.admitted
-  const stopped = () => crew.halting(name) || !isUp(id) || runnerLease.stopped(id)
-  const source: pullBack.PullBackSource = { target: live.place.target, worktree: live.place.worktree, base: live.base }
+  const stopped = () => crew.halting(name) || !isUp(id) || runnerLease.stopped(id) || sharedMachine.isOver(run.machine)
+  const source: pullBack.PullBackSource = { target: live.place.target, worktree: live.place.worktree, base: live.base, branch: live.branch, sent: () => sharedMachine.sentHeads(run.machine) }
   let committing: Set<string> = new Set()
   let exitCode = 1
   let lost: string | null = null
   let broken = ""
   function pullOnce() uses files, shell, clock, random {
     try {
-      const got = pullBack.pullBack(source, admitted.repo, id, progressOf(agentId).head, stopped)
+      const got = pullBack.pullBack(source, run.repo, id, progressOf(agentId).head, stopped)
       if (got != null) {
         keepProgress(agentId, { ...progressOf(agentId), head: got.head, ref: got.ref, commits: got.commits, log: got.log, steers: got.steers ?? [], links: got.links ?? [], collides: got.collides ?? [], controlChars: got.controlChars ?? [], uninspected: got.uninspected ?? "" })
         note({ runner: id, type: "commits", ref: got.ref, head: got.head, commits: got.commits })
@@ -303,10 +185,10 @@ function following(run: SeatRun, live: Live): int uses files, shell, screen, net
     exitCode = runnerLease.active(id, () => {
       const code = runnerSession.followRunner(live.place, live.relay, {
         offset: () => progressOf(agentId).offset,
-        active: () => !crew.halting(name) && leaseRuns(id),
+        active: () => !crew.halting(name) && !sharedMachine.isOver(run.machine) && leaseRuns(id),
         waiting: (words, waitMs) => {
           note({ runner: id, type: "reconnecting", words, waitMs })
-          chat.crewed(crew.change(name, { wait: `no answer from ${admitted.target} \u{b7} trying again` }))
+          chat.crewed(crew.change(name, { wait: `no answer from ${run.target}${itemGap.GAP}trying again` }))
         },
         rows: (lines, bytes) => {
           keepProgress(agentId, { ...progressOf(agentId), offset: progressOf(agentId).offset + bytes })
@@ -349,39 +231,35 @@ function following(run: SeatRun, live: Live): int uses files, shell, screen, net
   } catch (e: computeTransport.ComputeStopped) {
   }
   const aborted = crew.halting(name)
+  const ended = exitCode == 0 ? "" : sharedMachine.endedBy(run.machine)
   cloudDoor.close(live.door)
-  const settledCalls = relayServer.relayCalls(live.relay.id)
-  const settledSpentUsd = relayServer.relaySpentUsd(live.relay.id)
+  const calls = relayServer.relayCalls(live.relay.id)
   relayServer.closeModelRelay(live.relay)
-  if (lost != null && !aborted) {
-    runnerLease.detach(id)
-  } else {
-    runnerLease.release(id, aborted ? "operator" : exitCode == 0 ? "completed" : "failed") catch {
-    }
+  runnerLease.release(id, aborted ? "operator" : exitCode == 0 ? "completed" : "failed") catch {
   }
   runnerEvents.close(id)
   up(id, false)
+  const machineWords = sharedMachine.leave(run.machine, agentId)
   const p = progressOf(agentId)
   const lastText = p.lastText != "" || aborted || lost != null ? p.lastText : broken
   const price = p.reported ? spendSpelling.formatSessionCost(p.costUSD, p.unpriced) : "spend not reported"
-  const budget = settledSpentUsd > p.costUSD ? ` \u{b7} model budget used ~${spendSpelling.formatSessionCost(settledSpentUsd, 0)}` : ""
-  const rentalWords = live.lease.vendor == "box" ? "" : ` \u{b7} machine rental at $${(live.lease.pricePerHour ?? 0.0).toFixed(4)}/hr`
-  const costLine = `${admitted.target} \u{b7} ${textFormat.formatDuration(clock.now() - live.began, false)} \u{b7} ${settledCalls} model calls, ${price}${budget} of $${admitted.modelBudgetUsd.toFixed(2)}${rentalWords}`
-  keepRecord({ agentId, name, team: run.team, target: admitted.target, model: run.on.selector, description: run.description, cwd: admitted.repo, remainingBudgetUsd: Math.max(0.0, parseFloat((admitted.modelBudgetUsd - settledSpentUsd).toFixed(4))), remainingCalls: Math.max(0, admitted.maxCalls - settledCalls), maxSeconds: admitted.maxSeconds, capUsd: admitted.capUsd, cacheVolume: admitted.cacheVolume, lastRef: p.ref == "" ? null : p.ref, lastHead: p.head == "" ? null : p.head, commits: p.commits, lost: lost != null && !aborted ? true : null })
+  const costLine = `${run.target}${itemGap.GAP}${textFormat.formatDuration(clock.now() - began, false)}${itemGap.GAP}${calls} model calls, ${price}${machineWords}`
+  keepRecord({ agentId, name, team: run.team, target: run.target, model: run.on.selector, description: run.description, repo: run.repo, room: run.room, machine: run.machine, lastRef: p.ref == "" ? null : p.ref, lastHead: p.head == "" ? null : p.head, commits: p.commits, lost: lost != null && !aborted ? true : null })
   const refLine = p.ref != "" ? `${p.commits} commit(s) at ${p.ref}${p.head != "" ? ` (${p.head.slice(0, 10)})` : ""} \u{2014} read before merging.` : "No commits were produced on the runner."
+  const gone = lost ?? (ended != "" && !aborted ? ended : null)
   if (aborted) {
-    const report = [`Cloud seat ${name} on ${admitted.target} was stopped.`, costLine, refLine].join("\n")
-    settle(run, "stopped", report, "stopped", report, live.began)
-  } else if (lost != null) {
-    const lostMsg = [`The machine of ${name} (${admitted.target}) was lost: ${lost}.`, p.ref != "" ? `Last fetched commit is at ${p.ref}. Uncommitted work on the machine is lost.` : "No commits were fetched before the loss. Uncommitted work on the machine is lost.", costLine].join("\n")
-    settle(run, "failed", lostMsg, lost, lostMsg, live.began)
+    const report = [`Cloud seat ${name} on ${run.target} was stopped.`, costLine, refLine].join("\n")
+    settle(run, "stopped", report, "stopped", report, began)
+  } else if (gone != null) {
+    const lostMsg = [`The machine of ${name} (${run.target}) ended: ${gone}.`, p.ref != "" ? `Last fetched commit is at ${p.ref}. Uncommitted work on the machine is lost.` : "No commits were fetched before the loss. Uncommitted work on the machine is lost.", costLine].join("\n")
+    settle(run, "failed", lostMsg, gone, lostMsg, began)
   } else {
     const safeBody = lastText == "" ? "" : crewFrames.proseForCaller(cloudDoor.stripCloudControls(lastText))
     const report = [safeBody, costLine, refLine, formatCommitSummary(p.log), ...advisoryLines(p)].filter(line => line != "").join("\n")
     if (exitCode == 0) {
-      settle(run, "completed", report, "", report, live.began)
+      settle(run, "completed", report, "", report, began)
     } else {
-      settle(run, "failed", report, `Cloud seat ${name} exited with code ${exitCode}.`, report, live.began)
+      settle(run, "failed", report, `Cloud seat ${name} exited with code ${exitCode}.`, report, began)
     }
   }
   active(agentId, false)
@@ -389,161 +267,144 @@ function following(run: SeatRun, live: Live): int uses files, shell, screen, net
   return exitCode
 }
 
-door function followed(run: SeatRun, live: Live): int uses files, shell, screen, network, clock, random, secrets {
-  return jobs.kept(spawn following(run, live))
-}
-
-function startCloudSeatRun(run: SeatRun): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  const began = clock.now()
-  const admitted = run.admitted
-  const agentId = run.agentId
+function placed(run: SeatRun, on: sharedMachine.Up, scratch: string): Live uses files, shell, screen, network, clock, random, secrets fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | vastNetworkWatch.NetworkLimitError | cloudDoor.CloudDoorRefused | relayServer.RelayStartFailed | NotFound | Denied | files.Exists {
   const name = run.name
+  const agentId = run.agentId
+  const halted = () => crew.halting(name) || sharedMachine.isOver(run.machine)
   const capability = hash.hexOf(random.bytes(32))
-  projectConsent.sealProjectSettings(admitted.repo)
   const style = filesPath.style()
-  const scratch = paths.join(style, filesPath.tmpdir(), `cloud-seat-launch-${hash.hexOf(random.bytes(6))}`)
-  const halted = () => crew.halting(name)
+  const leftMs = Math.max(60000, sharedMachine.leftMs(on.lease))
   let lease: runnerLease.RunnerLease | null = null
   let door: cloudDoor.CloudDoor | null = null
   let relay: relayServer.ModelRelay | null = null
-  let why = crewResult.words("")
+  let live: Live | null = null
   try {
-    const opened = runnerLease.openRunnerLease(admitted.spec, halted, { prepared: admitted.prepared, targetLabel: admitted.target })
+    const opened = runnerLease.openRunnerLease({ vendor: "box", maxMs: leftMs, idleMs: leftMs, name: "" }, halted, { targetLabel: run.target, kind: "agent", on: { target: on.lease.target, machine: on.lease.id } })
     lease = opened
     const id = opened.id
-    const stopped = () => crew.halting(name) || runnerLease.stopped(id)
+    const stopped = () => halted() || runnerLease.stopped(id)
     up(id, true)
     runnerEvents.runnerEventWriter(id)
-    note({ runner: id, type: "lease", vendor: opened.vendor, pricePerHour: opened.vendor == "box" ? null : opened.pricePerHour, expiresAt: opened.expiresAt, seat: name })
-    const seated = cloudDoor.openCloudDoor({ agent: agentId, name, team: run.team, lease: id, target: admitted.target, live: () => isUp(id) })
+    note({ runner: id, type: "lease", vendor: opened.vendor, expiresAt: opened.expiresAt, seat: name })
+    const seated = cloudDoor.openCloudDoor({ agent: agentId, name, team: run.team, lease: id, target: run.target, live: () => isUp(id) })
     door = seated
     const team = run.team
     const captain = team == null ? "" : boardStore.captain(team)
-    const budget = admitted.modelBudgetUsd
-    const started = relayServer.startModelRelay({ lease: id, capability, models: [run.on.selector], maxUsd: budget, maxCalls: admitted.maxCalls, maxInFlight: CLOUD_SEAT_CALLS_IN_FLIGHT, seatAgentId: agentId }, { calls: 0, spentUsd: 0.0 }, seated, {
-      running: () => leaseRuns(id),
+    const budget = run.modelUsd
+    const started = relayServer.startModelRelay({ lease: id, capability, models: [run.on.selector], maxUsd: budget, maxCalls: run.maxCalls, maxInFlight: CLOUD_SEAT_CALLS_IN_FLIGHT, seatAgentId: agentId, purse: budget == null ? null : run.group }, { calls: 0, spentUsd: 0.0 }, seated, {
+      running: () => leaseRuns(id) && !sharedMachine.isOver(run.machine),
       usage: report => used(agentId, name, report),
-      waiting: state => chat.crewed(crew.change(name, { wait: state.calls > 0 ? `a model call waits for room in the $${budget.toFixed(2)} budget (${state.calls} waiting)` : "" }))
+      waiting: state => chat.crewed(crew.change(name, { wait: state.calls > 0 && budget != null ? `a model call waits for room in the ${budget.toFixed(2)} USD of the group (${state.calls} waiting)` : "" }))
     })
     relay = started
-    const synced = runnerSync.syncCommit(opened.target, opened.workdir, { repo: admitted.repo, commit: "HEAD", trackedPatch: false }, stopped)
-    keepProgress(agentId, { ...BLANK, head: synced.commit })
-    const staged = payload.stageRunnerPayload(opened.target, admitted.spec.vendor == "modal" && (admitted.cacheVolume ?? "") != "" ? "/mercury-cache/mercury-runner" : null, stopped)
-    note({ runner: id, type: "staged", commit: synced.commit, uploaded: staged.uploaded, uploadedBytes: staged.uploadedBytes })
-    const brief = relayBoard.remoteCloudSeatBrief({ name, team, captain: captain == "" ? null : captain })
+    const checkout = runnerSync.checkoutOf(opened.target, opened.workdir, on.hub, run.commit, stopped)
+    keepProgress(agentId, { ...BLANK, head: checkout.commit })
+    sharedMachine.housed(run.machine, agentId, opened.workdir)
+    note({ runner: id, type: "staged", commit: checkout.commit, uploaded: [], uploadedBytes: 0 })
+    const brief = relayBoard.remoteCloudSeatBrief({ name, team, captain: captain == "" ? null : captain, branch: on.hub.branch })
     const capabilityFile = paths.join(style, scratch, "capability")
     const promptFile = paths.join(style, scratch, "prompt")
     folders.make(scratch)
     files.chmod(scratch, 0o700)
     files.writeNew(capabilityFile, `${capability}\n`, 0o600)
     files.writeNew(promptFile, `${brief}\n\n${run.prompt}`, 0o600)
-    const place: runnerSession.RunnerPlace = { id, target: { ...opened.target, strictHostKey: true }, workdir: opened.workdir, worktree: synced.worktree, program: staged.program }
-    runnerSession.launchRunner(place, { program: staged.program, author: runnerSync.authorOf(admitted.repo, id), model: run.on.selector, capabilityFile, promptFile, seat: { name, team, captain: captain == "" ? null : captain }, codeMode: codeMode.codeModeOfSession() ? true : null }, stopped)
+    const place: runnerSession.RunnerPlace = { id, target: { ...opened.target, strictHostKey: true }, workdir: opened.workdir, worktree: checkout.worktree, program: on.program }
+    runnerSession.launchRunner(place, { program: on.program, author: runnerSync.authorOf(run.repo, id), model: run.on.selector, capabilityFile, promptFile, seat: { name, team, captain: captain == "" ? null : captain }, codeMode: codeMode.codeModeOfSession() ? true : null }, stopped)
+    note({ runner: id, type: "started", models: [run.on.selector], modelBudgetUsd: budget, maxCalls: run.maxCalls, ref: pullBack.pullBackRef(id), seat: name })
+    live = { lease: opened, door: seated, relay: started, place, base: checkout.commit, branch: on.hub.branch }
+    return live
+  } finally {
     folders.remove(scratch) catch {
     }
-    note({ runner: id, type: "started", models: [run.on.selector], modelBudgetUsd: budget, maxCalls: admitted.maxCalls, ref: pullBack.pullBackRef(id), seat: name })
-    const label = `${name} \u{b7} ${admitted.target} \u{b7} ${run.description}`
-    if (run.resumed) {
-      crew.revive(name)
-      crew.resumedBy(name, run.callId)
-    } else {
-      crew.admit({ id: agentId, name, description: label, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema: "", schemaMode: "", worktreePath: "", worktreeBranch: "", gitRoot: "", background: run.background, toolUseId: run.callId, began, turnBegan: 0, team: team ?? "", captain: false, foreground: !run.background, status: "running", stopReason: "" })
-      runnerRows.taskStarted(agentId, run.callId, label, run.prompt, began)
-      crew.keep(name, run.on, run.wanted, run.allowed, [])
-      crew.blank(name)
-      crew.linkOutput(name)
-      chat.talked(name, [])
+    if (live == null) {
+      if (door != null) {
+        cloudDoor.close(door)
+      }
+      if (relay != null) {
+        relayServer.closeModelRelay(relay)
+      }
+      if (lease != null) {
+        runnerLease.release(lease.id, "failed") catch {
+        }
+        runnerEvents.close(lease.id)
+        up(lease.id, false)
+      }
     }
-    chat.crewed(crew.enrol(name, crew.brief(engineModel.renderModelName(run.on.selector)), run.on.label, run.on.selector, crew.brief(run.description), crew.brief(run.prompt), began))
-    active(agentId, true)
-    crew.hold(name, followed(run, { lease: opened, door: seated, relay: started, place, base: synced.commit, began }))
-    if (!run.background) {
-      return { text: "", failed: false, agentId, wait: true, prompt: run.prompt, output: null }
+  }
+}
+
+function working(run: SeatRun): int uses files, shell, screen, network, clock, random, secrets {
+  const name = run.name
+  const began = clock.now()
+  const scratch = paths.join(filesPath.style(), filesPath.tmpdir(), `cloud-seat-launch-${hash.hexOf(random.bytes(6))}`)
+  let why = ""
+  let live: Live | null = null
+  try {
+    const on = sharedMachine.waitUp(run.machine, () => crew.halting(name), words => {
+      chat.crewed(crew.change(name, { wait: words }))
+    })
+    try {
+      sharedMachine.carried(run.machine, on, run.repo, run.commit, run.agentId)
+      live = placed(run, on, scratch)
+    } finally {
+      sharedMachine.startTaken()
     }
-    const launched: crewmateResultBlock.Launched = { agentId, agentName: name, modelNote: "", outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "" }
-    return crewmateResultBlock.launched(launched, label, run.prompt)
-  } catch (e: computeTransport.ComputeFailed) {
-    why = crewResult.words(e.message)
+  } catch (e: computeTransport.ComputeFailed | vastNetworkWatch.NetworkLimitError | cloudDoor.CloudDoorRefused | relayServer.RelayStartFailed) {
+    why = e.message
   } catch (e: computeTransport.ComputeStopped) {
-    why = crewResultWords.CLOUD_STOP
-  } catch (e: vastNetworkWatch.NetworkLimitError) {
-    why = crewResult.words(e.message)
-  } catch (e: cloudDoor.CloudDoorRefused) {
-    why = crewResult.words(e.message)
-  } catch (e: relayServer.RelayStartFailed) {
-    why = crewResult.words(e.message)
+    why = crewResultWords.CLOUD_STOP.today
   } catch (e: NotFound | Denied | files.Exists) {
-    why = resultText.format(crewResultWords.CLOUD_FILES, [["scratch", scratch]])
+    why = resultText.format(crewResultWords.CLOUD_FILES, [["scratch", scratch]]).today
   }
-  folders.remove(scratch) catch {
+  if (live != null) {
+    chat.crewed(crew.change(name, { wait: "" }))
+    return following(run, live, began)
   }
-  if (door != null) {
-    cloudDoor.close(door)
-  }
-  if (relay != null) {
-    relayServer.closeModelRelay(relay)
-  }
-  if (lease != null) {
-    runnerLease.release(lease.id, "failed") catch {
-    }
-    runnerEvents.close(lease.id)
-    up(lease.id, false)
-  }
-  boardStore.cancel(agentId)
-  fail crewResult.refusal(why)
+  const stopped = crew.halting(name)
+  const said = `${why}${sharedMachine.leave(run.machine, run.agentId)}`
+  keepRecord({ agentId: run.agentId, name, team: run.team, target: run.target, model: run.on.selector, description: run.description, repo: run.repo, room: run.room, machine: "", commits: 0 })
+  settle(run, stopped ? "stopped" : "failed", said, said, said, began)
+  active(run.agentId, false)
+  crew.nextOrEnd(name)
+  return 1
 }
 
-function launchCloudCrewmate(launch: SeatLaunch, cloud: json.Value): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  if (launch.captain) {
-    fail crewResult.refusal(crewResultWords.CLOUD_NO_CAPTAIN)
-  }
-  const asked = launch.name
-  const name = asked != null ? asked.trim() : crew.freeName(launch.description.trim())
-  if (name == "") {
-    fail crewResult.refusal(crewResultWords.CLOUD_NAME)
-  }
-  const placement = json.parse<CloudPlacementInput>(json.stringify(cloud)) catch {
-    fail crewResult.refusal(grepResultWords.FIELDS)
-  }
-  boardSeam.opened()
-  boardStore.reserve(launch.agentId, launch.name ?? launch.agentId, launch.team ?? "", false, boardStore.LEAD, crew.liveAgents())
-  try {
-    const admitted = admitCloudLaunch(placement, name, launch.on.selector, launch.prompt, launch.cwd, () => chat.stopped(), null)
-    return startCloudSeatRun({ agentId: launch.agentId, callId: launch.callId, name, team: launch.team, description: launch.description, prompt: launch.prompt, on: launch.on, wanted: launch.wanted, allowed: launch.allowed, admitted, background: launch.background, resumed: false })
-  } catch (e: tools.Refused) {
-    boardStore.cancel(launch.agentId)
-    fail e
-  } catch (e: computeTransport.ComputeFailed) {
-    boardStore.cancel(launch.agentId)
-    fail refusal(e.message)
-  } catch (e: computeTransport.ComputeStopped) {
-    boardStore.cancel(launch.agentId)
-    fail crewResult.refusal(crewResultWords.CLOUD_STOP)
-  }
+door function worked(run: SeatRun): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn working(run))
 }
 
-function resumeCloudCrewmate(record: CloudSeatRecord, message: string, callId: string, allowed: bool): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  const on = callModelRouter.open(record.model, "") catch (e) {
-    fail refusal(callModelRouter.words(e))
+function start(run: SeatRun): crew.Launch uses files, shell, screen, network, clock, random, secrets {
+  const began = clock.now()
+  const { agentId, name } = run
+  const label = `${name} on ${run.target}: ${run.description}`
+  if (run.resumed) {
+    crew.revive(name)
+    crew.resumedBy(name, run.callId)
+  } else {
+    crew.admit({ id: agentId, name, description: label, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema: "", schemaMode: "", worktreePath: "", worktreeBranch: "", gitRoot: "", background: run.background, toolUseId: run.callId, began, turnBegan: 0, team: run.team ?? "", captain: false, foreground: !run.background, status: "running", stopReason: "" })
+    runnerRows.taskStarted(agentId, run.callId, label, run.prompt, began)
+    crew.keep(name, run.on, run.wanted, run.allowed, [])
+    crew.blank(name)
+    crew.linkOutput(name)
+    chat.talked(name, [])
   }
-  try {
-    const admitted = admitCloudLaunch({ target: record.target, model_budget_usd: record.remainingBudgetUsd, max_calls: record.remainingCalls, max_seconds: record.maxSeconds, cap_usd: record.capUsd, cache_volume: record.cacheVolume }, record.name, record.model, message, record.cwd, () => chat.stopped(), { lastRef: record.lastRef, leftUsd: record.remainingBudgetUsd, leftCalls: record.remainingCalls, lost: record.lost })
-    startCloudSeatRun({ agentId: record.agentId, callId, name: record.name, team: record.team, description: record.description, prompt: message, on, wanted: "", allowed, admitted, background: true, resumed: true })
-  } catch (e: computeTransport.ComputeFailed) {
-    fail refusal(e.message)
-  } catch (e: computeTransport.ComputeStopped) {
-    fail crewResult.refusal(crewResultWords.CLOUD_STOP)
+  chat.crewed(crew.enrol(name, crew.brief(engineModel.renderModelName(run.on.selector)), run.on.label, run.on.selector, crew.brief(run.description), crew.brief(run.prompt), began))
+  keepProgress(agentId, BLANK)
+  active(agentId, true)
+  crew.hold(name, worked(run))
+  if (!run.background) {
+    return { text: "", failed: false, agentId, wait: true, prompt: run.prompt, output: null }
   }
-  return crew.outputFile(record.name)
+  const launched: crewmateResultBlock.Launched = { agentId, agentName: name, modelNote: "", outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "" }
+  return crewmateResultBlock.launched(launched, label, run.prompt)
 }
 
-function interruptCloudCrewmate(agentId: string, message: string, callId: string, allowed: bool): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  if (isCloudSeatRunning(agentId)) {
-    crew.halt(crew.seatOf(agentId))
-    while (isCloudSeatRunning(agentId)) {
-      clock.sleep(WAIT_MS)
-    }
+function stopAndWait(agentId: string) uses clock {
+  if (!isCloudSeatRunning(agentId)) {
+    return
   }
-  const record = cloudSeatRecordOf(agentId) ?? fail crewResult.refusal(crewResultWords.CLOUD_RECORD)
-  return resumeCloudCrewmate(record, message, callId, allowed)
+  crew.halt(crew.seatOf(agentId))
+  while (isCloudSeatRunning(agentId)) {
+    clock.sleep(WAIT_MS)
+  }
 }

@@ -1,9 +1,9 @@
 const CREWMATE_GLYPH = "\u{25b3}"
 
-type State = { entries: connectorTypes.SessionAskV1[] }
+type State = { entries: connectorTypes.SessionAskV1[], cloud: seatProjections.SessionCloudSeatAskProjectionV1[] }
 
 function fresh(): State {
-  return { entries: [] }
+  return { entries: [], cloud: [] }
 }
 
 function formatCrewmateAskLine(agentId: string, work: connectorTypes.WorkRowV1[] | null): string {
@@ -17,16 +17,19 @@ function formatCrewmateAskLine(agentId: string, work: connectorTypes.WorkRowV1[]
 
 function readAsks(mut s: State, projection: seatProjections.SessionAsksV1 | null): bool {
   const rows = projection?.asks ?? []
+  const cloud = projection?.cloudSeatAsks ?? []
+  const sameCloud = cloud.map(ask => ask.requestId) == s.cloud.map(ask => ask.requestId)
+  s.cloud = cloud
   const nextIds = rows.map(row => row.requestId)
   let sameIds = nextIds.length == s.entries.length
   for (let i = 0; sameIds && i < nextIds.length; i += 1) {
     sameIds = nextIds[i] == s.entries[i].id
   }
   if (sameIds && projection != null) {
-    return false
+    return !sameCloud
   }
   if (projection == null && s.entries.length == 0) {
-    return false
+    return !sameCloud
   }
   let next: connectorTypes.SessionAskV1[] = []
   for (const row of rows) {
@@ -49,8 +52,9 @@ function settleAsk(mut s: State, askId: string): bool {
 }
 
 function dropAll(mut s: State): bool {
-  const had = s.entries.length > 0
+  const had = s.entries.length + s.cloud.length > 0
   s.entries = []
+  s.cloud = []
   return had
 }
 

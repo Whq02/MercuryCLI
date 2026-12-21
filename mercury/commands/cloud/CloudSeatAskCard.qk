@@ -1,72 +1,157 @@
 type Source = "daemon" | "in-process"
 
-type State = { id: string, source: Source, plan: seatAsk.CloudSeatCardPlan, cursor: int }
+type Stage = "ask" | "vendor" | "key" | "busy"
+
+type State = { id: string, source: Source, plan: seatAsk.CloudSeatCardPlan, stage: Stage, picked: PermissionPrompt.State, vendor: string, key: input.Input, said: string, quietFrom: int }
 
 type Pressed = { state: State | null, order: string }
 
 const ORDER = "cloud-seat:"
 const FIELD = "\u{1f}"
-const ENLARGE = `Enlarge the terminal to see the full setup plan before confirming${itemGap.GAP}esc closes`
+const KEY_WORD = "key "
+const SMALL = `Enlarge the terminal to read the whole question${itemGap.GAP}esc says no`
+const WHERE = "Where do you rent?"
+const KEY_HINT = `\u{21b5} keep the key${itemGap.GAP}esc back`
 
-function start(id: string, source: Source, plan: seatAsk.CloudSeatCardPlan): State {
-  return { id, source, plan, cursor: -1 }
+let typedKeys: Map<string, string> = new Map()
+
+door function giveKey(id: string, key: string) {
+  typedKeys.set(id, key)
 }
 
-function wrapped(text: string, width: int): string[] {
-  return wrap.lines(text, max(1, width))
+door function takeKey(id: string): string {
+  const key = typedKeys.get(id) ?? ""
+  typedKeys.delete(id)
+  return key
 }
 
-function fitsWhole(plan: seatAsk.CloudSeatCardPlan, columns: int, rows: int): bool {
-  const inner = max(24, columns - 6)
-  let lines = 0
-  for (const line of plan.lines) {
-    lines += wrapped(line, inner).length
+function emptyField(): input.Input {
+  return input.create(history.create(0))
+}
+
+function start(id: string, source: Source, plan: seatAsk.CloudSeatCardPlan, now: int): State {
+  const vendors = plan.vendors ?? []
+  return { id, source, plan, stage: plan.busy != null ? "busy" : vendors.length == 0 ? "ask" : vendors.length == 1 ? "key" : "vendor", picked: PermissionPrompt.start(), vendor: vendors.length == 1 ? vendors[0] : "", key: emptyField(), said: plan.busy ?? "", quietFrom: now }
+}
+
+function busy(s: State, said: string): State {
+  return { ...s, stage: "busy", said, key: emptyField() }
+}
+
+function refused(s: State, said: string, now: int): State {
+  return { ...s, stage: "key", said, key: emptyField(), quietFrom: now }
+}
+
+function options(s: State): PermissionPrompt.Option[] {
+  const no: PermissionPrompt.Option = { value: "no", label: s.plan.cancelLabel, feedback: "" }
+  if (s.stage != "vendor") {
+    return [{ value: "yes", label: s.plan.yesLabel, feedback: "" }, no]
   }
-  return rows >= wrapped(plan.title, inner).length + wrapped(plan.subtitle, inner).length + lines + 7
+  let out: PermissionPrompt.Option[] = []
+  for (const id of s.plan.vendors ?? []) {
+    out.push({ value: id, label: hostVendor.vendorInfo(id).label, feedback: "" })
+  }
+  out.push(no)
+  return out
+}
+
+function width(columns: int): int {
+  return max(1, columns - 6)
+}
+
+function question(s: State, columns: int): string[] {
+  return wrap.lines(s.stage == "vendor" ? `${s.plan.title} ${WHERE}` : s.plan.title, width(columns))
+}
+
+function fitsWhole(s: State, columns: int, rows: int): bool {
+  const under = s.stage == "ask" || s.stage == "vendor" ? options(s).length : s.stage == "key" ? 6 : 1
+  return rows >= question(s, columns).length + under + 6
+}
+
+function told(s: State, words: string): string {
+  return `${ORDER}${s.id}${FIELD}${s.source}${FIELD}${words}`
 }
 
 function decided(s: State, approved: bool): Pressed {
-  return { state: null, order: `${ORDER}${s.id}${FIELD}${s.source}${FIELD}${approved ? "yes" : "no"}` }
+  return { state: null, order: told(s, approved ? "yes" : "no") }
 }
 
-function press(s: State, key: keys.Key, columns: int, rows: int): Pressed {
-  if (key.name == "escape" || (key.ctrl && key.name == "text" && key.text == "c")) {
+function still(s: State): Pressed {
+  return { state: s, order: "" }
+}
+
+function keyPressed(s: State, key: keys.Key, columns: int, now: int): Pressed {
+  if (key.name == "escape") {
+    return (s.plan.vendors ?? []).length > 1 ? still({ ...s, stage: "vendor", said: "", key: emptyField(), quietFrom: now }) : decided(s, false)
+  }
+  if (key.name != "enter") {
+    return still({ ...s, key: input.apply(s.key, key, width(columns), BaseTextInput.look("", "", 1, 0)).input })
+  }
+  const typed = s.key.text.trim()
+  if (typed == "") {
+    return still(s)
+  }
+  giveKey(s.id, typed)
+  return { state: busy(s, `Checking the key with ${hostVendor.vendorInfo(s.vendor).label}`), order: told(s, `${KEY_WORD}${s.vendor}`) }
+}
+
+function press(s: State, key: keys.Key, columns: int, rows: int, now: int): Pressed {
+  if (key.ctrl && key.name == "text" && key.text == "c") {
     return decided(s, false)
   }
-  if (!fitsWhole(s.plan, columns, rows)) {
-    return { state: s, order: "" }
+  if (s.stage == "key") {
+    return keyPressed(s, key, columns, now)
   }
-  if (key.name == "down") {
-    return { state: { ...s, cursor: s.cursor == 0 ? 1 : 0 }, order: "" }
+  if (cardArrival.heldPastFirstPaint(s.quietFrom, now, key)) {
+    return still({ ...s, quietFrom: now })
   }
-  if (key.name == "up") {
-    return { state: { ...s, cursor: s.cursor == 1 ? 0 : 1 }, order: "" }
+  if (key.name == "escape") {
+    return decided(s, false)
   }
-  if (key.name == "enter" && s.cursor >= 0) {
-    return decided(s, s.cursor == 0)
+  if (s.stage == "busy" || !fitsWhole(s, columns, rows)) {
+    return still(s)
   }
-  return { state: s, order: "" }
+  const pressed = PermissionPrompt.press(s.picked, options(s), key, "no", width(columns))
+  if (pressed.chosen == "") {
+    return still({ ...s, picked: pressed.state })
+  }
+  if (pressed.chosen == "yes" || pressed.chosen == "no") {
+    return decided(s, pressed.chosen == "yes")
+  }
+  return still({ ...s, stage: "key", vendor: pressed.chosen, picked: PermissionPrompt.start(), said: "", key: emptyField() })
+}
+
+function keyRows(s: State, columns: int, t: mercuryTokens.Tokens): string[] {
+  const info = hostVendor.vendorInfo(s.vendor)
+  const room = width(columns)
+  let out = wrap.lines(`Paste your ${info.label} ${info.keyWord}. Mercury keeps it on this computer and never shows it to a model.`, room).map(line => color.paint(line, t.textPrimary))
+  for (const line of info.keyHelp.split("\n")) {
+    out = out.concat(wrap.lines(line, room).map(part => color.paint(part, t.textMuted)))
+  }
+  if (s.said != "") {
+    out = out.concat(wrap.lines(s.said, room).map(line => color.paint(line, t.warning)))
+  }
+  const shown = wrap.clip(repeat("*", s.key.text.length).join(""), max(1, room - 3), "\u{2026}")
+  out.push(color.paint(`${glyphs.GLYPH.prompt} `, t.accent) + color.paint(shown, t.textPrimary) + style.paint(" ", { ...style.plain(), inverse: true }))
+  return out
 }
 
 function CloudSeatAskCard(s: State, columns: int, rows: int): string[] {
   const t = useMercuryTokens.tokens()
-  const inner = max(1, columns - 4)
-  if (!fitsWhole(s.plan, columns, rows)) {
-    const body = [...wrapped(s.plan.title, inner).map(line => color.bold(line, t.warning)), ...wrapped(ENLARGE, inner).map(line => color.paint(line, t.textSecondary))]
-    return compositor.box(body, columns, body.length + 2, color.ink(t.warning), 1)
+  let body = question(s, columns).map(line => color.bold(line, t.textPrimary))
+  if (!fitsWhole(s, columns, rows)) {
+    body = wrap.lines(SMALL, width(columns)).map(line => color.bold(line, t.warning))
+    return compositor.box(body, columns, body.length + 2, color.ink(t.warning), 2)
   }
-  let body: string[] = wrapped(s.plan.title, inner).map(line => color.bold(line, t.textPrimary))
-  body = body.concat(wrapped(s.plan.subtitle, inner).map(line => color.paint(line, t.textSecondary)))
-  body.push("")
-  for (const line of s.plan.lines) {
-    body = body.concat(wrapped(line, inner).map(part => color.paint(part, t.textPrimary)))
+  let hint = PermissionPrompt.hint(s.picked, options(s))
+  if (s.stage == "key") {
+    body = body.concat(keyRows(s, columns, t))
+    hint = KEY_HINT
+  } else if (s.stage == "busy") {
+    body.push(color.paint(s.said, t.textMuted))
+    hint = "esc cancel"
+  } else {
+    body = body.concat(PermissionPrompt.rows(s.picked, options(s), width(columns), t))
   }
-  body.push("")
-  const yes = `${s.cursor == 0 ? "\u{276f} " : "  "}${s.plan.yesLabel}`
-  const cancel = `${s.cursor == 1 ? "\u{276f} " : "  "}${s.plan.cancelLabel}`
-  body.push(s.cursor == 0 ? color.bold(yes, t.focus) : color.paint(yes, t.textPrimary))
-  body.push(s.cursor == 1 ? color.bold(cancel, t.focus) : color.paint(cancel, t.textSecondary))
-  body.push("")
-  body.push(color.paint(s.plan.legend, t.textMuted))
-  return compositor.box(body, columns, body.length + 2, color.ink(t.focus), 1)
+  return [...compositor.box(body, columns, body.length + 2, color.ink(t.focus), 2), color.paint(hint, t.textMuted)]
 }

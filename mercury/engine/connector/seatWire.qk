@@ -143,6 +143,7 @@ function factsSpec(): WireSpec {
       mission: listOf(obj({ blockedBy: "blocked_by", activeForm: "active_form" }, {})),
       missionCard: obj({ nextStep: "next_step", setAt: "set_at", updatedAt: "updated_at" }, { outcome: obj({ metAt: "met_at" }, {}) }),
       samples: listOf(obj({ updatedAt: "updated_at" }, {})),
+      machines: obj({ spentUsd: "spent_usd", limitUsd: "limit_usd" }, { rates: listOf(obj({ perHourUsd: "per_hour_usd", fromMs: "from_ms" }, {})) }),
       notices: listOf(obj({ agentId: "agent_id", deliveredAtMs: "delivered_at_ms", consumedAtMs: "consumed_at_ms", nudgedAtMs: "nudged_at_ms", retiredAtMs: "retired_at_ms", retiredWhy: "retired_why" }, {})),
       kit: kitSpec(),
       box,

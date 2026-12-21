@@ -43,7 +43,6 @@ function useSettingsChange(target: route.Target) uses files, shell, clock, rando
     chosen = applied.effortValue ?? chosen
   }
   settingsSettled(changeDetector.currentGeneration(), effort, chosen)
-  useChatCloudSeatAsk.started()
   const context = permissionDoor.toolPermissionContext()
   const truth = chosen == null ? null : modelEffort.resolveEffortTruth(target, chosen)
   const backgroundKey = interruptKeys.backgroundKeyOn()

@@ -451,6 +451,14 @@ door function surfaceCloudSeat(open: composerSurface.Open): bool {
   return true
 }
 
+door function changeCloudSeat(id: string, change: (card: CloudSeatAskCard.State) => CloudSeatAskCard.State) {
+  const shown = app?.state?.composer?.surface
+  if (app == null || shown == null || shown.kind != "cloudSeatAsk" || shown.cloudSeatAsk.id != id) {
+    return
+  }
+  app.state.composer.surface = { kind: "cloudSeatAsk", cloudSeatAsk: change(shown.cloudSeatAsk) }
+}
+
 door function clearCloudSeat() {
   if (app == null) {
     return

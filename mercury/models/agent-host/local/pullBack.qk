@@ -1,4 +1,4 @@
-type PullBackSource = { target: hostSsh.SshTarget, worktree: string, base: string }
+type PullBackSource = { target: hostSsh.SshTarget, worktree: string, base: string, branch?: string, sent?: () => string[] }
 
 type PulledCommit = { id: string, subject: string }
 
@@ -164,8 +164,8 @@ function referencedCommandPaths(entries: TreeEntry[], contents: string[]): strin
   return ref
 }
 
-function inspectPulled(repo: string, base: string, ref: string, since: string): Inspected uses files, shell fails Uninspectable {
-  const logText = gitRaw(repo, ["log", "-z", "--format=%H%x1f%s", `${since}..${ref}`])
+function inspectPulled(repo: string, base: string, ref: string, told: string[]): Inspected uses files, shell fails Uninspectable {
+  const logText = gitRaw(repo, ["log", "-z", "--format=%H%x1f%s", ...told])
   const changed = parseNulPaths(gitRaw(repo, ["diff", "--name-only", "-z", "--no-renames", base, ref]))
   const refEntries = parseLsTree(gitRaw(repo, ["ls-tree", "-r", "-z", ref]))
   const baseEntries = parseLsTree(gitRaw(repo, ["ls-tree", "-r", "-z", base]))
@@ -266,14 +266,25 @@ function assertBundleHeader(bundle: string) uses files fails computeTransport.Co
   }
 }
 
-function fetchRunnerBundle(repo: string, bundle: string, lease: string, base: string, since: string, stopped: () => bool): PulledBack uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+function baseUnder(repo: string, base: string, ref: string, sent: string[], stopped: () => bool): string uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  for (let at = sent.length - 1; at >= 0; at -= 1) {
+    if (computeTransport.execute("git", ["merge-base", "--is-ancestor", sent[at], ref], { cwd: repo, inputFile: null, outputFile: null }, stopped).code == 0) {
+      return sent[at]
+    }
+  }
+  return base
+}
+
+function fetchRunnerBundle(repo: string, bundle: string, lease: string, base: string, since: string, sent: string[] | null, stopped: () => bool): PulledBack uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
   assertBundleHeader(bundle)
   const ref = pullBackRef(lease)
   const run: computeTransport.RunInput = { cwd: repo, inputFile: null, outputFile: null }
   computeTransport.checked("git", ["-c", "fetch.fsckObjects=true", "-c", "transfer.fsckObjects=true", "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--end-of-options", bundle, `+HEAD:${ref}`], run, stopped)
   const head = computeTransport.checked("git", ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`], run, stopped)
-  const commits = int(computeTransport.checked("git", ["rev-list", "--count", "--end-of-options", `${base}..${ref}`], run, stopped)) ?? 0
-  const inspected = inspectPulled(repo, base, ref, since) catch (e: Uninspectable) {
+  const theirs = sent ?? []
+  const own = [ref, `^${base}`, ...theirs.map(each => `^${each}`)]
+  const commits = int(computeTransport.checked("git", ["rev-list", "--count", "--end-of-options", ...own], run, stopped)) ?? 0
+  const inspected = inspectPulled(repo, baseUnder(repo, base, ref, theirs, stopped), ref, sent == null ? [`${since}..${ref}`] : own) catch (e: Uninspectable) {
     const cause = e.message.toLowerCase().includes("maxbuffer") ? "it is too large" : stripControlChars(e.message).slice(0, 120)
     return { ref, head, commits, log: [], uninspected: `what came back could not be inspected (${cause != "" ? cause : "git failed"}); nothing in it has been checked, so read every file before you merge` }
   }
@@ -303,12 +314,14 @@ function pullBack(source: PullBackSource, repo: string, lease: string, held: str
   const bundle = paths.join(style, scratch, "head.bundle")
   let pulled: PulledBack | null = null
   try {
-    computeTransport.remote(source.target, `set -eu; cd ${q(source.worktree)}; head=$(git rev-parse --verify HEAD); [ "$head" = ${q(held)} ] || [ "$head" = ${q(source.base)} ] || git bundle create --quiet - HEAD ${q(`^${source.base}`)}`, { cwd: null, inputFile: null, outputFile: bundle }, stopped)
+    const branch = source.branch
+    const not = `${q(`^${source.base}`)}${branch == null ? "" : ` ${q(`^refs/remotes/origin/${branch}`)}`}`
+    computeTransport.remote(source.target, `set -eu; cd ${q(source.worktree)}; head=$(git rev-parse --verify HEAD); [ "$head" = ${q(held)} ] || [ -z "$(git rev-list -n 1 HEAD ${not})" ] || git bundle create --quiet - HEAD ${not}`, { cwd: null, inputFile: null, outputFile: bundle }, stopped)
     const size = files.stat(bundle).size catch {
       0
     }
     if (size > 0) {
-      pulled = fetchRunnerBundle(repo, bundle, lease, source.base, held, stopped)
+      pulled = fetchRunnerBundle(repo, bundle, lease, source.base, held, source.sent?.(), stopped)
     }
   } finally {
     files.remove(bundle) catch {
