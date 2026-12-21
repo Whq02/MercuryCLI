@@ -438,8 +438,9 @@ door function line(id: int, fd: int): string | null uses network fails TimedOut 
   if (!h.ended) {
     adopt(h, network.kept(wire(h)))
   }
+  const last = got ?? linecut.rest(cut)
   lodge(id, h, cut)
-  return got == null ? linecut.rest(cut) : got
+  return last
 }
 
 door function shut(id: int) uses network {
