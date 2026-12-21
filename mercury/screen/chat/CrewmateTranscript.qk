@@ -52,7 +52,7 @@ function TranscriptSwap(state: AppStateStore.AppState): AppStateStore.AppState {
     fold: null,
     notices: [],
     shown: [],
-    crewmatePlate: { agent: crewmate.name, user: crewmateWords.operatorPlateName(crewmate.name) },
+    crewmatePlate: { agent: crewmate.name, user: crewmateWords.operatorPlateName(crewmate.name), main: crewmateWords.mainPlateName(crewmate.name) },
     queued: transcript.queued,
     transcriptNote: transcript.state == "ready" ? "" : transcript.state == "reading" ? useCrewmateTranscript.CREWMATE_TRANSCRIPT_READING : (transcript.error ?? useCrewmateTranscript.CREWMATE_TRANSCRIPT_EMPTY)
   }
