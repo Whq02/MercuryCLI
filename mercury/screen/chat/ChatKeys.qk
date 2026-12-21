@@ -361,11 +361,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
         const landing = (root || bornSession.firstBirthPending()) && !viewing && useComposerSubmit.seatedInSession(pressed.text)
         queuedWith(s, pressed.text, false, pressed.pastedContents ?? new Map(), entryMode, landing ? boardSeam.uuid() : null)
       case "close":
-        if (s.state.busy) {
-          s.closing = true
-        } else {
-          s.state.order = exitCommand.ORDER
-        }
+        s.state.order = exitCommand.ORDER
       case "interrupt":
         if (!viewing) {
           if (focusedConnector.hasFocusedSession()) {
