@@ -79,7 +79,7 @@ function zshStartupDir(home: string): string uses files, shell {
   if (fromEnv.startsWith("/")) {
     return fromEnv
   }
-  const zsh = which.whichSync("zsh")
+  const zsh = which.whichSync("zsh", "own")
   if (zsh == null) {
     return home
   }
@@ -227,7 +227,7 @@ function decide(roots: installLayout.LayoutRoots): Decision uses files, shell {
   if (entries.some(entry => roots.isWindows ? entry.toLowerCase() == dir.toLowerCase() : entry == dir)) {
     return decided(blank("on-path", dir, line))
   }
-  const resolved = which.whichSync(product.binaryName())
+  const resolved = which.whichSync(product.binaryName(), "own")
   if (resolved != null) {
     if (resolved == roots.shimPath) {
       return decided(blank("on-path", dir, line))
@@ -290,7 +290,7 @@ function sameFile(a: string, b: string, isWindows: bool): bool uses files {
 }
 
 function commandOnPath(roots: installLayout.LayoutRoots): CommandOnPath uses files, shell {
-  const raw = which.whichSync(product.binaryName())
+  const raw = which.whichSync(product.binaryName(), "own")
   if (raw == null) {
     return { state: "absent", resolved: "" }
   }

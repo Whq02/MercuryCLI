@@ -88,7 +88,7 @@ function sandboxedCommand(command: string, worktree: string, receipt: string, sc
     return `${shellQuote.quote(["/usr/bin/sandbox-exec", "-f", profilePath, "/usr/bin/env", "-i", ...environment])} ${SHELL_THAT_RUNS_THIS} ${inner}`
   }
   if (system == "linux") {
-    const bwrap = which.whichSync("bwrap")
+    const bwrap = which.whichSync("bwrap", "own")
     if (bwrap == null) {
       fail crewResult.refusal(crewResultWords.REVIEW_BWRAP)
     }

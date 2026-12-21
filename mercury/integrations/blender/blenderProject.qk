@@ -159,7 +159,7 @@ function locateBlender(): BlenderCensus uses files, shell {
     }
     return { blender: null, pinError: `MERCURY_BLENDER_BIN is set to ${pin}, which does not exist` }
   }
-  const onPath = which.whichSync("blender")
+  const onPath = which.whichSync("blender", "window")
   if (onPath != null) {
     return { blender: { path: onPath, source: "path" }, pinError: null }
   }

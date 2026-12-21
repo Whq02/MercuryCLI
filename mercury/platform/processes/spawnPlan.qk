@@ -7,7 +7,7 @@ function spawnPlanOf(argv: string[]): SpawnPlan uses files, shell {
   if (tool == "") {
     return { line: "", refused: "no program named", missing: "" }
   }
-  const world = which.hostLookupWorld()
+  const world = which.lookupWorld("own")
   const resolved = which.resolveExecutable(tool, world)
   if (resolved == null) {
     return { line: "", refused: `${tool} is not on PATH`, missing: tool }

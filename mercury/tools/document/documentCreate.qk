@@ -74,7 +74,7 @@ function createDocument(input: documentSchema.Input, io: Io): documentSchema.Pro
         case "path":
           send(child, documentFiles.documentPath(path, io.cwd))
         case "which":
-          send(child, which.whichSync(path))
+          send(child, which.whichSync(path, "own"))
         case "scratch":
           send(child, filesystem.getScratchpadDir(io.seat))
         case "read":

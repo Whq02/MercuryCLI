@@ -258,7 +258,7 @@ function dapLaneRecords(cwd: string): ReadinessRecord[] uses files, shell, clock
     { id: "lane:dap:kotlin", label: "kotlin-debug-adapter (Kotlin)", binary: "kotlin-debug-adapter", remedy: prompts.DAP_KOTLIN_HINT },
   ]
   for (const lane of binaryLanes) {
-    const found = which.whichSync(lane.binary)
+    const found = which.whichSync(lane.binary, "own")
     records.push(found != null ? record(lane.id, "lane", lane.label, "configured", `${lane.binary} at ${found} \u{2014} launches on demand`, "PATH probe") : record(lane.id, "lane", lane.label, "unavailable", `no ${lane.binary} on PATH`, "PATH probe", lane.remedy))
   }
   let elixir: string[] | null = null

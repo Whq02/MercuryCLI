@@ -281,7 +281,7 @@ function rowOf(known: Family, id: int, roots: installLayout.LayoutRoots | null):
     const file = roots.isWindows ? `${path}.cmd` : path
     if (folders.exists(file)) {
       command = word
-      const found = which.whichSync(word)
+      const found = which.whichSync(word, "own")
       if (id != 1 && (found == null || !installPath.sameFile(file, found, roots.isWindows))) offPath = path
     }
   }

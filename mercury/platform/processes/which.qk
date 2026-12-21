@@ -6,8 +6,8 @@ function spawnableSpellings(command: string): string[] uses files {
   return programs.spawnableCommandSpellings(command, files.system())
 }
 
-function hostLookupWorld(): LookupWorld uses files, shell {
-  return { platform: files.system(), path: shell.env("PATH") ?? "" }
+function lookupWorld(whose: hostEnv.Whose): LookupWorld uses files, shell {
+  return { platform: files.system(), path: (whose == "window" ? hostEnv.windowVar("PATH") : shell.env("PATH")) ?? "" }
 }
 
 function resolveExecutable(command: string, world: LookupWorld): string | null uses files {
@@ -22,8 +22,8 @@ door function keep(key: string, path: string) {
   foundExecutables.set(key, path)
 }
 
-function whichSync(command: string): string | null uses files, shell {
-  const world = hostLookupWorld()
+function whichSync(command: string, whose: hostEnv.Whose): string | null uses files, shell {
+  const world = lookupWorld(whose)
   const key = `${command}\x00${world.path}`
   const cached = found(key)
   if (cached != null) {

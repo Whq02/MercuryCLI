@@ -40,7 +40,7 @@ function row(command: string, args: string[]): Adapter {
 }
 
 function find(name: string): string uses files, shell {
-  return which.whichSync(name) ?? ""
+  return which.whichSync(name, "window") ?? ""
 }
 
 type QuicksilverImage = { image: string, error: string }

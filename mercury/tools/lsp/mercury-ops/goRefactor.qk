@@ -45,7 +45,7 @@ function entries(table: regex.Regex, source: string): string[] {
 function platformNames(): PlatformNames | null uses files, shell {
   let root = hostEnv.hostEnv("window").get("GOROOT") ?? ""
   if (root == "") {
-    const go = which.whichSync("go")
+    const go = which.whichSync("go", "window")
     if (go == null) {
       return null
     }
