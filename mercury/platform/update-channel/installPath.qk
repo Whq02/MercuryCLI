@@ -40,10 +40,7 @@ function fishConfText(spelled: string): string {
 }
 
 function textNamesDir(text: string, dir: string, home: string): bool {
-  if (text.includes(PATH_SENTINEL)) {
-    return true
-  }
-  let spellings = [dir]
+  let spellings = [dir, PATH_SENTINEL]
   const root = spellUnderHome(home, home, "")
   if (root == "" && dir.startsWith(`${home}/`)) {
     const rest = dir.slice(home.length)
@@ -51,7 +48,7 @@ function textNamesDir(text: string, dir: string, home: string): bool {
       spellings.push(`${prefix}${rest}`)
     }
   }
-  return spellings.some(s => text.includes(s))
+  return text.split("\n").some(line => !line.trim().startsWith("#") && spellings.some(s => line.includes(s)))
 }
 
 function shellName(): string uses shell {
