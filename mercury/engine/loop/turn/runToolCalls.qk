@@ -8,9 +8,6 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
       halted = crew.halted(seat)
     }
   }
-  if (!halted) {
-    crew.launching(reply.parts, session.crew)
-  }
   resultRoom.openResultRoomForRound(seat, request.model, request.history)
   const offeredNames = request.tools.map(t => t.name)
   let claimed: toolOrchestration.ClaimedCall[] = []
@@ -19,7 +16,14 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
       claimed.push({ part, ordinal: claimed.length, claim: halted ? { kind: "exclusive" } : toolBatching.batchClaimOf(part, offeredNames, seat) })
     }
   }
+  let reached = 0
   for (const batch of toolOrchestration.batchesOf(claimed)) {
+    const first = batch.calls[0].ordinal
+    if (!halted && first >= reached) {
+      const stretch = toolOrchestration.stretchFrom(claimed, first)
+      crew.launching(stretch, session.crew)
+      reached = first + stretch.length
+    }
     let landed: dialog.Part[] = []
     if (halted) {
       for (const call of batch.calls) {
