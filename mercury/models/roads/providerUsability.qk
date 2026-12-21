@@ -145,9 +145,14 @@ function laneOf(provider: string, nowMs: int): ProviderUsability uses files, scr
       return applyLaneBilling(applyObservedLimit(openaiUsability(), nowMs))
     case "local":
       return applyLaneBilling(localUsability())
+    case "openai-compat": {
+      const account = compatAccounts.heldCompatAccount() catch {
+        null
+      }
+      return applyLaneBilling(keyLane(provider, account != null, keyLaneBlocker(provider), account?.kind == "keyless" ? "keyless" : "api-key"))
+    }
   }
-  const credential: Credential = provider == "openai-compat" ? "api-key" : slotCredential(provider)
-  return applyLaneBilling(applyObservedLimit(keyLane(provider, accountSlots.credentialed(provider), keyLaneBlocker(provider), credential), nowMs))
+  return applyLaneBilling(applyObservedLimit(keyLane(provider, accountSlots.credentialed(provider), keyLaneBlocker(provider), slotCredential(provider)), nowMs))
 }
 
 function resolveProviderUsability(nowMs: int): Map<string, ProviderUsability> uses files, screen, shell, clock, random, secrets {

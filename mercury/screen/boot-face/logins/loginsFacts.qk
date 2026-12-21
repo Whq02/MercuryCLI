@@ -58,7 +58,11 @@ function collectLoginsScreenFacts(now: int): LoginsScreenFacts uses files, scree
 }
 
 function loginsCatalogue(): LoginsArm[] {
-  return loginFamilyRows.loginFamilyRows().filter(row => row.value != loginFamilyRows.ADD_ENDPOINT_ROW_VALUE).map(row => ({ row, familyId: row.value.startsWith("compat/") ? "openai-compat" : row.value }))
+  return loginFamilyRows.loginFamilyRows().map(row => ({ row, familyId: row.value.startsWith("compat/") || addsEndpoint(row) ? "openai-compat" : row.value }))
+}
+
+function addsEndpoint(row: loginFamilyRows.LoginFamilyRow): bool {
+  return row.value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE
 }
 
 function namesItself(row: loginFamilyRows.LoginFamilyRow): bool {
@@ -72,6 +76,9 @@ function groupOf(facts: LoginsScreenFacts, id: string): LoginsGroup | null {
 
 function loginsArmSlots(arm: LoginsArm, group: LoginsGroup | null): accountSlots.AccountSlot[] {
   const slots = group?.slots ?? []
+  if (addsEndpoint(arm.row)) {
+    return []
+  }
   if (arm.row.value.startsWith("compat/")) {
     return slots.filter(slot => slot.id.startsWith(`openai-compat:${arm.row.value.slice(7)}:`))
   }
@@ -85,7 +92,7 @@ function armSignedIn(arm: LoginsArm, facts: LoginsScreenFacts): bool {
 type FamilyCounts = { familyIds: string[], signed: int }
 
 function loginsFamilyCounts(facts: LoginsScreenFacts): FamilyCounts {
-  const arms = loginsCatalogue().filter(a => !namesItself(a.row))
+  const arms = loginsCatalogue().filter(a => !addsEndpoint(a.row) && !namesItself(a.row))
   let familyIds: string[] = []
   for (const a of arms) {
     if (!familyIds.includes(a.familyId)) {
@@ -122,6 +129,9 @@ function loginsSwitchableFamily(arm: LoginsArm, facts: LoginsScreenFacts): strin
 }
 
 function loginsRowStateOf(arm: LoginsArm, facts: LoginsScreenFacts): LoginsRowState {
+  if (addsEndpoint(arm.row)) {
+    return { chip: "", loud: false, signedIn: false }
+  }
   const group = groupOf(facts, arm.familyId)
   if (group == null) {
     return { chip: "not in this build", loud: false, signedIn: false }
