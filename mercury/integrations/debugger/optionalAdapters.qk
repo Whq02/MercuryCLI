@@ -944,7 +944,19 @@ function laidUnder(plan: OptionalAdapterPlan, parent: string, source: Source): I
   if (settled != null) {
     return { path: settled }
   }
+  clearStages(parent)
   return fetchInstall(plan, paths.join(filesPath.style(), parent, `.stage-${hash.sha256Hex(`${clock.now()} ${plan.sha256}`).slice(0, 12)}`), source)
+}
+
+function clearStages(parent: string) uses files {
+  const entries = files.list(parent) catch {
+    return
+  }
+  for (const entry of entries) {
+    if (entry.kind == "folder" && entry.name.startsWith(".stage-")) {
+      folders.remove(paths.join(filesPath.style(), parent, entry.name)) catch {}
+    }
+  }
 }
 
 function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source): Installed uses files, shell, network, clock fails AdapterInstall {
