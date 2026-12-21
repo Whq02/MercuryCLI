@@ -721,6 +721,13 @@ function posting(mut b: Board, p: Principal, input: Post, eventId: string, threa
     createdAt: stamp, at: now, payloadDigest: hash, threadId: thread, mirror, author: p.agent, execution
   })
   if (mirror) {
+    if (post.lifecycle.kind == "joined") {
+      for (const one of b.members) {
+        if (one.enrolled && one.agent != p.agent && one.agent != LEAD && cloudTargetOf(b, one.agent) == null) {
+          b.deliveries.push({ recipient: one.agent, event: eventId, seq: event.seq, mode: "body", state: "pending" })
+        }
+      }
+    }
     return { ok: true, reason: "", eventId, seq: event.seq, replay: false, unknownMentions: [], reach: null, note: "" }
   }
   if (declared != null) {
@@ -937,7 +944,7 @@ function reading(mut b: Board, p: Principal, input: Read, packetId: string): Pac
 
 function packetText(e: Event): string {
   const envelope = crewFrames.crewFrameJson(envelopeJson(e))
-  const text = cutPost(e.post.text, e.seq)
+  const text = e.post.lifecycle.kind == "joined" ? prompts.boardJoinedNotice(e.authorName == "" ? e.agent : e.authorName) : cutPost(e.post.text, e.seq)
   if (e.authorRole == "owner") {
     return `${envelope}\n${OWNER_HEAD}: ${crewFrames.proseForCaller(text)}`
   }

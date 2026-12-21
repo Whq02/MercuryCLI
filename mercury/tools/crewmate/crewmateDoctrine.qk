@@ -26,6 +26,16 @@ function buildCrewmateMercurySections(toolNames: string[]): string[] uses files,
   return sections
 }
 
+function boardBriefAtLaunch(agentId: string, name: string, model: string): string uses files, shell, random {
+  const kept = crew.boardBriefOf(name)
+  if (kept != null) {
+    return kept
+  }
+  const words = boardSeam.brief(agentId, name, promptTier.promptTierOf(model) == "short")
+  crew.keepBoardBrief(name, words)
+  return words
+}
+
 function systemPrompt(agentId: string, name: string, model: string, toolNames: string[]): string[] uses files, shell, clock, random {
   const prompt = defaultSystemPrompt.enhanceSystemPromptWithEnvDetails(buildCrewmateMercurySections(toolNames), model, toolNames, agentId)
   const review = crew.reviewOf(name)
@@ -33,6 +43,6 @@ function systemPrompt(agentId: string, name: string, model: string, toolNames: s
   if (crew.agentNamed(name)?.fork != true) {
     contracted.push(structuredResult.contractLine(crew.contractOf(name)))
   }
-  const briefed = (review == null ? prompt : prompt.concat([reviewerPolicy.REVIEW_BRIEF, reviewerPolicy.receiptLine(review.receipt)])).concat(contracted).concat([boardSeam.brief(agentId, name, promptTier.promptTierOf(model) == "short")])
+  const briefed = (review == null ? prompt : prompt.concat([reviewerPolicy.REVIEW_BRIEF, reviewerPolicy.receiptLine(review.receipt)])).concat(contracted).concat([boardBriefAtLaunch(agentId, name, model)])
   return codeMode.codeModeOfSession() && toolNames.includes(EvalTool.TOOL.name) ? briefed.concat([codeMode.CODE_MODE_WORDS]) : briefed
 }
