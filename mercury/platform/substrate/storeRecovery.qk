@@ -67,8 +67,7 @@ function quarantineDamagedStore(store: string, path: string, rawBytes: string | 
           siblings.push(entry.name)
         }
       }
-      siblings.sort()
-      for (const old of siblings.slice(0, Math.max(0, siblings.length - MAX_QUARANTINE_COPIES))) {
+      for (const old of stampOrder.newestFirst(siblings, quarantineName(base)).slice(MAX_QUARANTINE_COPIES)) {
         files.remove(paths.join(style, dir, old)) catch {
         }
       }
