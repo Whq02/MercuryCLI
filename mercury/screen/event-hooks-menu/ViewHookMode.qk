@@ -41,8 +41,7 @@ function roundDimBox(rows: string[], width: int): string[] {
   return out
 }
 
-function ViewHookMode(f: HooksConfigMenu.Facts, event: string, hook: hooksSettings.HookRow, columns: int, exitNotice: string, t: mercuryTokens.Tokens): string[] {
-  const inner = max(1, columns - 3)
+function ViewHookMode(f: HooksConfigMenu.Facts, event: string, hook: hooksSettings.HookRow, inner: int): HooksConfigMenu.Card {
   const card = HooksConfigMenu.cardOf(f, event)
   const entry = hook.entry
   const kind = hookSchema.hookKindOf(entry)
@@ -77,5 +76,5 @@ function ViewHookMode(f: HooksConfigMenu.Facts, event: string, hook: hooksSettin
   rows = [...rows, ...field("An answer may: ", answers, inner), ""]
   rows = [...rows, ...roundDimBox([ThemedText.dimColor(textLabel(kind)), ...text.split("\n")], inner)]
   rows = [...rows, "", ...HooksConfigMenu.dimLines("To change this hook, edit settings.json or ask Mercury.", inner)]
-  return Dialog.Dialog("Hook detail", "", rows, columns, true, exitNotice, t)
+  return { title: "Hook detail", body: Dialog.body("", rows, inner), focus: null }
 }

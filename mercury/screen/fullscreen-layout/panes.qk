@@ -45,7 +45,7 @@ function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int
     case "accounts": return pane(AccountView.AccountView(modal.accounts, columns, slotRows, facts.compact))
     case "workbench": return pane(PromptsPanel.PromptsPanel(modal.workbench, columns, slotRows, facts.compact, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
     case "extensions": return pane(ExtensionsBoard.ExtensionsBoard(modal.extensions, columns, termRows, facts.compact, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
-    case "hooks": return pane(HooksConfigMenu.HooksConfigMenu(modal.hooks, columns, exitNotice))
+    case "hooks": return pane(HooksConfigMenu.HooksConfigMenu(modal.hooks, columns, slotRows, exitNotice))
     case "modelPicker": return pane(ModelPicker.ModelPicker(modal.picker, columns, useMercuryTokens.tokens()))
     case "defaultprovider": return pane(defaultproviderCommand.DefaultProviderPicker(modal.picker, columns, slotRows))
     case "daemon": return pane(DaemonView.DaemonView(modal.daemon, columns, slotRows, facts.compact, facts.now, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
@@ -69,7 +69,7 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
     case "permissions": return PermissionRuleList.panePressed(modal, key, columns)
     case "capabilities": return CapabilityManagerView.panePressed(modal, key, facts, columns, termRows)
     case "extensions": return ExtensionsBoard.panePressed(modal, key, facts, columns, termRows)
-    case "hooks": return HooksConfigMenu.panePressed(modal, key, columns)
+    case "hooks": return HooksConfigMenu.panePressed(modal, key, columns, slotRows)
     case "modelPicker": return ModelPicker.panePressed(modal, key, columns)
     case "defaultprovider": return defaultproviderCommand.panePressed(modal, key, columns, slotRows)
   }

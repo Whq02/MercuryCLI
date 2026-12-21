@@ -29,18 +29,18 @@ function options(f: HooksConfigMenu.Facts, event: string): optionMap.SelectOptio
 }
 
 function props(f: HooksConfigMenu.Facts, event: string): Select.Props {
-  return Select.props(options(f, event))
+  return { ...Select.props(options(f, event)), cutLabels: true }
 }
 
 function start(f: HooksConfigMenu.Facts, event: string): Select.State {
   return Select.start(options(f, event), 5, null, null)
 }
 
-function SelectMatcherMode(f: HooksConfigMenu.Facts, event: string, list: Select.State, columns: int, exitNotice: string, t: mercuryTokens.Tokens): string[] {
-  const inner = max(1, columns - 3)
-  const subtitle = `${HooksConfigMenu.cardOf(f, event).moment} ${matchFieldWords(HooksConfigMenu.cardOf(f, event))}`
+function SelectMatcherMode(f: HooksConfigMenu.Facts, event: string, list: Select.State, inner: int): HooksConfigMenu.Card {
+  const card = HooksConfigMenu.cardOf(f, event)
+  const subtitle = `${card.moment} ${matchFieldWords(card)}`
   if (hooksConfigManager.sortedMatchesForEvent(f.grouped, event).length == 0) {
-    return Dialog.Dialog(event, subtitle, HooksConfigMenu.dimLines("No hooks are configured for this event. Add hooks in settings.json (or ask Mercury). esc goes back.", inner), columns, true, exitNotice, t)
+    return HooksConfigMenu.told(event, subtitle, "No hooks are configured for this event. Add hooks in settings.json (or ask Mercury).", inner)
   }
-  return Dialog.Dialog(event, subtitle, Select.view(list, props(f, event), columns, inner), columns, true, exitNotice, t)
+  return HooksConfigMenu.listed(event, subtitle, [], list, props(f, event), inner)
 }

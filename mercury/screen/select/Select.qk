@@ -1,6 +1,8 @@
 type Layout = "compact" | "compact-vertical" | "expanded"
 
-type Props = { options: optionMap.SelectOption[], layout: Layout, visibleOptionCount: int, hideIndexes: bool, isDisabled: bool, downFromLast: bool, upFromFirst: bool, emptyInputSubmits: bool, scrollMovesFocus: bool }
+type Props = { options: optionMap.SelectOption[], layout: Layout, visibleOptionCount: int, hideIndexes: bool, isDisabled: bool, downFromLast: bool, upFromFirst: bool, emptyInputSubmits: bool, scrollMovesFocus: bool, cutLabels: bool }
+
+type Span = { from: int, to: int }
 
 type State = { nav: useSelectNavigation.NavigationState, value: string | null, inputs: Map<string, input.Input> }
 
@@ -9,7 +11,7 @@ type Event = "" | "change" | "cancel" | "downFromLast" | "upFromFirst" | "emptyI
 type Pressed = { state: State, event: Event, value: string }
 
 function props(options: optionMap.SelectOption[]): Props {
-  return { options, layout: "compact", visibleOptionCount: 5, hideIndexes: false, isDisabled: false, downFromLast: false, upFromFirst: false, emptyInputSubmits: false, scrollMovesFocus: true }
+  return { options, layout: "compact", visibleOptionCount: 5, hideIndexes: false, isDisabled: false, downFromLast: false, upFromFirst: false, emptyInputSubmits: false, scrollMovesFocus: true, cutLabels: false }
 }
 
 function start(options: optionMap.SelectOption[], visibleOptionCount: int, defaultValue: string | null, focusValue: string | null): State {
@@ -180,7 +182,7 @@ function inked(text: string, ink: int | null, disabled: bool): string {
   return ink == null ? text : color.paint(text, ink)
 }
 
-function described(text: string, ink: int | null, dim: bool): string {
+function describedIn(text: string, ink: int | null, dim: bool): string {
   return dim ? ThemedText.dimColor(text) : (ink == null ? text : color.paint(text, ink))
 }
 
@@ -189,33 +191,39 @@ function rowIndex(s: State, p: Props, index: int): int {
   return p.isDisabled || p.options[index].disabled || (!paged && p.layout == "compact") ? -1 : index
 }
 
-function twoColumn(s: State, p: Props, room: int): string[] {
+function twoColumn(s: State, p: Props, room: int): string[][] {
   const options = p.options
   const indexWidth = p.hideIndexes ? 0 : `${options.length}`.length + 2
   let labelColumnWidth = 0
+  let described = 0
   for (const option of options) {
     if (option.kind != "input") {
       labelColumnWidth = max(labelColumnWidth, 2 + indexWidth + wrap.width(option.label) + (s.value != null && option.value == s.value ? 2 : 0))
+      described = max(described, wrap.width(option.description))
     }
   }
-  let rows: string[] = []
+  labelColumnWidth = min(labelColumnWidth, max(3 + indexWidth, room - 2 - min(described, p.cutLabels ? room / 2 : room / 4)))
+  let blocks: string[][] = []
   for (let i = s.nav.visibleFromIndex; i < min(s.nav.visibleToIndex, options.length); i += 1) {
     const option = options[i]
     const isFocused = !p.isDisabled && s.nav.focused == i
     const isSelected = s.value != null && s.value == option.value
     const ink = stateInk(isFocused, isSelected, option.disabled)
     const prefix = p.hideIndexes ? "" : optionMap.ordinalPrefix(option.indexLabel, i + 1, indexWidth)
-    const raw = `${prefix}${option.label}${isSelected ? ` ${glyphs.GLYPH.check}` : ""}`
-    const cell = `${isFocused ? "\u{276f}" : " "} ${raw}${compositor.spaces(max(0, labelColumnWidth - 2 - wrap.width(raw)))}`
-    const left = inked(cell, ink, option.disabled)
-    const lead = wrap.width(cell) + 2
-    const lines = option.description == "" ? [" "] : wrap.lines(option.description, max(1, room - lead))
+    const labelRoom = max(1, labelColumnWidth - 2 - wrap.width(prefix))
+    const marked = `${option.label}${isSelected ? ` ${glyphs.GLYPH.check}` : ""}`
+    const labels = p.cutLabels ? [wrap.clip(marked, labelRoom, "\u{2026}")] : wrap.lines(marked, labelRoom)
+    const lines = option.description == "" ? [" "] : wrap.lines(option.description, max(1, room - labelColumnWidth - 2))
     const target = rowIndex(s, p, i)
-    for (let k = 0; k < lines.length; k += 1) {
-      rows.push(popupList.row(`${k == 0 ? left : compositor.spaces(wrap.width(cell))}  ${described(lines[k], ink, option.dimDescription)}`, target, room))
+    let rows: string[] = []
+    for (let k = 0; k < max(labels.length, lines.length); k += 1) {
+      const lead = k == 0 ? `${isFocused ? "\u{276f}" : " "} ${prefix}` : compositor.spaces(2 + wrap.width(prefix))
+      const cell = compositor.fit(lead + (k < labels.length ? labels[k] : ""), labelColumnWidth)
+      rows.push(popupList.row(`${k < labels.length ? inked(cell, ink, option.disabled) : cell}  ${k < lines.length ? describedIn(lines[k], ink, option.dimDescription) : ""}`, target, room))
     }
+    blocks.push(rows)
   }
-  return rows
+  return blocks
 }
 
 function textRows(s: State, p: Props, i: int, room: int): string[] {
@@ -232,7 +240,7 @@ function textRows(s: State, p: Props, i: int, room: int): string[] {
   const label = inked(`${prefix}${option.label}`, ink, option.disabled)
   let rows: string[] = []
   if (p.layout == "compact" && option.description != "") {
-    rows.push(`${indicator} ${label}  ${described(option.description, ink, option.dimDescription)}${check}`)
+    rows.push(`${indicator} ${label}  ${describedIn(option.description, ink, option.dimDescription)}${check}`)
   } else {
     rows.push(`${indicator} ${label}${check}`)
   }
@@ -242,7 +250,7 @@ function textRows(s: State, p: Props, i: int, room: int): string[] {
   if (option.description != "" && p.layout == "compact-vertical") {
     const indent = p.hideIndexes ? 4 : textRowReserved + 4
     for (const line of wrap.lines(option.description, max(1, room - indent))) {
-      rows.push(compositor.spaces(indent) + described(line, ink, option.dimDescription))
+      rows.push(compositor.spaces(indent) + describedIn(line, ink, option.dimDescription))
     }
   }
   if (option.description != "" && p.layout == "expanded") {
@@ -256,19 +264,20 @@ function textRows(s: State, p: Props, i: int, room: int): string[] {
   return rows
 }
 
-function view(s: State, p: Props, termCols: int, width: int): string[] {
+function roomOf(s: State, p: Props, width: int): int {
+  return s.nav.visibleFromIndex > 0 || s.nav.visibleToIndex < p.options.length ? max(1, width - 1) : width
+}
+
+function blocks(s: State, p: Props, termCols: int, room: int): string[][] {
   const options = p.options
   const from = s.nav.visibleFromIndex
   const to = min(s.nav.visibleToIndex, options.length)
-  const above = from
-  const below = options.length - to
-  const room = above > 0 || below > 0 ? max(1, width - 1) : width
   const shown = options.slice(from, to)
   if (p.layout == "compact" && !shown.some(option => option.kind == "input") && shown.some(option => option.description != "")) {
-    return popupList.PopupListViewport(twoColumn(s, p, room), width, above, below)
+    return twoColumn(s, p, room)
   }
   const digits = `${options.length}`.length
-  let rows: string[] = []
+  let out: string[][] = []
   for (let i = from; i < to; i += 1) {
     const option = options[i]
     const target = rowIndex(s, p, i)
@@ -276,14 +285,31 @@ function view(s: State, p: Props, termCols: int, width: int): string[] {
       const held = s.inputs.get(option.value) ?? SelectInputOption.field("")
       const isFocused = !p.isDisabled && s.nav.focused == i
       const isSelected = s.value != null && s.value == option.value
-      for (const row of SelectInputOption.SelectInputOption(option, held, isFocused, isSelected, p.hideIndexes ? 0 : digits, i + 1, p.layout, "", termCols, room)) {
-        rows.push(popupList.row(row, target, room))
-      }
+      out.push(SelectInputOption.SelectInputOption(option, held, isFocused, isSelected, p.hideIndexes ? 0 : digits, i + 1, p.layout, "", termCols, room).map(row => popupList.row(row, target, room)))
     } else {
-      for (const row of textRows(s, p, i, room)) {
-        rows.push(popupList.row(row, target, room))
-      }
+      out.push(textRows(s, p, i, room).map(row => popupList.row(row, target, room)))
     }
   }
-  return popupList.PopupListViewport(rows, width, above, below)
+  return out
+}
+
+function view(s: State, p: Props, termCols: int, width: int): string[] {
+  let rows: string[] = []
+  for (const block of blocks(s, p, termCols, roomOf(s, p, width))) {
+    rows = rows.concat(block)
+  }
+  return popupList.PopupListViewport(rows, width, s.nav.visibleFromIndex, p.options.length - min(s.nav.visibleToIndex, p.options.length))
+}
+
+function focusedRows(s: State, p: Props, termCols: int, width: int): Span {
+  let from = 0
+  let index = s.nav.visibleFromIndex
+  for (const block of blocks(s, p, termCols, roomOf(s, p, width))) {
+    if (index == s.nav.focused) {
+      return { from, to: from + max(1, block.length) - 1 }
+    }
+    from += block.length
+    index += 1
+  }
+  return { from: 0, to: 0 }
 }
