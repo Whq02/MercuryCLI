@@ -276,7 +276,7 @@ function allProjectSessionStats(): transcriptEntries.SessionListing[] uses files
   return numbered(newestPerSession(all))
 }
 
-function searchSessionsByCustomTitle(query: string, exact: bool, nowMs: int): transcriptEntries.SessionListing[] uses files, shell, clock {
+function searchSessionsByTitle(query: string, exact: bool, nowMs: int): transcriptEntries.SessionListing[] uses files, shell, clock {
   const trimmed = query.trim().toLowerCase()
   if (trimmed == "") {
     return []
@@ -285,7 +285,7 @@ function searchSessionsByCustomTitle(query: string, exact: bool, nowMs: int): tr
   const page = listRepoSessionsProgressive(worktreePaths, nowMs)
   const all = enrichSessionListings(page.allStatLogs, 0, page.allStatLogs.length, nowMs).logs
   let matched = all.filter(log => {
-    const title = (log.customTitle ?? "").toLowerCase().trim()
+    const title = (listedSessions.listedSessionName(log, "") ?? "").toLowerCase().trim()
     return title != "" && (exact ? title == trimmed : title.includes(trimmed))
   })
   return numbered(newestPerSession(matched))

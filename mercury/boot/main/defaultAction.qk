@@ -335,7 +335,7 @@ function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: boo
   const active = transcriptsPaths.activeProjectDir()
   const direct = sessionStoragePortable.validateUuid(given) ?? sessionIdentifier.resolveSessionIdPrefix(given, active == null ? [] : [active])
   if (direct == null) {
-    const matches = sessionListings.searchSessionsByCustomTitle(given, false, clock.now())
+    const matches = sessionListings.searchSessionsByTitle(given, false, clock.now())
     if (matches.length == 1) {
       return { record: matches[0].fullPath, refusal: "", status: 0, chooser: null }
     }

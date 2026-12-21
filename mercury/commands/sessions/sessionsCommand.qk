@@ -40,7 +40,7 @@ function byArgument(argument: string): processSlashCommand.Answer uses files, sh
       return "done"
     }
   }
-  const titled = sessionListings.searchSessionsByCustomTitle(argument, true, now)
+  const titled = sessionListings.searchSessionsByTitle(argument, true, now)
   if (titled.length > 1) {
     chat.note(`${titled.length} sessions match "${argument}" \u{2014} run /sessions to pick a specific one.`)
     return "done"

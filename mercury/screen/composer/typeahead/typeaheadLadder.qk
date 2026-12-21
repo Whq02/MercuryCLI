@@ -141,8 +141,8 @@ door function titleSettled(query: string, items: fileSuggestions.SuggestionItem[
 }
 
 function customTitleItems(query: string, nowMs: int): fileSuggestions.SuggestionItem[] uses files, shell, clock {
-  return sessionListings.searchSessionsByCustomTitle(query, false, nowMs).slice(0, RESUME_TITLE_LIMIT).map(session => {
-    const label = session.customTitle ?? session.sessionId ?? ""
+  return sessionListings.searchSessionsByTitle(query, false, nowMs).slice(0, RESUME_TITLE_LIMIT).map(session => {
+    const label = listedSessions.listedSessionName(session, "") ?? session.sessionId ?? ""
     return { id: `custom-title-${session.sessionId ?? label}`, displayText: label, description: textFormat.formatListingMetadata(SessionBrowser.metadataOf(session), nowMs) }
   })
 }
