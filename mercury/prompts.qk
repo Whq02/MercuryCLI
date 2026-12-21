@@ -2828,6 +2828,7 @@ function checkCounts(errors: int, warnings: int, files: int): string { return `$
 const ADAPTER_DIRECTORY_NOT_REAL = "Application data and runtime directories must be real directories, not links"
 function adapterUnsafePath(name: string): string { return `Unsafe archive path: ${name}` }
 function adapterUnreadableTree(path: string): string { return `ENOENT: no such file or directory, scandir '${path}'` }
+function adapterNotWritten(path: string, code: string): string { return code == "ENOSPC" || code == "EDQUOT" ? "the disk is full" : `${path} could not be written${code == "" ? "" : ` (${code})`}` }
 function adapterLinkEscapes(path: string): string { return `Symlink escapes installation: ${path}` }
 function adapterUnsupportedType(path: string): string { return `Unsupported file type: ${path}` }
 const ADAPTER_ZIP_DIRECTORY = "Invalid ZIP directory"

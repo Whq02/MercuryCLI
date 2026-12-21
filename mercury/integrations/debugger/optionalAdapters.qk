@@ -486,7 +486,7 @@ function extractZip(bytes: string, destination: string, asset: Asset) uses files
     }
     const path = paths.join(style, destination, rel)
     if (entry.directory) {
-      folders.make(path) catch {}
+      folders.make(path)
       continue
     }
     const raw = bytes.slice(entry.start, entry.end)
@@ -501,7 +501,7 @@ function extractZip(bytes: string, destination: string, asset: Asset) uses files
       }
       pieces.push(raw)
     }
-    folders.make(paths.dirname(style, path)) catch {}
+    folders.make(paths.dirname(style, path))
     writeParts(path, pieces, (entry.mode & 0o111) != 0 ? 0o755 : 0o644, prompts.adapterZipSize(entry.path))
   }
 }
@@ -624,13 +624,13 @@ function extractTarGz(bytes: string, destination: string, asset: Asset) uses fil
     }
     const target = paths.join(style, destination, rel)
     if (member.type == 53) {
-      folders.make(target) catch {}
+      folders.make(target)
       made.add(target)
       continue
     }
     const folder = paths.dirname(style, target)
     if (!made.has(folder)) {
-      folders.make(folder) catch {}
+      folders.make(folder)
       made.add(folder)
     }
     writeParts(target, member.parts, member.mode, prompts.adapterTarUnsafe(path))
@@ -718,7 +718,7 @@ function extractDeb(bytes: string, destination: string, asset: Asset) uses files
   }
   const style = filesPath.style()
   const path = paths.join(style, destination, target)
-  folders.make(paths.dirname(style, path)) catch {}
+  folders.make(paths.dirname(style, path))
   files.writeNew(path, body, 0o644) catch (e: files.Exists) {
     fail AdapterInstall { message: prompts.adapterTarUnsafe(member) }
   }
@@ -1036,10 +1036,11 @@ function copyKept(asset: Asset, folder: string, unpack: string) uses files fails
   const style = filesPath.style()
   const from = paths.join(style, folder, asset.archive)
   const target = paths.join(style, unpack, asset.into != null ? `${asset.into}/${asset.archive}` : asset.archive)
-  folders.make(paths.dirname(style, target)) catch {}
-  const copied = files.copy(from, target) catch {
+  if (!isFile(from)) {
     fail AdapterInstall { message: prompts.adapterNoArchive(asset.archive, folder) }
   }
+  folders.make(paths.dirname(style, target))
+  const copied = files.copy(from, target)
   if (copied.size != asset.bytes || files.digest(target) != asset.sha256) {
     fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
   }
@@ -1068,7 +1069,7 @@ function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source):
         extractTarGz(bytes, unpack, asset)
       } else if (asset.unpack == "keep") {
         const kept = paths.join(style, unpack, asset.into != null ? `${asset.into}/${asset.archive}` : asset.archive)
-        folders.make(paths.dirname(style, kept)) catch {}
+        folders.make(paths.dirname(style, kept))
         files.writeNew(kept, bytes, 0o644) catch (e: files.Exists) {
           fail AdapterInstall { message: prompts.adapterTarUnsafe(asset.archive) }
         }
@@ -1109,6 +1110,6 @@ function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source):
     fail AdapterInstall { message: e.message }
   } catch (e: files.NotFound | files.Denied) {
     folders.remove(stage) catch {}
-    fail AdapterInstall { message: prompts.adapterUnreadableTree(stage) }
+    fail AdapterInstall { message: prompts.adapterNotWritten(e.path, e.kind == "Denied" ? e.code : "") }
   }
 }
