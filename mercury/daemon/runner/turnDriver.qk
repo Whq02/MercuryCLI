@@ -23,7 +23,7 @@ function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null
     keepHostNotices(hosted, now)
   }
   const pending = listed.filter(cmd => !commandQueue.isHostNotice(cmd))
-  const waking = pending.some(cmd => cmd.ridesNextWords != true || commandQueue.isHeldNotice(cmd))
+  const waking = pending.some(cmd => commandQueue.wakes(cmd))
   const boardDue = !live.inputClosed && boardStore.leadWakeDue()
   if (!waking && crew.pendingNotes().length == 0 && !shellTaskState.waitingFor("") && !boardDue) {
     settleAt = 0

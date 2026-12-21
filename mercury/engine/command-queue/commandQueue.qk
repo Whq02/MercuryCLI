@@ -585,6 +585,10 @@ function isOperatorLine(cmd: QueuedCommand): bool {
   return cmd.value.kind == "operator" && cmd.isMeta != true
 }
 
+function wakes(cmd: QueuedCommand): bool {
+  return cmd.value.kind == "notice" && cmd.origin != "outside-report" && !isHostNotice(cmd) && (cmd.ridesNextWords != true || isHeldNotice(cmd))
+}
+
 function isHostNotice(cmd: QueuedCommand): bool {
   return cmd.value.kind == "notice" && regex.test(HOST_NOTICE_ID, cmd.value.text)
 }

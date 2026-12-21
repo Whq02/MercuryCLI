@@ -10,8 +10,12 @@ function paintedSleepWait(input: json.Value): string | null {
 }
 
 function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value): string[] {
-  const message = wirecore.text(output, "message")
-  const shown = message.endsWith(prompts.SLEEP_TRACKED_SETTLE_MODEL_TAIL) ? message.slice(0, message.length - prompts.SLEEP_TRACKED_SETTLE_MODEL_TAIL.length) : message
+  let shown = wirecore.text(output, "message")
+  for (const tail of [prompts.SLEEP_TRACKED_SETTLE_MODEL_TAIL, prompts.SLEEP_WOKEN_MODEL_TAIL]) {
+    if (shown.endsWith(tail)) {
+      shown = shown.slice(0, shown.length - tail.length)
+    }
+  }
   const interrupted = wirecore.at(output, "interrupted")
   return interrupted != null && interrupted.kind == "bool" && interrupted.bool ? [color.paint(wrap.plain(shown), tok.warning)] : [ThemedText.dimColor(wrap.plain(shown))]
 }

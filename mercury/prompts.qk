@@ -2123,6 +2123,10 @@ function sleepInterruptedBy(seconds: int, reason: string): string { return `Slee
 function sleepSettledEarly(seconds: int): string { return `Returned after ${seconds}s \u{2014} the tracked work you were waiting on finished.${SLEEP_TRACKED_SETTLE_MODEL_TAIL}` }
 
 function sleptFor(seconds: int): string { return `Slept for ${seconds}s` }
+
+const SLEEP_WOKEN_MODEL_TAIL = "; it follows this result."
+
+function sleepWoken(seconds: int): string { return `Woke after ${seconds}s: a notice arrived${SLEEP_WOKEN_MODEL_TAIL}` }
 const DEAD_THINKING_PLACEHOLDER = "[reasoning the API dropped — not carried forward]"
 const REASONING_CUT_MARKER = "[output ran out while thinking — no reply was written yet]"
 const ORPHANED_TOOL_RESULT_REMOVED = "[Orphaned tool result removed due to conversation resume]"
