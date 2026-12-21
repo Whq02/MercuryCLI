@@ -1,6 +1,6 @@
 type GitDelta = { files: int, added: int, removed: int }
 
-type AwayRecap = { line: string, endedOnError: bool, turns: int, filesTouched: int, topTools: string, toolFailures: int, lastActiveGapMs: int | null, gitDelta: GitDelta | null }
+type AwayRecap = { line: string, endedOnError: bool, turns: int, filesTouched: int, topTools: string, toolFailures: int, failedTools: string, lastActiveGapMs: int | null, gitDelta: GitDelta | null }
 
 function isAwaySummaryEnabled(): bool uses shell {
   const flag = flagRegistry.flagEnv("MERCURY_AWAY_SUMMARY")
@@ -39,6 +39,37 @@ function isSyntheticOrMeta(turn: dialog.Turn): bool {
   return isSyntheticResumeAssistant(turn) || turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && part.meta == true)
 }
 
+function failedToolNames(history: dialog.Turn[]): string {
+  let names: Map<string, string> = new Map()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call" && part.id != "") {
+        names.set(part.id, part.name)
+      }
+    }
+  }
+  let failed: foldEntries.ToolCount[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (turn.role != "user" || part.kind != "result" || part.failed != true || rejectionText.isDenialResultText(part.text)) {
+        continue
+      }
+      const name = names.get(part.id) ?? ""
+      if (name == "") {
+        continue
+      }
+      const at = failed.findIndex(tool => tool.name == name)
+      if (at < 0) {
+        failed.push({ name, count: 1 })
+      } else {
+        failed[at] = { name, count: failed[at].count + 1 }
+      }
+    }
+  }
+  failed.sort((a, b) => b.count != a.count ? b.count - a.count : a.name.localeCompare(b.name))
+  return failed.map(tool => tool.count == 1 ? tool.name : `${tool.name}\u{d7}${tool.count}`).join(", ")
+}
+
 function buildAwayRecap(history: dialog.Turn[], prior: foldEntries.FoldWork | null, nowMs: int, gitDelta: GitDelta | null): AwayRecap | null {
   if (history.length == 0) {
     return null
@@ -69,8 +100,9 @@ function buildAwayRecap(history: dialog.Turn[], prior: foldEntries.FoldWork | nu
   if (work.files.length > 0) {
     parts.push(`${numerals.plural(work.files.length, "file")} touched`)
   }
+  const failedTools = work.toolFailures > 0 ? failedToolNames(history) : ""
   if (work.toolFailures > 0) {
-    parts.push(`${numerals.plural(work.toolFailures, "tool call")} failed`)
+    parts.push(`${numerals.plural(work.toolFailures, "tool call")} failed${failedTools != "" ? ` (${failedTools})` : ""}`)
   }
   const gap = lastTs > 0 ? humanGap(nowMs - lastTs) : ""
   if (gap != "") {
@@ -91,5 +123,5 @@ function buildAwayRecap(history: dialog.Turn[], prior: foldEntries.FoldWork | nu
   if (top.length > 0) {
     line += `${itemGap.GAP}${top.join(" ")}`
   }
-  return { line, endedOnError, turns: work.turns, filesTouched: work.files.length, topTools: top.join(" "), toolFailures: work.toolFailures, lastActiveGapMs: lastTs > 0 ? nowMs - lastTs : null, gitDelta }
+  return { line, endedOnError, turns: work.turns, filesTouched: work.files.length, topTools: top.join(" "), toolFailures: work.toolFailures, failedTools, lastActiveGapMs: lastTs > 0 ? nowMs - lastTs : null, gitDelta }
 }

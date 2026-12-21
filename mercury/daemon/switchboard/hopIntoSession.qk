@@ -285,6 +285,7 @@ function recapMetadata(recap: awaySummary.AwayRecap, facts: RecapFacts): ResumeR
   let m: ResumeRecapCard.AwayRecapMetadata = { endedOnError: recap.endedOnError, turns: recap.turns, filesTouched: recap.filesTouched, topTools: recap.topTools }
   if (recap.toolFailures > 0) {
     m.toolFailures = recap.toolFailures
+    m.failedTools = recap.failedTools
   }
   const gap = recap.lastActiveGapMs
   if (gap != null) {

@@ -1,6 +1,6 @@
 type LaunchWonV1 = { model?: { launch: string, session: string }, effort?: { launch: string, session: string } }
 
-type AwayRecapMetadata = { endedOnError?: bool, turns?: int, filesTouched?: int, toolFailures?: int, topTools?: string, lastActiveGapMs?: int, branch?: string, dirtyCount?: int, dirtyDelta?: string, certVerdict?: string, certAgeMs?: int, launchWon?: LaunchWonV1 }
+type AwayRecapMetadata = { endedOnError?: bool, turns?: int, filesTouched?: int, toolFailures?: int, failedTools?: string, topTools?: string, lastActiveGapMs?: int, branch?: string, dirtyCount?: int, dirtyDelta?: string, certVerdict?: string, certAgeMs?: int, launchWon?: LaunchWonV1 }
 
 function repoHealthTail(m: AwayRecapMetadata): string {
   let parts: string[] = []
@@ -26,6 +26,12 @@ function repoHealthTail(m: AwayRecapMetadata): string {
   return itemGap.join(parts)
 }
 
+function failedWords(m: AwayRecapMetadata): string {
+  const failures = m.toolFailures ?? 0
+  const named = m.failedTools ?? ""
+  return `${failures} tool call${failures == 1 ? "" : "s"} failed${named != "" ? ` (${named})` : ""}`
+}
+
 function shapeCounts(m: AwayRecapMetadata): string {
   let parts: string[] = []
   const turns = m.turns
@@ -38,7 +44,7 @@ function shapeCounts(m: AwayRecapMetadata): string {
   }
   const failures = m.toolFailures ?? 0
   if ((m.endedOnError ?? false) && failures > 0) {
-    parts.push(`${failures} tool call${failures == 1 ? "" : "s"} failed`)
+    parts.push(failedWords(m))
   }
   const idle = m.lastActiveGapMs
   if (idle != null) {
@@ -81,7 +87,7 @@ function ResumeRecapCard(metadata: AwayRecapMetadata, addMargin: bool, width: in
     plain.push(`${glyphs.GLYPH.failed} prior run ended on an error`)
     rows.push(color.paint(glyphs.padTo(glyphs.GLYPH.failed, 2), t.failure) + color.paint("prior run ended on an error", t.failure))
   } else if (toolFailures > 0) {
-    const words = `resumed \u{2014} ${toolFailures} tool call${toolFailures == 1 ? "" : "s"} failed`
+    const words = `resumed \u{2014} ${failedWords(metadata)}`
     plain.push(`${glyphs.GLYPH.warn} ${words}`)
     rows.push(color.paint(glyphs.padTo(glyphs.GLYPH.warn, 2), t.warning) + color.paint(words, t.warning))
   } else {
