@@ -2,7 +2,8 @@ const READ_WAIT_MS = 4000
 
 function commandLineOf(pid: int): string | null uses files, shell {
   if (files.system() == "windows") {
-    const cim = shell.run(`powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter \\"ProcessId=${pid}\\").ExecutablePath"`, { timeout: READ_WAIT_MS, env: shell.environ() }) catch {
+    const env = powershellDetection.desktopEnvironment(shell.environ())
+    const cim = shell.run([powershellDetection.desktopPath(env), "-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').ExecutablePath`], { timeout: READ_WAIT_MS, env }) catch {
       return null
     }
     const line = cim.stdout.trim()

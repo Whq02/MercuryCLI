@@ -27,7 +27,7 @@ function getAncestorPids(pid: int, maxDepth: int): int[] uses files, shell {
   const cmd = processes.ancestorPidsCommand(pid, maxDepth)
   let ancestors: int[] = []
   try {
-    const result = shell.run(shellQuote.quote([cmd.file].concat(cmd.args)), { timeout: ANCESTOR_TIMEOUT_MS, env: shell.environ() })
+    const result = shell.run([cmd.file, ...cmd.args], { timeout: ANCESTOR_TIMEOUT_MS, env: cmd.env })
     if (result.code != 0) {
       return ancestors
     }
