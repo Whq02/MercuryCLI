@@ -370,5 +370,5 @@ function leaving(): string {
   if (live.exitCode >= 0) {
     return `asked to end with ${live.exitCode} (${runnerPorts.endAsked()})`
   }
-  return live.inputClosed ? "its input closed: the daemon's end is gone" : "no road said why"
+  return live.inputClosed ? "its input closed" : "no road said why"
 }
