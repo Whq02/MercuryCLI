@@ -4,6 +4,24 @@ door function user(name: string): int uses shell fails system.Missing {
   return windowNative.symbol("user32.dll", name)
 }
 
+door function clipboardText(most: int | null): string | null uses shell fails system.Missing {
+  if (system.call(user("OpenClipboard"), "p>i", [0]) == 0) {
+    return null
+  }
+  const handle = system.call(user("GetClipboardData"), "p>p", [13])
+  let text: string | null = null
+  if (handle != 0) {
+    const units = system.call(windowNative.symbol("kernel32.dll", "GlobalSize"), "p>p", [handle]) / 2
+    const at = system.call(windowNative.symbol("kernel32.dll", "GlobalLock"), "p>p", [handle])
+    if (at != 0) {
+      text = windowNative.unicode(at, most == null ? units : Math.min(units, most))
+      system.call(windowNative.symbol("kernel32.dll", "GlobalUnlock"), "p>i", [handle])
+    }
+  }
+  system.call(user("CloseClipboard"), ">i", [])
+  return text
+}
+
 door function gdi(name: string): int uses shell fails system.Missing {
   return windowNative.symbol("gdi32.dll", name)
 }
