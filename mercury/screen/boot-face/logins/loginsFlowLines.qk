@@ -1,9 +1,9 @@
-type OpenFlow = { kind: "pick" | "key" | "receipt" | "run" | "signin", pick: string, leg: string, note: string | null, storing: bool, page: string, receipt: string, ok: bool, whole: bool, onward: bool, family: string, way: string, plan?: string, typed: string, sel: int }
+type OpenFlow = { kind: "pick" | "key" | "receipt" | "run" | "signin" | "compat", pick: string, leg: string, note: string | null, storing: bool, page: string, receipt: string, ok: bool, whole: bool, onward: bool, family: string, way: string, plan?: string, typed: string, sel: int, compat: loginsCompatFlows.CompatFlow | null }
 
 type Part = { text: string, kind: "line" | "para" | "clauses" | "url" | "note" }
 
-function blank(kind: "pick" | "key" | "receipt" | "run" | "signin"): OpenFlow {
-  return { kind, pick: "", leg: "", note: null, storing: false, page: "", receipt: "", ok: false, whole: false, onward: false, family: "", way: "", typed: "", sel: 0 }
+function blank(kind: "pick" | "key" | "receipt" | "run" | "signin" | "compat"): OpenFlow {
+  return { kind, pick: "", leg: "", note: null, storing: false, page: "", receipt: "", ok: false, whole: false, onward: false, family: "", way: "", typed: "", sel: 0, compat: null }
 }
 
 function pickFlow(pick: string): OpenFlow {
@@ -20,6 +20,15 @@ function receiptFlow(receipt: string, ok: bool, whole: bool): OpenFlow {
 
 function signinFlow(id: string): OpenFlow {
   return { ...blank("signin"), leg: id }
+}
+
+function compatFlow(compat: loginsCompatFlows.CompatFlow, typed: string, sel: int): OpenFlow {
+  return { ...blank("compat"), compat, typed, sel }
+}
+
+function compatPaneLines(flow: OpenFlow): string[] {
+  const compat = flow.compat
+  return compat == null ? [] : loginsCompatFlows.paneLines(compat, flow.typed, flow.sel)
 }
 
 function closedWords(words: string, mark: string): string {
@@ -217,11 +226,16 @@ function loginsFlowPaneLines(flow: OpenFlow, draftLen: int, copied: bool, now: i
     "key" => paneOf(loginsPickLines.keyPromptParts(flow.leg, flow.note, draftLen, flow.storing, flow.page)),
     "run" => paneOf(runParts(flow, draftLen, copied, now)),
     "signin" => signInPaneLines(flow, copied),
+    "compat" => compatPaneLines(flow),
     _ => loginsAnthropicLines.receiptPaneLines(flow.receipt, flow.ok, flow.onward, flow.whole, retryable(flow))
   }
 }
 
 function loginsFlowLegendOf(flow: OpenFlow, draftLen: int): string {
+  const compat = flow.compat
+  if (compat != null) {
+    return loginsCompatFlows.legend(compat)
+  }
   return match (flow.kind) {
     "pick" => `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} pick${itemGap.GAP}esc back`,
     "key" => flow.storing ? "checking\u{2026}" : flow.leg == "xai-management" || flow.leg == "mistral-admin" ? `\u{21b5} store key${itemGap.GAP}empty/esc skip` : `\u{21b5} store key${itemGap.GAP}esc back`,
@@ -279,6 +293,10 @@ function pickStatus(pick: string): string {
 }
 
 function loginsFlowStatusOf(flow: OpenFlow): string {
+  const compat = flow.compat
+  if (compat != null) {
+    return loginsCompatFlows.status(compat)
+  }
   return match (flow.kind) {
     "pick" => pickStatus(flow.pick),
     "key" => flow.storing ? "checking the key" : `paste ${loginsPickLines.keyLegTitle(flow.leg)}`,
@@ -297,6 +315,9 @@ function loginsFlowNoticeOf(flow: OpenFlow, draftLen: int, copied: bool, now: in
   }
   if (flow.kind == "signin") {
     return signInNotice(flow, copied)
+  }
+  if (flow.kind == "compat") {
+    return compatPaneLines(flow).filter(line => line.trim() != "").join("\n")
   }
   if (flow.kind == "run") {
     return wholeOf(runParts(flow, draftLen, copied, now))
