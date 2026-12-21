@@ -8,8 +8,9 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   const cross = args.length == 2 && args[0] == "--target"
   const watch = args.length == 2 && args[0] == "check" && args[1] == "--watch"
   const checking = watch || args.length == 1 && args[0] == "check"
-  if (args.length != 0 && !compiler && !ready && !cross && !checking && !deploy) {
-    screen.error("usage: build | build deploy | build ready FOLDER URL")
+  const reporting = args.length == 1 && args[0] == "reference"
+  if (args.length != 0 && !compiler && !ready && !cross && !checking && !deploy && !reporting) {
+    screen.error("usage: build | build deploy | build ready FOLDER URL | build reference")
     return 2
   }
   const host = targets.choose(cross ? args[1] : files.target())
@@ -27,7 +28,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     }
     const next = `.mercury/climb/builder${end}`
     folders(".mercury/climb")
-    const rebuilt = said(shell.run(`${local(host, quick)} ${next} library/builder.qk library/mercurySources.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk ${mercurySources.tools().join(" ")}`, { env: shell.environ() }))
+    const rebuilt = said(shell.run(`${local(host, quick)} ${next} library/builder.qk library/mercurySources.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk library/reference.qk ${mercurySources.tools().join(" ")}`, { env: shell.environ() }))
     if (rebuilt != 0) {
       return rebuilt
     }
@@ -39,10 +40,12 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     if (watch) { return 75 }
     if (deploy) { again += " deploy" }
     if (checking) { again += " check" }
+    if (reporting) { again += " reference" }
     return shell.run(again, { inherit: true, env: shell.environ() }).code
   }
   if (compiler) { return 0 }
   if (checking) { return checked(runtime, host, watch) }
+  if (reporting) { return reference.report(host) }
   const mode = shell.env("QK_BUILD_TIMES")
   let timing = times.start(mode == "1" || mode == "files")
   timing.detail = mode == "files"

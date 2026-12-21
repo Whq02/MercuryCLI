@@ -8,7 +8,7 @@ function application(): string[] uses files fails NotFound | Denied {
   walk("secure", found)
   found.sort()
   for (const path of listed("library", "download")) {
-    if (path != "library/models.qk" && path != "library/builder.qk" && path != "library/seedstop.qk" && path != "library/modelCatalogue.qk") {
+    if (path != "library/models.qk" && path != "library/builder.qk" && path != "library/seedstop.qk" && path != "library/modelCatalogue.qk" && path != "library/reference.qk") {
       found.push(path)
     }
   }

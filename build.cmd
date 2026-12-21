@@ -17,7 +17,7 @@ if "!quick!"=="quick.exe" if not exist quick.exe (
 )
 set list=
 for %%f in (!from!\*.qk) do if /i not "%%~nxf"=="main.qk" set list=!list! %%f
-set helpers=library\builder.qk library\mercurySources.qk library\seedstop.qk library\modelCatalogue.qk library\ste100.qk library\steWords.qk
+set helpers=library\builder.qk library\mercurySources.qk library\seedstop.qk library\modelCatalogue.qk library\ste100.qk library\steWords.qk library\reference.qk
 set saved=.mercury\builder.src
 set builder=.mercury\bin\builder.exe
 set rebuild=0
