@@ -1,5 +1,3 @@
-const MOST_SECONDS = 100000000000.0
-
 type Answered = { status: int, body: string, error: string, headers: Map<string, string> }
 
 function deadlineBreachLine(provider: string, ms: int): string {
@@ -57,19 +55,4 @@ function fetchWithProviderDeadline(provider: string, ms: int, method: string, ur
   const stated = c.http.headers
   secureio.close(c)
   return { status: status, body: parts.join(""), error: status == 0 && error == "" ? `${provider} did not answer` : error, headers: stated }
-}
-
-function retryAfterMsOf(headers: Map<string, string>, now: int): int | null {
-  const text = (headers.get("retry-after") ?? "").trim()
-  if (text == "") {
-    return null
-  }
-  const seconds = parseFloat(text)
-  if (!Number.isNaN(seconds) && !Number.isNaN(seconds - seconds)) {
-    return seconds >= 0.0 && seconds <= MOST_SECONDS ? Math.round(seconds * 1000.0) : null
-  }
-  const at = dates.parse(text) catch {
-    return null
-  }
-  return max(0, at - now)
 }

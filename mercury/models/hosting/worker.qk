@@ -647,7 +647,7 @@ function retryAfterOf(failed: () => void fails hostVendors.VendorFailure): int {
   try {
     failed()
   } catch (e: runpod.RunpodHttpError) {
-    return Math.round((e.retryAfterSeconds ?? 0.0) * 1000.0)
+    return e.retryAfterMs ?? 0
   } catch {
   }
   return 0

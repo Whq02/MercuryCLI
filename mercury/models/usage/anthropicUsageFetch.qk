@@ -40,7 +40,7 @@ door function signed(path: string, now: int): Fetched uses network, secrets, fil
     return { kind: "ok", status: 200, body: answered.body, detail: "", refresh }
   }
   if (answered.status > 0) {
-    return { kind: "http", status: answered.status, body: "", detail: `HTTP ${answered.status}`, refresh, retryAfterMs: fetchDeadline.retryAfterMsOf(answered.headers, now) }
+    return { kind: "http", status: answered.status, body: "", detail: `HTTP ${answered.status}`, refresh, retryAfterMs: retryAfter.askedRetryMs(answered.headers, now) }
   }
   if (answered.error.startsWith("timed out")) {
     return { kind: "timeout", status: 0, body: "", detail: `no answer within ${USAGE_TIMEOUT_MS / 1000} s`, refresh }

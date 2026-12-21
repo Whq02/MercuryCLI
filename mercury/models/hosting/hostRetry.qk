@@ -9,7 +9,7 @@ type HostReadOnly = { label: string, pauseMs: int, timeoutMs: int, deadline?: in
 
 type ReadFailure = { label: string, operation: string, elapsed: int, counts: Map<string, int> }
 
-type Trouble = { unanswered: bool, kind: string, retryAfterSeconds: float, status: int | null }
+type Trouble = { unanswered: bool, kind: string, retryAfterMs: int, status: int | null }
 
 cache(64) let failures: Map<string, ReadFailure> = new Map()
 
@@ -51,22 +51,22 @@ function unansweredStatus(status: int): bool {
   return status == 429 || (status >= 500 && status <= 599)
 }
 
-function http(status: int, retryAfterSeconds: float | null): Trouble {
-  return { unanswered: unansweredStatus(status), kind: `HTTP ${status}`, retryAfterSeconds: retryAfterSeconds ?? 0.0, status }
+function http(status: int, retryAfterMs: int | null): Trouble {
+  return { unanswered: unansweredStatus(status), kind: `HTTP ${status}`, retryAfterMs: retryAfterMs ?? 0, status }
 }
 
 function troubleOf(failed: () => void fails hostVendors.VendorFailure): Trouble {
   try {
     failed()
   } catch (e: hostHttp.HostVendorHttpError) {
-    return http(e.status, e.retryAfterSeconds)
+    return http(e.status, e.retryAfterMs)
   } catch (e: runpod.RunpodHttpError) {
-    return http(e.status, e.retryAfterSeconds)
+    return http(e.status, e.retryAfterMs)
   } catch (e: hostHttp.HostVendorNetworkError) {
-    return { unanswered: true, kind: "network error", retryAfterSeconds: 0.0, status: null }
+    return { unanswered: true, kind: "network error", retryAfterMs: 0, status: null }
   } catch {
   }
-  return { unanswered: false, kind: "", retryAfterSeconds: 0.0, status: null }
+  return { unanswered: false, kind: "", retryAfterMs: 0, status: null }
 }
 
 function hostReadUnanswered(failed: () => void fails hostVendors.VendorFailure): bool {
@@ -127,7 +127,7 @@ function hostScreenRead<T, D>(read: () => T uses D fails hostVendors.VendorFailu
       fail got.failure
     }
     const base = trouble.status == 429 ? 5000 : 250 * (2 ** attempt)
-    pause(max(base, Math.round(trouble.retryAfterSeconds * 1000.0)), stopped)
+    pause(max(base, trouble.retryAfterMs), stopped)
     attempt += 1
   }
 }
@@ -181,7 +181,7 @@ function hostJobReadOnly<T, D>(options: HostReadOnly, operation: string, read: (
     }
     attempt += 1
     kinds.set(trouble.kind, (kinds.get(trouble.kind) ?? 0) + 1)
-    wait = max(min(LONGEST_WAIT_MS, wait * 2), Math.round(trouble.retryAfterSeconds * 1000.0))
+    wait = max(min(LONGEST_WAIT_MS, wait * 2), trouble.retryAfterMs)
     const left = deadline - clock.now()
     if (left > 0) {
       const waited: float = wait

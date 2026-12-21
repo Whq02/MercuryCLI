@@ -23,7 +23,7 @@ door function fetchUsage(now: int): Fetched uses files, shell, clock, network, s
     return { kind: "ok", status: 200, body: answered.body }
   }
   if (answered.status > 0) {
-    return { kind: "http", status: answered.status, body: "", retryAfterMs: fetchDeadline.retryAfterMsOf(answered.headers, now) }
+    return { kind: "http", status: answered.status, body: "", retryAfterMs: retryAfter.askedRetryMs(answered.headers, now) }
   }
   return { kind: "unreachable", status: 0, body: "" }
 }

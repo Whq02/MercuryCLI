@@ -8,7 +8,7 @@ const POD_SCRIPT = "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get ins
 const CLUSTER_SCRIPT = "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server tmux curl iproute2 && mkdir -p /root/.ssh /run/sshd && chmod 700 /root/.ssh && printf \"%s\n\" \"$PUBLIC_KEY\" >> /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys && ssh-keygen -A && service ssh start && sleep infinity"
 const LOG_UNAVAILABLE = "Log tail unavailable; open this pod in Runpod to read its container logs."
 
-failure RunpodHttpError { message: string, status: int, detail: string, retryAfterSeconds?: float }
+failure RunpodHttpError { message: string, status: int, detail: string, retryAfterMs?: int }
 
 type HostSshDirect = { host: string, port: int, username: string }
 
@@ -248,9 +248,9 @@ function response(client: RunpodClient, path: string, method: string, body: json
   notePolicy(client.id, answer.headers.get("ratelimit-policy"))
   if (answer.status < 200 || answer.status > 299) {
     const detail = spaced(redacted(client, problemDetail(answer.body))).trim().slice(0, 240)
-    const wait = hostHttp.retryAfterSeconds(answer.headers.get("retry-after"), clock.now())
+    const wait = retryAfter.retryAfterHeaderMs(answer.headers.get("retry-after"), clock.now())
     const tail = answer.status == 401 || answer.status == 403 ? " \u{2014} check the key and its Pods, Catalog and billing read permissions." : create && refused.includes(answer.status) ? `${itemGap.GAP}Runpod refused it; no ${resource} was created.` : create ? ` \u{2014} no retry was sent. Refresh ${resource}s before retrying; creation may have reached the account.` : ""
-    fail RunpodHttpError { message: `Runpod ${method} ${path.split("?")[0]} returned HTTP ${answer.status}${detail != "" ? `${itemGap.GAP}${detail}` : ""}${tail}`, status: answer.status, detail, retryAfterSeconds: wait }
+    fail RunpodHttpError { message: `Runpod ${method} ${path.split("?")[0]} returned HTTP ${answer.status}${detail != "" ? `${itemGap.GAP}${detail}` : ""}${tail}`, status: answer.status, detail, retryAfterMs: wait }
   }
   return { status: answer.status, text: answer.body }
 }

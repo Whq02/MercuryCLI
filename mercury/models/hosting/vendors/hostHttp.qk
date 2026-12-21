@@ -7,7 +7,7 @@ failure HostCreateError { message: string, outcome: "refused" | "ambiguous", ins
 
 failure HostVendorShapeError { message: string }
 
-failure HostVendorHttpError { message: string, status: int, retryAfterSeconds?: float }
+failure HostVendorHttpError { message: string, status: int, retryAfterMs?: int }
 
 failure HostVendorNetworkError { message: string, reason: string }
 
@@ -132,23 +132,6 @@ function created(api: VendorApi, id: string, reason: string): HostCreateError {
   return { message: redact(api, `${api.label} created instance ${id}, but ${reason}; it is billing. No second create was sent; manage it in the ${api.label} instance list.`), outcome: "ambiguous", instanceId: id }
 }
 
-function retryAfterSeconds(value: string | null, now: int): float | null {
-  const text = (value ?? "").trim()
-  if (text == "") {
-    return null
-  }
-  const seconds = float(text)
-  if (seconds != null) {
-    return seconds > 0.0 ? seconds : null
-  }
-  const at = catch dates.parse(text)
-  if (!at.ok) {
-    return null
-  }
-  const wait = (at.value - now) / 1000
-  return wait > 0 ? wait * 1.0 : null
-}
-
 function take(api: VendorApi, launch: bool) uses clock {
   if (!api.paced) {
     return
@@ -158,19 +141,6 @@ function take(api: VendorApi, launch: bool) uses clock {
     clock.sleep(min(left, 1000))
     left = turnLeft(api.account, launch)
   }
-}
-
-function throttle(api: VendorApi, retryAfter: string | null, now: int) {
-  const text = (retryAfter ?? "").trim()
-  const seconds = float(text)
-  let wait = 1000
-  if (text != "" && seconds == null) {
-    const at = catch dates.parse(text)
-    wait = at.ok ? at.value - now : 1000
-  } else if (seconds != null && seconds > 0.0) {
-    wait = Math.round(seconds * 1000.0)
-  }
-  throttled(api.account, wait)
 }
 
 function serial<T, D, F>(api: VendorApi, work: () => T uses D fails F): T uses clock, D fails F {
@@ -381,7 +351,7 @@ function send(api: VendorApi, path: string, method: string, body: json.Value, pa
     notePolicy(api.account, stated)
   }
   if (answer.status == 429) {
-    throttle(api, answer.headers.get("retry-after"), clock.now())
+    throttled(api.account, retryAfter.retryAfterHeaderMs(answer.headers.get("retry-after"), clock.now()) ?? 1000)
   }
   if (answer.status < 200 || answer.status > 299) {
     const words = problemWords(answer.body)
@@ -396,7 +366,7 @@ function send(api: VendorApi, path: string, method: string, body: json.Value, pa
     if (paid) {
       fail HostCreateError { message, outcome: "refused", status: answer.status, code: code != "" ? code : null }
     }
-    fail HostVendorHttpError { message, status: answer.status, retryAfterSeconds: retryAfterSeconds(answer.headers.get("retry-after"), clock.now()) }
+    fail HostVendorHttpError { message, status: answer.status, retryAfterMs: retryAfter.retryAfterHeaderMs(answer.headers.get("retry-after"), clock.now()) }
   }
   if (!api.textResponses && wirecore.parse(answer.body) == null && answer.body.trim() != "null") {
     if (paid) {

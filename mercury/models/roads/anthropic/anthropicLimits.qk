@@ -24,7 +24,7 @@ type Verdict = { status: string, resetsAtMs?: int, claim?: string, onExtraUsage:
 
 const DEFAULT_WINDOW_TTL_SECONDS = 2820
 
-const MOST_SECONDS = fetchDeadline.MOST_SECONDS
+const MOST_SECONDS = 100000000000.0
 
 const MOST_PERCENT = 1000000.0
 

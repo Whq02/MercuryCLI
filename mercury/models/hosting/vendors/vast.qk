@@ -913,7 +913,7 @@ function logTail(client: VastClient, id: string, strict: bool): string uses cloc
       return hostHttp.redact(client.api, answer.body.slice(0, 12000)).split("\n").filter(line => line != "").slice(-12).join("\n")
     }
     if (strict && answer.status != 0) {
-      fail hostHttp.HostVendorHttpError { message: `Vast.ai log read returned HTTP ${answer.status}`, status: answer.status, retryAfterSeconds: hostHttp.retryAfterSeconds(answer.headers.get("retry-after"), clock.now()) }
+      fail hostHttp.HostVendorHttpError { message: `Vast.ai log read returned HTTP ${answer.status}`, status: answer.status, retryAfterMs: retryAfter.retryAfterHeaderMs(answer.headers.get("retry-after"), clock.now()) }
     }
     clock.sleep(Math.min(300, Math.max(0, until - clock.now())))
   }
