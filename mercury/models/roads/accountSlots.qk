@@ -24,11 +24,22 @@ type Held = { groups: FamilySlotGroup[], epoch: int, plan: string }
 
 let held: Held = { groups: [], epoch: 0, plan: "" }
 
-function storesOf(family: string): string[] {
+function storesOf(family: string): string[] uses files, shell {
   let ids: string[] = []
   for (const row of route.logins()) {
     if (familyOfStore(row[0]) == family) {
       ids.push(row[0])
+    }
+  }
+  if (family == "openai-compat") {
+    const endpoints = compatEndpoints.configuredCompatEndpoints() catch {
+      return ids
+    }
+    for (const endpoint of endpoints) {
+      const id = `compat-${endpoint.name}`
+      if (!ids.includes(id)) {
+        ids.push(id)
+      }
     }
   }
   return ids
