@@ -179,7 +179,7 @@ function zshNamedBeforeBash(shells: (string | null)[]): string | null uses files
 
 function systemBashCandidates(): string[] uses files, shell {
   const shellVar = shell.env("SHELL") ?? ""
-  const located = which.whichSync("bash")
+  const located = which.whichSync("bash", "window")
   let candidates: string[] = []
   for (const candidate of [baseName(shellVar) == "bash" ? shellVar : "", located ?? "", ...SHELL_FALLBACK_DIRECTORIES.map(directory => `${directory}/bash`)]) {
     if (candidate != "" && !candidates.includes(candidate)) {

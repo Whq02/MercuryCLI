@@ -94,7 +94,7 @@ function utilityWorkbench(): healthReport.CheckResult uses files, shell, clock, 
     }
   }
   const runnersLine = found.profiles.length > 0 ? `${runners.map(r => `${r} ${ok.get(r) ?? 0}/${total.get(r) ?? 0}`).join(itemGap.GAP)}${manifestError != null ? `${itemGap.GAP}${manifestError}` : ""}` : manifestError ?? "no runner manifests in this project"
-  const repoLine = repoHost.repoHostEnabled() ? `repo host: ${which.whichSync("gh") != null ? "gh on PATH (mercury://repo live)" : "gh ABSENT \u{2014} context unavailable (remedy: install gh + gh auth login)"}` : `repo host: OFF (${healthReport.flagAsSet("MERCURY_REPO_HOST")})`
+  const repoLine = repoHost.repoHostEnabled() ? `repo host: ${which.whichSync("gh", "own") != null ? "gh on PATH (mercury://repo live)" : "gh ABSENT \u{2014} context unavailable (remedy: install gh + gh auth login)"}` : `repo host: OFF (${healthReport.flagAsSet("MERCURY_REPO_HOST")})`
   let engineLine = ""
   if (!structureContracts.structurePolyglotEnabled()) {
     engineLine = `AstSearch and AstEdit: OFF (${healthReport.flagAsSet(structureContracts.structureEnabled() ? "MERCURY_STRUCTURE_POLYGLOT" : "MERCURY_STRUCTURE")})`

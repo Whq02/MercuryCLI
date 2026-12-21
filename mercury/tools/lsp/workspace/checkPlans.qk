@@ -141,13 +141,13 @@ function checksFor(path: string, mut scope: workspaceScope.ReadScope, mut skippe
     const build = tsconfigBuilds(workspaceFiles.readWorkspaceText(paths.join(style, cwd, "tsconfig.json"), scope))
     const bin = exists(paths.join(style, cwd, "node_modules/.bin/tsc")) ? "./node_modules/.bin/tsc" : "tsc"
     const how = build ? ["-b"] : ["-p", "tsconfig.json", "--noEmit"]
-    plans.push({ cwd, source: "tsc", argv: [bin, ...how, "--pretty", "false"], missing: bin == "tsc" && which.whichSync(bin) == null ? ideWorkspaceWords.CHECK_NO_TSC : null })
+    plans.push({ cwd, source: "tsc", argv: [bin, ...how, "--pretty", "false"], missing: bin == "tsc" && which.whichSync(bin, "window") == null ? ideWorkspaceWords.CHECK_NO_TSC : null })
   }
   if (wants("Cargo.toml")) {
-    plans.push({ cwd, source: "cargo", argv: ["cargo", "check", "--workspace", "--all-targets", "--message-format=json"], missing: which.whichSync("cargo") == null ? ideWorkspaceWords.CHECK_NO_CARGO : null })
+    plans.push({ cwd, source: "cargo", argv: ["cargo", "check", "--workspace", "--all-targets", "--message-format=json"], missing: which.whichSync("cargo", "window") == null ? ideWorkspaceWords.CHECK_NO_CARGO : null })
   }
   if (wants("go.work") || wants("go.mod")) {
-    const missing = which.whichSync("go") == null ? ideWorkspaceWords.CHECK_NO_GO : null
+    const missing = which.whichSync("go", "window") == null ? ideWorkspaceWords.CHECK_NO_GO : null
     for (const dir of goModules(cwd, wants("go.work"), folder, scope, skipped)) {
       plans.push({ cwd: dir, source: "go build", argv: ["go", "build", "./..."], missing })
       plans.push({ cwd: dir, source: "go vet", argv: ["go", "vet", "./..."], missing })
@@ -168,7 +168,7 @@ function checksFor(path: string, mut scope: workspaceScope.ReadScope, mut skippe
       }
     }
     if (dirs.length == 1) {
-      plans.push({ cwd: dirs[0], source: "cmake", argv: ["cmake", "--build", "."], missing: which.whichSync("cmake") == null ? ideWorkspaceWords.CHECK_NO_CMAKE : null })
+      plans.push({ cwd: dirs[0], source: "cmake", argv: ["cmake", "--build", "."], missing: which.whichSync("cmake", "window") == null ? ideWorkspaceWords.CHECK_NO_CMAKE : null })
     } else if (dirs.length > 1) {
       skipped.push(ideWorkspaceText.checkManyCmakeBuilds(dirs.map(dir => workspaceFiles.relativeKey(cwd, dir)).join(", ")))
     } else {

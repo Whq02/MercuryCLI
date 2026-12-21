@@ -53,7 +53,7 @@ function reachAtGlance(s: Status): phoneDoorGlance.PhoneReach {
 }
 
 function tailscaleProgram(): string uses files, shell fails Lacking {
-  const found = which.whichSync("tailscale")
+  const found = which.whichSync("tailscale", "own")
   if (found != null) {
     return found
   }

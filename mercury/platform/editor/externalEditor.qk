@@ -140,7 +140,7 @@ function getExternalEditor(): string | null uses files, shell {
     return WINDOWS_DEFAULT_EDITOR
   }
   for (const candidate of EDITOR_CANDIDATES) {
-    if (which.whichSync(candidate) == null) {
+    if (which.whichSync(candidate, "window") == null) {
       continue
     }
     return candidate
@@ -177,7 +177,7 @@ function refused(reason: "none" | "no-op" | "missing", variable: EditorVariable,
 function resolveExternalEditor(): EditorResolution uses files, shell {
   const editor = getExternalEditor()
   const variable = editorVariable()
-  const world = which.hostLookupWorld()
+  const world = which.lookupWorld("window")
   const value = (editor ?? "").trim()
   if (value == "") {
     return refused("none", variable, "", "")

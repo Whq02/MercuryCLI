@@ -40,8 +40,8 @@ function candidates(): string[] uses files, shell {
     }
     return out
   }
-  const pwsh = which.whichSync("pwsh")
-  const powershell = which.whichSync("powershell")
+  const pwsh = which.whichSync("pwsh", "window")
+  const powershell = which.whichSync("powershell", "window")
   let out: string[] = []
   if (pwsh != null && platform.getPlatform() == "linux" && isUnderSnap(pwsh)) {
     out = LINUX_NON_SNAP_CANDIDATES.filter(candidate => isFile(candidate) && !isUnderSnap(candidate))

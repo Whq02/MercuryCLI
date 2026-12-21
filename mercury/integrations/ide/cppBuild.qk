@@ -34,7 +34,7 @@ function probeCmake(): string | null uses files, shell, clock {
   if (held != null) {
     return held.path
   }
-  const found = which.whichSync("cmake")
+  const found = which.whichSync("cmake", "window")
   keepCmake({ at: clock.now(), key, path: found })
   return found
 }
