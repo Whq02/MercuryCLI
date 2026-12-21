@@ -191,10 +191,21 @@ function cloudCommand(given: string[], o: CloudOptions): int uses files, shell, 
       screen.write(text)
     }
   }
+  let open = true
+  if (ui != null) {
+    presentation.moving(() => {
+      if (!open || ui == null) {
+        return false
+      }
+      presentation.tick(ui)
+      return true
+    })
+  }
   const code = run(args, o, ui, say, put, output.json) catch (e) {
     say(e.kind == "CloudRefused" ? e.message : `${e}`)
     1
   }
+  open = false
   if (ui != null) {
     presentation.close(ui)
   }

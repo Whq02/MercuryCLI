@@ -93,6 +93,8 @@ type CloudSession = { action: string, term: Terminal, ci: CiView | null, agent: 
 
 failure DownFailed { message: string }
 
+const TICK_MS = 1000
+
 const NODE_DOWNLOAD = `DOWNLOADS${itemGap.GAP}a machine that does not hold Mercury\u{2019}s Node yet gets it from nodejs.org itself, if it has curl or wget${itemGap.GAP}used only if it is the archive this build pins${itemGap.GAP}this computer sends it otherwise`
 
 const VAST_START_WAIT = `${itemGap.GAP}a rented machine can take several minutes to start, and the wait is billed`
@@ -1724,6 +1726,16 @@ function tick(mut s: CloudSession) uses screen, files, shell, clock {
     return
   }
   termPaint(s.agent.term, agentStatus(s.agent, termWidth(s.agent.term)))
+}
+
+function beats(beat: () => bool uses screen, files, shell, clock) uses screen, files, shell, clock {
+  while (beat()) {
+    clock.sleep(TICK_MS)
+  }
+}
+
+door function moving(beat: () => bool uses screen, files, shell, clock): int uses screen, files, shell, clock {
+  return jobs.kept(spawn beats(beat))
 }
 
 function confirmCi(mut s: CloudSession, plan: CiPlan, ask: Ask | null): bool uses screen, files, shell, clock, network, random, secrets fails hostCosts.Refused | hostVendors.NotYet {
