@@ -1,6 +1,6 @@
 type Layout = "wide" | "mid" | "fold" | "inline"
 
-type ComposerSlot = { active: bool, node: string[], rows: int | null, paints: int | null }
+type ComposerSlot = { active: bool, node: string[], rows: int | null, paints: int | null, escape: string }
 
 type NavigablePanesProps<Row> = {
   view: string,
@@ -15,6 +15,7 @@ type NavigablePanesProps<Row> = {
   sideInfo: ((row: Row, width: int) => string[]) | null,
   sideInfoLack: ((row: Row, width: int, rows: int) => int) | null,
   activates: bool,
+  detailActs: bool,
   rowActions: NavigablePanes.RowAction<Row>[],
   footerHints: string,
   detailFooterHints: string,
@@ -143,7 +144,7 @@ function footerOf<Row>(p: NavigablePanesProps<Row>, s: NavigablePanes.State, geo
   const row = NavigablePanes.selectedRow(p, s)
   let hints: int[] = []
   let hintsWidth = 0
-  if (s.nav.level != "detail" && p.sections.length > 0 && !(slot != null && slot.active) && row != null) {
+  if ((s.nav.level != "detail" || p.detailActs) && p.sections.length > 0 && !(slot != null && slot.active) && row != null) {
     for (let i = 0; i < p.rowActions.length; i += 1) {
       if (p.rowActions[i].when(row)) {
         hints.push(i)

@@ -1,4 +1,4 @@
-type ColumnDef<Row> = { key: string, header: string, width: int | null, align: "left" | "right", cell: (row: Row) => string }
+type ColumnDef<Row> = { key: string, header: string, width: int | null, align: "left" | "right", cell: (row: Row) => string, fit?: (row: Row, width: int) => string }
 
 type RowAction<Row> = { key: string, label: string, hint: string, when: (row: Row) => bool }
 
@@ -98,12 +98,13 @@ function flexWidths<Row>(columns: ColumnDef<Row>[], natural: int[], total: int):
   return out
 }
 
-function cellsRow<Row>(columns: ColumnDef<Row>[], cells: string[], total: int): string {
+function cellsRow<Row>(columns: ColumnDef<Row>[], cells: string[], row: Row | null, total: int): string {
   const widths = flexWidths(columns, cells.map(cell => wrap.width(cell)), total)
   let parts: string[] = []
   for (let i = 0; i < columns.length; i += 1) {
     const width = widths[i]
-    const fitted = wrap.clip(cells[i], width, "\u{2026}")
+    const fit = columns[i].fit
+    const fitted = wrap.clip(row != null && fit != null ? fit(row, width) : cells[i], width, "\u{2026}")
     const pad = compositor.spaces(max(0, width - wrap.width(fitted)))
     parts.push(columns[i].align == "right" ? pad + fitted : fitted + pad)
   }
@@ -111,12 +112,12 @@ function cellsRow<Row>(columns: ColumnDef<Row>[], cells: string[], total: int): 
 }
 
 function ColumnHeader<Row>(columns: ColumnDef<Row>[], totalWidth: int, tokens: mercuryTokens.Tokens): string {
-  return cellsRow(columns, columns.map(c => color.paint(c.header, tokens.textMuted)), totalWidth)
+  return cellsRow(columns, columns.map(c => color.paint(c.header, tokens.textMuted)), null, totalWidth)
 }
 
 function PaneRow<Row>(row: Row, index: int, columns: ColumnDef<Row>[], selected: bool, totalWidth: int, landedAt: int, g: LiveGlyphs.Glyphs, tokens: mercuryTokens.Tokens): string {
   const cursor = LiveGlyphs.CursorCell(selected, tokens.accent, landedAt, g)
-  const line = cursor + cellsRow(columns, columns.map(c => c.cell(row)), max(0, totalWidth - 2))
+  const line = cursor + cellsRow(columns, columns.map(c => c.cell(row)), row, max(0, totalWidth - 2))
   return InteractiveRow.InteractiveRow([line], totalWidth, InteractiveRow.row(selected, false), `panesrow ${index}`, tokens)[0]
 }
 
@@ -232,7 +233,7 @@ function footerOf<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: State
   const slackRows = detailVisible && split ? max(0, viewportBudget - listHeight - detailBaseRows - 2) : 0
   const resizeActive = split && slackRows == 0
   const live = p.sections.length > 0
-  const tail = slot != null && slot.active ? "esc composer" : s.nav.level == "detail" ? joined([`\u{2191}\u{2193} select${itemGap.GAP}pgup/pgdn page`, resizeActive ? "+/- size" : "", p.detailFooterHints, "\u{2190}/esc back"]) : joined([live && p.sections.length > 1 ? "tab/1-9 section" : "", p.footerHints, p.closeHint != "" ? p.closeHint : "esc close"])
+  const tail = slot != null && slot.active ? slot.escape : s.nav.level == "detail" ? joined([`\u{2191}\u{2193} select${itemGap.GAP}pgup/pgdn page`, resizeActive ? "+/- size" : "", p.detailFooterHints, "\u{2190}/esc back"]) : joined([live && p.sections.length > 1 ? "tab/1-9 section" : "", p.footerHints, p.closeHint != "" ? p.closeHint : "esc close"])
   const footerText = joined([head, hints, tail])
   return { viewportBudget, listHeight, slackRows, footerTailText: tail, footerText, footerRows: wrap.lines(footerText, max(1, innerWidth)).length }
 }
@@ -254,7 +255,8 @@ function geometryOf<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: Sta
   const contentRows = max(max(rows.length, showNav ? p.sections.length : 0), 1)
   const slot = p.composerSlot
   const listing = p.sections.length > 0 && !(slot != null && slot.active) && s.nav.level != "detail"
-  const hints = listing && row != null ? p.rowActions.filter(a => a.when(row)).map(a => hintOf(a)).join(SEP) : ""
+  const acting = p.sections.length > 0 && !(slot != null && slot.active) && (s.nav.level != "detail" || p.detailActs)
+  const hints = acting && row != null ? p.rowActions.filter(a => a.when(row)).map(a => hintOf(a)).join(SEP) : ""
   const head = listing && rows.length > 0 ? `\u{2191}\u{2193} select${itemGap.GAP}pgup/pgdn page${SEP}\u{21b5}/\u{2192} view` : ""
   let geo = footerOf(p, s, 1, termRows, innerWidth, layout, detailVisible, contentRows, head, hints)
   if (geo.footerRows != 1) {
@@ -335,7 +337,7 @@ function press<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, start: Stat
   }
   const row = selectedRow(p, s)
   const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
-  if (shape.active && s.nav.level != "detail" && row != null && typed != "") {
+  if (shape.active && (s.nav.level != "detail" || p.detailActs) && row != null && typed != "") {
     for (const a of p.rowActions) {
       if (a.key.length == 1 && typed == a.key && a.when(row)) {
         return pressed(s, "action", row, a.key)

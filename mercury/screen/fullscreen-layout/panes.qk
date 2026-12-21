@@ -100,6 +100,7 @@ function clicked(modal: Modal, verb: string, index: int): Modal {
 function tapped(modal: Modal, verb: string, index: int, now: int): Pressed {
   switch (modal.kind) {
     case "workbench": return PromptsPanel.paneTapped(modal, verb, index, now)
+    case "extensions": return ExtensionsBoard.paneTapped(modal, verb, index, now)
     default: return { modal, act: "none", text: "" }
   }
 }

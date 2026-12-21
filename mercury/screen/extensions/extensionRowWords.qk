@@ -11,94 +11,118 @@ function trustWord(state: string, health: extensionHealth.Health | null): StateW
     case "on": {
       const outcome = health?.outcome ?? "loads"
       if (outcome == "partial") {
-        return { glyph: "\u{2836}", word: "partial", role: "warning" }
+        return { glyph: glyphs.STATE.partial, word: "partial", role: "warning" }
       }
       if (outcome == "broken") {
-        return { glyph: "\u{2715}", word: "broken", role: "failure" }
+        return { glyph: glyphs.STATE.failed, word: "broken", role: "failure" }
       }
-      return { glyph: "\u{283f}", word: extensionHealth.healthWord("loads"), role: "success" }
+      return { glyph: glyphs.STATE.done, word: extensionHealth.healthWord("loads"), role: "success" }
     }
     case "pending":
-      return { glyph: "\u{280b}", word: "reload", role: "warning" }
+      return { glyph: glyphs.STATE.waiting, word: "reload", role: "warning" }
     case "off":
-      return { glyph: "\u{2824}", word: "off", role: "textMuted" }
+      return { glyph: glyphs.STATE.queued, word: "off", role: "textMuted" }
     case "found":
       return { glyph: "\u{25c7}", word: "found", role: "textSecondary" }
     case "blocked":
-      return { glyph: "\u{281b}", word: "blocked", role: "failure" }
+      return { glyph: glyphs.STATE.held, word: "blocked", role: "failure" }
   }
   return { glyph: "\u{2014}", word: "", role: "textMuted" }
 }
 
-function noteWords(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null): string {
+type Note = { lead: string, act: string, short: string, extra: string[] }
+
+function noteOf(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null): Note {
   const state = extensionRoster.trustStateOf(entry)
+  let note: Note = { lead: "", act: "", short: "", extra: [] }
   if (entry.id == "mercury-media@mercury" && state == "off") {
-    return "/config \u{2192} Local media \u{2192} on"
+    return { ...note, act: "/config \u{2192} Local media \u{2192} on", short: "/config \u{2192} Local media" }
   }
-  let parts: string[] = []
   const record = entry.record
   switch (state) {
     case "on": {
       const outcome = health?.outcome ?? "loads"
       if (outcome != "loads") {
-        parts.push("\u{21b5} details")
+        note.act = "\u{21b5} details"
       } else if (entry.availableVersion != null) {
-        parts.push(`\u{2191} ${entry.availableVersion} available`)
+        note.act = `\u{2191} ${entry.availableVersion} available`
       }
     }
     case "pending": {
-      if (entry.pending == "update") {
-        const previous = record == null ? null : extensionRecords.sub(record, "previous")
-        parts.push(`${previous == null ? "?" : extensionRecords.textOr(previous, "version")} \u{2192} ${entry.version}${itemGap.GAP}r reloads`)
-      } else {
-        parts.push(entry.pending == "on" ? `turned on${itemGap.GAP}r reloads` : `turned off${itemGap.GAP}r reloads`)
-      }
+      const previous = record == null ? null : extensionRecords.sub(record, "previous")
+      note.lead = entry.pending == "update" ? `${previous == null ? "?" : extensionRecords.textOr(previous, "version")} \u{2192} ${entry.version}` : entry.pending == "on" ? "turned on" : "turned off"
+      note.act = "r reloads"
     }
     case "off": {
       if (entry.shadowedBy != null) {
-        parts.push("shadowed by project")
+        note.act = "shadowed by project"
       } else if (entry.changedSinceApproval) {
-        parts.push("changed \u{2014} re-approve")
+        note.act = "changed \u{2014} re-approve"
       } else if (!entry.approved) {
-        parts.push(`not approved${itemGap.GAP}i approves`)
+        note.lead = "not approved"
+        note.act = "i approves"
       } else if (entry.untrustedFolder) {
-        parts.push(`folder not trusted${itemGap.GAP}start Mercury here once`)
+        note.lead = "folder not trusted"
+        note.act = "start Mercury here once"
       }
     }
-    case "found":
-      parts.push(entry.home == "proposal" ? `proposed${itemGap.GAP}i fetches` : `${projectConfig.MERCURY_PROJECT_DIR}/${extensionPaths.PROJECT_EXTENSIONS_DIR}${itemGap.GAP}i installs`)
+    case "found": {
+      note.lead = entry.home == "proposal" ? "proposed" : `${projectConfig.MERCURY_PROJECT_DIR}/${extensionPaths.PROJECT_EXTENSIONS_DIR}`
+      note.act = entry.home == "proposal" ? "i fetches" : "i installs"
+    }
     case "blocked":
-      parts.push(entry.blockedBy == "policy" ? "blocked by policy" : "b unblocks")
+      note.act = entry.blockedBy == "policy" ? "blocked by policy" : "b unblocks"
   }
   if (state != "on" && state != "pending" && entry.availableVersion != null) {
-    parts.push(`\u{2191} ${entry.availableVersion} available`)
+    note.extra.push(`\u{2191} ${entry.availableVersion} available`)
   }
   if (entry.noLongerOffered) {
-    parts.push(`no longer offered by ${entry.label}`)
+    note.extra.push(`no longer offered by ${entry.label}`)
   }
   if (entry.sourceRemoved && entry.home == "installed") {
-    parts.push(`from ${entry.label} (removed)`)
+    note.extra.push(`from ${entry.label} (removed)`)
   }
   if (entry.changedOnDisk) {
-    parts.push("changed on disk")
+    note.extra.push("changed on disk")
   }
   const previous = entry.previous
   if (record != null && extensionRecords.flag(record, "pendingFirstLoad") && previous != null) {
-    parts.push(`previous ${previous.version} kept`)
+    note.extra.push(`previous ${previous.version} kept`)
   }
-  return parts.join(itemGap.GAP)
+  return note
+}
+
+function told(note: Note, extras: int): string {
+  return itemGap.join([note.lead, note.act, ...note.extra.slice(0, extras)].filter(part => part != ""))
+}
+
+function noteWords(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null): string {
+  const note = noteOf(entry, health)
+  return told(note, note.extra.length)
+}
+
+function noteFitted(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null, width: int): string {
+  const note = noteOf(entry, health)
+  for (let extras = note.extra.length; extras >= 0; extras -= 1) {
+    const words = told(note, extras)
+    if (wrap.width(words) <= width) {
+      return words
+    }
+  }
+  const act = note.act != "" ? note.act : told(note, 1)
+  return wrap.width(act) > width && note.short != "" ? note.short : act
 }
 
 function sourceStateWord(state: string): StateWord {
   switch (state) {
     case "ok":
-      return { glyph: "\u{283f}", word: "ok", role: "success" }
+      return { glyph: glyphs.STATE.done, word: "ok", role: "success" }
     case "stale":
       return { glyph: "\u{21bb}", word: "stale", role: "warning" }
     case "unreachable":
-      return { glyph: "\u{2715}", word: "unreach", role: "failure" }
+      return { glyph: glyphs.STATE.failed, word: "unreach", role: "failure" }
   }
-  return { glyph: "\u{2824}", word: "unchecked", role: "textMuted" }
+  return { glyph: glyphs.STATE.queued, word: "unchecked", role: "textMuted" }
 }
 
 function switchWords(entry: extensionRoster.RosterEntry): string {
@@ -159,7 +183,8 @@ function sourceWhereWords(row: extensionSources.SourceRow, now: int): string {
 }
 
 function installedRollup(summary: extensionRoster.RosterSummary, wide: bool): string {
-  let parts = [wide ? `${summary.total} extension${summary.total == 1 ? "" : "s"}` : `${summary.total}`]
+  const total = `${summary.total} extension${summary.total == 1 ? "" : "s"}`
+  let parts: string[] = wide ? [total] : []
   if (summary.on > 0) {
     parts.push(`${summary.on} on`)
   }
@@ -178,7 +203,7 @@ function installedRollup(summary: extensionRoster.RosterSummary, wide: bool): st
   if (wide) {
     parts.push(`${summary.sources} source${summary.sources == 1 ? "" : "s"}`)
   }
-  return parts.join(itemGap.GAP)
+  return parts.length > 0 ? itemGap.join(parts) : total
 }
 
 function sourcesRollup(rows: extensionSources.SourceRow[]): string {

@@ -10,6 +10,10 @@ function line(k: string, v: string, tone: int | null): PaneLine {
   return { k, v, tone, wraps: false }
 }
 
+function sentence(k: string, v: string, tone: int | null): PaneLine {
+  return { k, v, tone, wraps: true }
+}
+
 function extensionPaneLines(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null, t: mercuryTokens.Tokens): PaneLine[] {
   const w = extensionRowWords.trustWord(extensionRoster.trustStateOf(entry), health)
   const tone = extensionRowWords.roleColor(t, w.role)
@@ -31,11 +35,11 @@ function extensionPaneLines(entry: extensionRoster.RosterEntry, health: extensio
   }
   const description = wirecore.text(entry.manifest, "description")
   if (description != "") {
-    lines.push({ k: "about", v: description, tone: null, wraps: true })
+    lines.push(sentence("about", description, null))
   }
   lines.push(line("health", `${w.glyph} ${w.word}`, tone))
   for (const reason of (health?.reasons ?? []).slice(0, 3)) {
-    lines.push(line("", reason, tone))
+    lines.push(sentence("", reason, tone))
   }
   if (addsParts.length > 0) {
     lines.push(line("adds", addsParts.slice(0, 2).join(itemGap.GAP), null))
@@ -66,36 +70,7 @@ function extensionPaneLines(entry: extensionRoster.RosterEntry, health: extensio
   return lines
 }
 
-function extensionSidePaneLack(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null, t: mercuryTokens.Tokens, width: int, rows: int): int {
-  let need = 1
-  let about = 0
-  for (const l of extensionPaneLines(entry, health, t)) {
-    const height = l.wraps ? wrap.lines(l.v, max(1, width - PANE_KEY_WIDTH)).length : 1
-    need += height
-    if (l.wraps && about == 0) {
-      about = height
-    }
-  }
-  return min(about, max(0, need - rows))
-}
-
-function ExtensionSidePane(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null, width: int, t: mercuryTokens.Tokens): string[] {
-  let out = [wrap.clip(color.bold(`${entry.name} ${entry.version}`, t.accent), width, "\u{2026}")]
-  for (const l of extensionPaneLines(entry, health, t)) {
-    const tone = l.tone ?? t.textPrimary
-    if (l.wraps) {
-      const pieces = wrap.lines(l.v, max(1, width - PANE_KEY_WIDTH))
-      for (let i = 0; i < pieces.length; i += 1) {
-        out.push(color.paint(paneKey(i == 0 ? l.k : ""), t.textMuted) + color.paint(pieces[i], tone))
-      }
-    } else {
-      out.push(wrap.clip(color.paint(paneKey(l.k), t.textMuted) + color.paint(l.v, tone), width, "\u{2026}"))
-    }
-  }
-  return out
-}
-
-function SourceSidePane(row: extensionSources.SourceRow, width: int, t: mercuryTokens.Tokens, now: int): string[] {
+function sourcePaneLines(row: extensionSources.SourceRow, t: mercuryTokens.Tokens, now: int): PaneLine[] {
   const w = extensionRowWords.sourceStateWord(row.state)
   const record = row.record
   const ref = extensionRecords.text(record, "ref")
@@ -107,18 +82,55 @@ function SourceSidePane(row: extensionSources.SourceRow, width: int, t: mercuryT
   }
   lines.push(line("checked", `${extensionRowWords.age(extensionRecords.text(record, "checkedAt"), now)}${itemGap.GAP}${w.word}`, extensionRowWords.roleColor(t, w.role)))
   if (lastError != null && lastError != "") {
-    lines.push(line("error", extensionRowWords.plainRowText(lastError), t.failure))
+    lines.push(sentence("error", extensionRowWords.plainRowText(lastError), t.failure))
   }
   const reason = row.reason
-  lines.push(line("offers", row.catalogue != null ? `${row.offered} extension${row.offered == 1 ? "" : "s"}` : reason != null ? extensionRowWords.plainRowText(reason) : "unknown", null))
+  lines.push(sentence("offers", row.catalogue != null ? `${row.offered} extension${row.offered == 1 ? "" : "s"}` : reason != null ? extensionRowWords.plainRowText(reason) : "unknown", null))
   if (row.installed > 0 || row.updates > 0) {
     lines.push(line("", `${row.installed} installed${row.updates > 0 ? `${itemGap.GAP}${row.updates} update${row.updates == 1 ? "" : "s"}` : ""}`, null))
   }
   lines.push(line("added", extensionRecords.textOr(record, "addedAt").slice(0, 10), null))
-  let out = [wrap.clip(color.bold(row.label, t.accent), width, "\u{2026}")]
+  return lines
+}
+
+function heightOf(l: PaneLine, width: int): int {
+  return l.wraps ? wrap.lines(l.v, max(1, width - PANE_KEY_WIDTH)).length : 1
+}
+
+function lack(lines: PaneLine[], around: int, width: int, rows: int): int {
+  let need = around
+  let wrapped = 0
   for (const l of lines) {
-    out.push(wrap.clip(color.paint(paneKey(l.k), t.textMuted) + color.paint(l.v, l.tone ?? t.textPrimary), width, "\u{2026}"))
+    const height = heightOf(l, width)
+    need += height
+    wrapped += l.wraps ? height : 0
   }
-  out.push(color.paint("\u{21b5} opens its extensions", t.textMuted))
+  return min(wrapped, max(0, need - rows))
+}
+
+function extensionSidePaneLack(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null, t: mercuryTokens.Tokens, width: int, rows: int): int {
+  return lack(extensionPaneLines(entry, health, t), 1, width, rows)
+}
+
+function sourceSidePaneLack(row: extensionSources.SourceRow, t: mercuryTokens.Tokens, now: int, width: int, rows: int): int {
+  return lack(sourcePaneLines(row, t, now), 2, width, rows)
+}
+
+function drawn(title: string, lines: PaneLine[], width: int, t: mercuryTokens.Tokens): string[] {
+  let out = [wrap.clip(color.bold(title, t.accent), width, "\u{2026}")]
+  for (const l of lines) {
+    const pieces = l.wraps ? wrap.lines(l.v, max(1, width - PANE_KEY_WIDTH)) : [l.v]
+    for (let i = 0; i < pieces.length; i += 1) {
+      out.push(wrap.clip(color.paint(paneKey(i == 0 ? l.k : ""), t.textMuted) + color.paint(pieces[i], l.tone ?? t.textPrimary), width, "\u{2026}"))
+    }
+  }
   return out
+}
+
+function ExtensionSidePane(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null, width: int, t: mercuryTokens.Tokens): string[] {
+  return drawn(`${entry.name} ${entry.version}`, extensionPaneLines(entry, health, t), width, t)
+}
+
+function SourceSidePane(row: extensionSources.SourceRow, width: int, t: mercuryTokens.Tokens, now: int): string[] {
+  return drawn(row.label, sourcePaneLines(row, t, now), width, t).concat([color.paint("\u{21b5} opens its extensions", t.textMuted)])
 }

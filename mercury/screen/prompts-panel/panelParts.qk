@@ -296,12 +296,13 @@ function panelViewOf(f: Facts, section: SectionId, note: Note | null, editor: Ed
     sideInfo: (row: Row, w: int) => sideInfo(f, row, w, t),
     sideInfoLack: null,
     activates: false,
+    detailActs: false,
     rowActions: rowActionsOf(f.saved.length),
     footerHints: saved,
     detailFooterHints: saved,
     closeHint: "",
     maxContentWidth: 120,
-    composerSlot: { active: editor != null, node: composerNodeOf(editor, width - 4, t), rows: slotRowsOf(editor), paints: null },
+    composerSlot: { active: editor != null, node: composerNodeOf(editor, width - 4, t), rows: slotRowsOf(editor), paints: null, escape: "esc composer" },
     borderColor: t.borderStrong
   }
 }

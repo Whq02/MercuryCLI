@@ -137,6 +137,7 @@ function sourceProps(label: string, entries: extensionRoster.RosterEntry[], heal
     sideInfo: (r, width) => detail(r, true, width, t),
     sideInfoLack: null,
     activates: false,
+    detailActs: true,
     rowActions: sourceActions(kb).map(a => a.action),
     footerHints: "",
     detailFooterHints: "",

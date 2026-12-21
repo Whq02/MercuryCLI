@@ -91,6 +91,11 @@ function slotOf(s: State, cols: int, spareRows: int, t: mercuryTokens.Tokens): n
   return extensionBoardSlot.composerSlotOf(extensionBoardSlot.slotFace(s.slot, s.note, cols, spareRows, t), s.slot != null)
 }
 
+function problemWords(s: State): string {
+  const problems = s.facts.problems
+  return problems.length > 0 ? `${problems[0]}${itemGap.GAP}` : ""
+}
+
 function rollupOf(s: State, cols: int): string {
   if (s.activeSection == "sources") {
     return extensionRowWords.sourcesRollup(s.facts.sources)
@@ -99,7 +104,10 @@ function rollupOf(s: State, cols: int): string {
   for (const [id, health] of s.facts.health) {
     outcomes.set(id, health.outcome)
   }
-  return extensionRowWords.installedRollup(extensionRoster.rosterSummary(s.facts.entries, outcomes, s.facts.sources.length), cols >= 110)
+  const summary = extensionRoster.rosterSummary(s.facts.entries, outcomes, s.facts.sources.length)
+  const whole = extensionRowWords.installedRollup(summary, true)
+  const taken = wrap.width(widgetsComponents.ProductLockup("extensions", s.facts.subtitle, " \u{2014} ", true, useMercuryTokens.tokens())) + wrap.width(problemWords(s))
+  return cols >= 110 || taken + wrap.width(whole) + 2 <= cols - 4 ? whole : extensionRowWords.installedRollup(summary, false)
 }
 
 function footerHintsOf(s: State, anyRows: bool): string {
@@ -136,8 +144,7 @@ function boardProps(s: State, cols: int, t: mercuryTokens.Tokens): navigablePane
     { id: "sources", label: "sources", count: srcRows.length, rows: srcRows, emptyHint: filtered ? "nothing matches the filter" : "\u{2824} no sources\na adds a git URL, a folder or an archive" }
   ]
   const columns = extensionBoardColumns.boardColumns(cols, t, s.facts.blocked, s.facts.now)
-  const problems = s.facts.problems
-  const headerRight = (problems.length > 0 ? color.paint(`${problems[0]}${itemGap.GAP}`, t.warning) : "") + color.paint(rollupOf(s, cols), t.textMuted)
+  const headerRight = color.paint(problemWords(s), t.warning) + color.paint(rollupOf(s, cols), t.textMuted)
   return {
     view: "extensions",
     subtitle: s.facts.subtitle,
@@ -149,8 +156,9 @@ function boardProps(s: State, cols: int, t: mercuryTokens.Tokens): navigablePane
     renderDetail: (r, width) => sideLines(s, r, width, t),
     detailTitle: null,
     sideInfo: (r, width) => sideLines(s, r, width, t),
-    sideInfoLack: (r, width, rows) => r.kind == "ext" ? extensionSidePanes.extensionSidePaneLack(r.entry, r.health, t, width, rows) : 0,
+    sideInfoLack: (r, width, rows) => r.kind == "ext" ? extensionSidePanes.extensionSidePaneLack(r.entry, r.health, t, width, rows) : extensionSidePanes.sourceSidePaneLack(r.row, t, s.facts.now, width, rows),
     activates: true,
+    detailActs: false,
     rowActions: boardActionsOf(s).map(a => a.action),
     footerHints: footerHintsOf(s, extRows.length > 0 || srcRows.length > 0),
     detailFooterHints: "",
@@ -211,13 +219,19 @@ function boardKeys(s: State, key: keys.Key): Pressed {
   return declined != null ? stay(noted(s, declined)) : stay(s)
 }
 
-function boardPress(s: State, key: keys.Key, now: int, cols: int, termRows: int): Pressed {
-  const t = useMercuryTokens.tokens()
-  const p = boardProps(s, cols, t)
+function boardStart(s: State, p: navigablePanesViews.NavigablePanesProps<extensionBoardShapes.BoardRow>): NavigablePanes.State {
   const seed = s.seed
-  const start = seed != null ? NavigablePanes.seeded(p, seed.section, seed.row) : s.panes
+  return seed != null ? NavigablePanes.seeded(p, seed.section, seed.row) : s.panes
+}
+
+function boardPress(s: State, key: keys.Key, now: int, cols: int, termRows: int): Pressed {
+  const p = boardProps(s, cols, useMercuryTokens.tokens())
+  const start = boardStart(s, p)
+  return boardAnswered(s, p, start, NavigablePanes.press(p, start, key, cols, termRows, now), key)
+}
+
+function boardAnswered(s: State, p: navigablePanesViews.NavigablePanesProps<extensionBoardShapes.BoardRow>, start: NavigablePanes.State, r: NavigablePanes.Pressed<extensionBoardShapes.BoardRow>, key: keys.Key | null): Pressed {
   const before = NavigablePanes.activeSectionId(p, start)
-  const r = NavigablePanes.press(p, start, key, cols, termRows, now)
   let next: State = { ...s, panes: r.state, seed: null }
   const after = NavigablePanes.activeSectionId(p, r.state)
   if (after != before) {
@@ -262,22 +276,24 @@ function boardPress(s: State, key: keys.Key, now: int, cols: int, termRows: int)
     }
     case "slotInput": {
       const slot = s.slot
-      return slot == null ? stay(next) : slotPressed(next, extensionBoardSlot.slotInput(slot, key, s.filterText))
+      return slot == null || key == null ? stay(next) : slotPressed(next, extensionBoardSlot.slotInput(slot, key, s.filterText))
     }
     case "slotEscape": {
       const slot = s.slot
       return slot == null ? stay(next) : slotPressed(next, extensionBoardSlot.slotEscape(slot, s.filterText))
     }
   }
-  return boardKeys(next, key)
+  return key == null ? stay(next) : boardKeys(next, key)
 }
 
 function sourcePress(s: State, key: keys.Key, now: int, cols: int, termRows: int): Pressed {
-  const t = useMercuryTokens.tokens()
-  const label = sourceLabel(s)
-  const p = sourcePropsOf(s, cols, t)
+  const p = sourcePropsOf(s, cols, useMercuryTokens.tokens())
   const start = s.sourceSeeded ? s.sourcePanes : NavigablePanes.seeded(p, null, null)
-  const r = NavigablePanes.press(p, start, key, cols, termRows, now)
+  return sourceAnswered(s, NavigablePanes.press(p, start, key, cols, termRows, now), key)
+}
+
+function sourceAnswered(s: State, r: NavigablePanes.Pressed<SourceView.EntryRow>, key: keys.Key | null): Pressed {
+  const label = sourceLabel(s)
   const next: State = { ...s, sourcePanes: r.state, sourceSeeded: true }
   const row = r.row
   switch (r.act) {
@@ -302,7 +318,7 @@ function sourcePress(s: State, key: keys.Key, now: int, cols: int, termRows: int
     }
     case "slotInput": {
       const slot = s.slot
-      return slot == null ? stay(next) : slotPressed(next, extensionBoardSlot.slotInput(slot, key, s.filterText))
+      return slot == null || key == null ? stay(next) : slotPressed(next, extensionBoardSlot.slotInput(slot, key, s.filterText))
     }
     case "slotEscape": {
       const slot = s.slot
@@ -319,8 +335,10 @@ function extPress(s: State, id: string, key: keys.Key, cols: int, termRows: int)
     return stay(toBoard(s, { section: "installed", row: null }))
   }
   const back: extensionBoardShapes.BoardSeed = { section: "installed", row: `ext:${id}` }
-  const r = ExtensionView.press(entry, facts, s.kb, key, s.scroll)
-  const next: State = { ...s, scroll: min(r.scroll, ExtensionView.reach(ExtensionView.bodyLines(entry, healthOf(s, entry.id), facts, max(10, cols - 4), useMercuryTokens.tokens()).length, termRows)) }
+  const inner = max(10, cols - 4)
+  const f = ExtensionView.fitted(ExtensionView.cardOf(entry, healthOf(s, entry.id), facts, s.kb, inner, false, useMercuryTokens.tokens()), inner, termRows)
+  const r = ExtensionView.press(entry, facts, s.kb, key, s.scroll, f.over, f.room)
+  const next: State = { ...s, scroll: min(r.scroll, f.over) }
   if (r.act == "back") {
     return stay(toBoard(next, back))
   }
@@ -347,13 +365,15 @@ function extPress(s: State, id: string, key: keys.Key, cols: int, termRows: int)
   return stay(next)
 }
 
-function cardPress(s: State, card: extensionBoardShapes.CardSpec, key: keys.Key, termRows: int): Pressed {
+function cardPress(s: State, card: extensionBoardShapes.CardSpec, key: keys.Key, cols: int, termRows: int): Pressed {
   const built = s.card
   if (built == null) {
     return stay(toBoard(s, card.back))
   }
-  const r = ApprovalCardView.press(card, built, key, s.scroll)
-  const next: State = { ...s, scroll: min(r.scroll, ExtensionView.reach(1 + (built.error != null ? 1 : built.lines.length), termRows)) }
+  const inner = max(10, cols - 4)
+  const f = ExtensionView.fitted(ApprovalCardView.cardOf(card, built, inner, false, useMercuryTokens.tokens()), inner, termRows)
+  const r = ApprovalCardView.press(card, built, key, s.scroll, f.over, f.room)
+  const next: State = { ...s, scroll: min(r.scroll, f.over) }
   return r.act == "order" ? ordered(next, r.text) : stay(next)
 }
 
@@ -366,7 +386,23 @@ function press(s: State, key: keys.Key, now: int, cols: int, termRows: int): Pre
     case "ext":
       return extPress(s, s.view.id, key, cols, termRows)
     case "card":
-      return cardPress(s, s.view.card, key, termRows)
+      return cardPress(s, s.view.card, key, cols, termRows)
+  }
+  return stay(s)
+}
+
+function clicked(s: State, verb: string, index: int, now: int, cols: int, termRows: int): Pressed {
+  if (s.view.kind == "board") {
+    const p = boardProps(s, cols, useMercuryTokens.tokens())
+    const start = boardStart(s, p)
+    const r = NavigablePanes.clicked(p, start, verb, index, cols, termRows, now)
+    return boardAnswered(s, p, start, verb == "panesrow" ? { ...r, state: { ...r.state, top: start.top } } : r, null)
+  }
+  if (s.view.kind == "source") {
+    const p = sourcePropsOf(s, cols, useMercuryTokens.tokens())
+    const start = s.sourceSeeded ? s.sourcePanes : NavigablePanes.seeded(p, null, null)
+    const r = NavigablePanes.clicked(p, start, verb, index, cols, termRows, now)
+    return sourceAnswered(s, verb == "panesrow" ? { ...r, state: { ...r.state, top: start.top } } : r, null)
   }
   return stay(s)
 }
@@ -393,8 +429,7 @@ function ExtensionsBoard(s: State, cols: int, termRows: int, compact: bool, g: L
     }
   }
   const p = boardProps(s, cols, t)
-  const seed = s.seed
-  return NavigablePanes.NavigablePanes(p, seed != null ? NavigablePanes.seeded(p, seed.section, seed.row) : s.panes, cols, termRows, compact, g)
+  return NavigablePanes.NavigablePanes(p, boardStart(s, p), cols, termRows, compact, g)
 }
 
 function panePressed(modal: panes.Modal, key: keys.Key, facts: useComposerState.Facts, columns: int, termRows: int): panes.Pressed {
@@ -402,6 +437,16 @@ function panePressed(modal: panes.Modal, key: keys.Key, facts: useComposerState.
     return { modal, act: "none", text: "" }
   }
   const boarded = press(modal.extensions, key, facts.now, columns, termRows)
+  const board = boarded.state
+  return { modal: board == null ? null : { kind: "extensions", extensions: board }, act: boarded.act, text: boarded.text }
+}
+
+function paneTapped(modal: panes.Modal, verb: string, index: int, now: int): panes.Pressed {
+  if (modal.kind != "extensions") {
+    return { modal, act: "none", text: "" }
+  }
+  const box = PopupGutter.placedNow()
+  const boarded = clicked(modal.extensions, verb, index, now, box?.width ?? 80, box?.rows ?? 24)
   const board = boarded.state
   return { modal: board == null ? null : { kind: "extensions", extensions: board }, act: boarded.act, text: boarded.text }
 }

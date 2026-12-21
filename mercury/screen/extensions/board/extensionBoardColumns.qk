@@ -22,7 +22,7 @@ function boardColumns(cols: int, t: mercuryTokens.Tokens, blocked: Map<string, s
     } },
     { key: "name", header: "name", width: 16, align: "left", cell: r => color.paint(r.kind == "ext" ? r.entry.name : r.row.label, t.textPrimary) },
     { key: "ver", header: "ver", width: 7, align: "left", cell: r => color.paint(r.kind == "ext" && r.entry.version != "" ? r.entry.version : "\u{2014}", t.textMuted) },
-    { key: "from", header: "from", width: 11, align: "left", cell: r => color.paint(r.kind == "ext" ? r.entry.label : extensionRecords.textOr(r.row.record, "kind"), t.textMuted) }
+    { key: "from", header: "from", width: cols < 80 ? 9 : 11, align: "left", cell: r => color.paint(r.kind == "ext" ? r.entry.label : extensionRecords.textOr(r.row.record, "kind"), t.textMuted) }
   ]
   if (wide) {
     installedColumns.push({ key: "adds", header: "adds", width: 22, align: "left", cell: r => {
@@ -33,7 +33,7 @@ function boardColumns(cols: int, t: mercuryTokens.Tokens, blocked: Map<string, s
       return color.paint(parts.length > 0 ? parts.join(itemGap.GAP) : "\u{2014}", t.textMuted)
     } })
   }
-  installedColumns.push({ key: "note", header: "note", width: null, align: "left", cell: r => color.paint(r.kind == "ext" ? extensionRowWords.noteWords(r.entry, r.health) : "", t.textMuted) })
+  installedColumns.push({ key: "note", header: "note", width: null, align: "left", cell: r => color.paint(r.kind == "ext" ? extensionRowWords.noteWords(r.entry, r.health) : "", t.textMuted), fit: (r, width) => color.paint(r.kind == "ext" ? extensionRowWords.noteFitted(r.entry, r.health, width) : "", t.textMuted) })
   const sourceColumns: NavigablePanes.ColumnDef<extensionBoardShapes.BoardRow>[] = [
     { key: "state", header: "state", width: 11, align: "left", cell: r => {
       if (r.kind != "src") {

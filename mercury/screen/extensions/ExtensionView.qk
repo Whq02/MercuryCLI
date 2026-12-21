@@ -4,7 +4,7 @@ const FACT_WIDTH = 11
 
 type AddLine = { kind: string, what: string }
 
-type Facts = { adds: AddLine[], declared: string[], binaries: string, env: string, network: string, options: string, dataDir: string | null, dataBytes: int }
+type Facts = { adds: AddLine[], declared: string[], binaries: string, env: string, network: string, options: string, dataDir: string | null, dataShown: string, dataBytes: int }
 
 type Pressed = { act: "none" | "back" | "order", text: string, scroll: int }
 
@@ -140,7 +140,7 @@ function gathered(entry: extensionRoster.RosterEntry): Facts uses files, shell, 
       dataBytes = extensionTree.folderSize(dataDir)
     }
   }
-  return { adds, declared, binaries: binaries.join(` ${itemGap.GAP} `), env: env.join(` ${itemGap.GAP} `), network: network.join(itemGap.GAP), options: options.join(` ${itemGap.GAP} `), dataDir, dataBytes }
+  return { adds, declared, binaries: binaries.join(` ${itemGap.GAP} `), env: env.join(` ${itemGap.GAP} `), network: network.join(itemGap.GAP), options: options.join(` ${itemGap.GAP} `), dataDir, dataShown: dataDir == null ? "" : filesPath.toTildePath(dataDir), dataBytes }
 }
 
 function hasOptions(entry: extensionRoster.RosterEntry): bool {
@@ -154,14 +154,22 @@ function switchOn(entry: extensionRoster.RosterEntry, kind: string): bool {
   return value == null || value.kind != "bool" || value.bool
 }
 
-function press(entry: extensionRoster.RosterEntry, facts: Facts, kb: extensionBindings.ExtensionsBindings, key: keys.Key, scroll: int): Pressed {
+function scrolled(key: keys.Key, scroll: int, over: int, page: int): int | null {
+  if (over <= 0) {
+    return null
+  }
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  return action == null ? null : navSemantics.applyNavMotion(action, min(scroll, over), over + 1, key.mouse == null ? 1 : 3, page)
+}
+
+function press(entry: extensionRoster.RosterEntry, facts: Facts, kb: extensionBindings.ExtensionsBindings, key: keys.Key, scroll: int, over: int, page: int): Pressed {
   const action = navSemantics.decodeNavKey(key, { orientation: "vertical", hierarchy: true, leftCloses: false, spaceToggles: false, pageKeys: false, tabFocus: false })
   if (action == "cancel" || action == "leaveChild") {
     return { act: "back", text: "", scroll }
   }
-  const wheel = key.mouse?.action
-  if (wheel == "wheelup" || wheel == "wheeldown") {
-    return { act: "none", text: "", scroll: max(0, scroll + (wheel == "wheelup" ? -3 : 3)) }
+  const rolled = scrolled(key, scroll, over, page)
+  if (rolled != null) {
+    return { act: "none", text: "", scroll: rolled }
   }
   if (key.ctrl || key.alt || key.name != "text" || key.text == "") {
     return { act: "none", text: "", scroll }
@@ -199,8 +207,9 @@ function press(entry: extensionRoster.RosterEntry, facts: Facts, kb: extensionBi
   return { act: "none", text: "", scroll }
 }
 
-function fact(k: string, v: string, width: int, t: mercuryTokens.Tokens): string {
-  return wrap.clip(color.paint(k.padEnd(FACT_WIDTH).slice(0, FACT_WIDTH), t.textMuted) + v, width, "\u{2026}")
+function fact(k: string, v: string, width: int, t: mercuryTokens.Tokens): string[] {
+  const pieces = wrap.lines(v, max(1, width - FACT_WIDTH))
+  return pieces.map((piece, i) => color.paint((i == 0 ? k : "").padEnd(FACT_WIDTH).slice(0, FACT_WIDTH), t.textMuted) + piece)
 }
 
 function sectionRule(label: string, width: int, t: mercuryTokens.Tokens): string {
@@ -230,36 +239,33 @@ function bodyLines(entry: extensionRoster.RosterEntry, health: extensionHealth.H
   const tone = extensionRowWords.roleColor(t, w.role)
   const reasons = health?.reasons ?? []
   let out = [""]
-  out.push(fact("health", color.paint(`${w.glyph} ${w.word != "" ? w.word : "not installed"}`, tone) + (state == "on" && reasons.length == 0 ? color.paint(`${itemGap.GAP}loads`, t.textMuted) : ""), inner, t))
+  out.push(...fact("health", color.paint(`${w.glyph} ${w.word != "" ? w.word : "not installed"}`, tone) + (state == "on" && reasons.length == 0 ? color.paint(`${itemGap.GAP}loads`, t.textMuted) : ""), inner, t))
   for (const reason of reasons) {
-    out.push(fact("", color.paint(reason, tone), inner, t))
+    out.push(...fact("", color.paint(reason, tone), inner, t))
   }
   for (const noteLine of health?.notes ?? []) {
-    out.push(fact("", color.paint(noteLine, t.textMuted), inner, t))
+    out.push(...fact("", color.paint(noteLine, t.textMuted), inner, t))
   }
-  out.push(fact("from", color.paint(fromWords(entry), t.textPrimary), inner, t))
+  out.push(...fact("from", color.paint(fromWords(entry), t.textPrimary), inner, t))
   const description = wirecore.text(entry.manifest, "description")
   if (description != "") {
-    const pieces = wrap.lines(description, max(1, inner - FACT_WIDTH))
-    for (let i = 0; i < pieces.length; i += 1) {
-      out.push(fact(i == 0 ? "about" : "", color.paint(pieces[i], t.textPrimary), inner, t))
-    }
+    out.push(...fact("about", color.paint(description, t.textPrimary), inner, t))
   }
   const record = entry.record
   const approval = record == null ? null : extensionRecords.sub(record, "approval")
   if (approval != null) {
-    out.push(fact("approved", color.paint(`${extensionRecords.textOr(approval, "at").slice(0, 10)} for ${extensionRecords.textOr(approval, "version")}${itemGap.GAP}switch: ${extensionRowWords.switchWords(entry)}`, t.textPrimary) + (entry.changedSinceApproval ? color.paint(`${itemGap.GAP}changed \u{2014} re-approve`, t.warning) : ""), inner, t))
+    out.push(...fact("approved", color.paint(`${extensionRecords.textOr(approval, "at").slice(0, 10)} for ${extensionRecords.textOr(approval, "version")}${itemGap.GAP}switch: ${extensionRowWords.switchWords(entry)}`, t.textPrimary) + (entry.changedSinceApproval ? color.paint(`${itemGap.GAP}changed \u{2014} re-approve`, t.warning) : ""), inner, t))
   } else if (bundled) {
-    out.push(fact("approved", color.paint("installing Mercury is the approval", t.textPrimary), inner, t))
+    out.push(...fact("approved", color.paint("installing Mercury is the approval", t.textPrimary), inner, t))
   } else {
-    out.push(fact("approved", color.paint(`not approved${itemGap.GAP}i approves on the board`, t.textMuted), inner, t))
+    out.push(...fact("approved", color.paint(`not approved${itemGap.GAP}i approves on the board`, t.textMuted), inner, t))
   }
   if (entry.availableVersion != null) {
-    out.push(fact("update", color.paint(`\u{2191} ${entry.availableVersion} available${itemGap.GAP}U applies`, t.warning), inner, t))
+    out.push(...fact("update", color.paint(`\u{2191} ${entry.availableVersion} available${itemGap.GAP}U applies`, t.warning), inner, t))
   }
   const previous = entry.previous
   if (previous != null) {
-    out.push(fact("previous", color.paint(`${previous.version} kept${itemGap.GAP}P swaps back`, t.textMuted), inner, t))
+    out.push(...fact("previous", color.paint(`${previous.version} kept${itemGap.GAP}P swaps back`, t.textMuted), inner, t))
   }
   out.push("", sectionRule("adds", inner, t))
   if (facts.adds.length == 0) {
@@ -269,32 +275,36 @@ function bodyLines(entry: extensionRoster.RosterEntry, health: extensionHealth.H
     const on = entry.switchedOn && switchOn(entry, line.kind)
     const tail = color.paint(`${on ? "on " : "off"} ${record != null ? letterOf(line.kind) : " "}`, t.textMuted)
     const room = max(1, inner - 15 - 6)
-    out.push(color.paint(on ? "\u{283f} " : "\u{2824} ", on ? t.success : t.textMuted) + color.paint(line.kind.padEnd(13), t.textSecondary) + compositor.fit(wrap.clip(color.paint(line.what, t.textPrimary), room, "\u{2026}"), room) + " " + tail)
+    const pieces = wrap.lines(color.paint(line.what, t.textPrimary), room)
+    for (let i = 0; i < pieces.length; i += 1) {
+      const head = i == 0 ? color.paint(`${on ? glyphs.STATE.done : glyphs.STATE.queued} `, on ? t.success : t.textMuted) + color.paint(line.kind.padEnd(13), t.textSecondary) : compositor.spaces(15)
+      out.push(head + compositor.fit(pieces[i], room) + (i == 0 ? ` ${tail}` : ""))
+    }
   }
   out.push("", sectionRule("needs", inner, t))
   if (facts.binaries != "") {
-    out.push(fact("binaries", color.paint(facts.binaries, t.textPrimary), inner, t))
+    out.push(...fact("binaries", color.paint(facts.binaries, t.textPrimary), inner, t))
   }
   if (facts.env != "") {
-    out.push(fact("env", color.paint(facts.env, t.textPrimary), inner, t))
+    out.push(...fact("env", color.paint(facts.env, t.textPrimary), inner, t))
   }
   if (facts.network != "") {
-    out.push(fact("network", color.paint(facts.network, t.textPrimary), inner, t))
+    out.push(...fact("network", color.paint(facts.network, t.textPrimary), inner, t))
   }
   if (facts.options != "") {
-    out.push(fact("options", color.paint(facts.options, t.textPrimary) + (bundled ? "" : color.paint("       o edits", t.textMuted)), inner, t))
+    out.push(...fact("options", color.paint(facts.options, t.textPrimary), inner, t))
   }
   if (facts.binaries == "" && facts.env == "" && facts.network == "" && facts.options == "") {
     out.push(color.paint("  nothing", t.textMuted))
   }
   const dataDir = facts.dataDir
   if (dataDir != null) {
-    out.push("", fact("data", color.paint(`${facts.dataBytes > 0 ? `${bytesWord(facts.dataBytes)}${itemGap.GAP}` : ""}${dataDir}`, t.textPrimary), inner, t))
+    out.push("", ...fact("data", color.paint(`${facts.dataBytes > 0 ? `${bytesWord(facts.dataBytes)}${itemGap.GAP}` : ""}${facts.dataShown}`, t.textPrimary), inner, t))
   }
   return out
 }
 
-function footerWords(entry: extensionRoster.RosterEntry, facts: Facts, kb: extensionBindings.ExtensionsBindings): string {
+function footerWords(entry: extensionRoster.RosterEntry, facts: Facts, kb: extensionBindings.ExtensionsBindings): string[] {
   const bundled = entry.home == "bundled"
   let parts: string[] = []
   const hint = (action: string, label: string, armed: bool) => {
@@ -321,16 +331,36 @@ function footerWords(entry: extensionRoster.RosterEntry, facts: Facts, kb: exten
     parts.push(`${letters.join(" ")} toggle a kind`)
   }
   parts.push("esc back")
-  return parts.join(itemGap.GAP)
+  return parts
 }
 
-function framed(header: string, body: string[], footer: string, cols: int, termRows: int, t: mercuryTokens.Tokens): string[] {
-  const bodyHeight = max(3, termRows - 6)
-  let rows = [header, ...body.slice(0, bodyHeight)]
-  while (rows.length < max(1 + bodyHeight, termRows - 5)) {
+type Card = { header: string, body: (inner: int) => string[], keys: string[] }
+
+type Fitted = { body: string[], foot: string[], room: int, over: int }
+
+function roomOf(termRows: int, foot: string[]): int {
+  return max(3, termRows - 5 - foot.length)
+}
+
+function fitted(card: Card, inner: int, termRows: int): Fitted {
+  const whole = card.body(inner)
+  const foot = itemGap.rows(card.keys, inner)
+  if (whole.length <= roomOf(termRows, foot)) {
+    return { body: whole, foot, room: roomOf(termRows, foot), over: 0 }
+  }
+  const body = card.body(max(1, inner - 1))
+  const moving = itemGap.rows(["\u{2191}\u{2193} scroll", popupList.POPUP_PAGE_HINT, ...card.keys], inner)
+  return { body, foot: moving, room: roomOf(termRows, moving), over: max(0, body.length - roomOf(termRows, moving)) }
+}
+
+function framed(card: Card, scroll: int, cols: int, termRows: int, t: mercuryTokens.Tokens): string[] {
+  const inner = max(10, cols - 4)
+  const f = fitted(card, inner, termRows)
+  let rows = [card.header, ...widgetsComponents.windowed(f.body, min(scroll, f.over), f.room, inner)]
+  while (rows.length < termRows - 4 - f.foot.length) {
     rows.push("")
   }
-  rows.push("", footer)
+  rows.push("", ...f.foot.map(row => color.paint(row, t.textMuted)))
   return compositor.box(rows, cols, rows.length + 2, color.ink(t.accent), 1)
 }
 
@@ -340,16 +370,12 @@ function headerRow(subtitle: string, right: string, inner: int, plain: bool, t: 
   return compositor.fit(wrap.lines(lockup, max(1, room))[0] ?? "", room) + " " + right
 }
 
-function reach(bodyRows: int, termRows: int): int {
-  return max(0, bodyRows - max(3, termRows - 6))
+function cardOf(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null, facts: Facts, kb: extensionBindings.ExtensionsBindings, inner: int, compact: bool, t: mercuryTokens.Tokens): Card {
+  const header = headerRow(`${entry.name} ${entry.version}`, color.paint(`from ${entry.home == "project" ? "this project" : entry.label}`, t.textMuted), inner, compact, t)
+  return { header, body: width => bodyLines(entry, health, facts, width, t), keys: footerWords(entry, facts, kb) }
 }
 
 function ExtensionView(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null, facts: Facts, kb: extensionBindings.ExtensionsBindings, scroll: int, cols: int, termRows: int, compact: bool): string[] {
   const t = useMercuryTokens.tokens()
-  const inner = max(10, cols - 4)
-  const body = bodyLines(entry, health, facts, inner, t)
-  const top = min(scroll, reach(body.length, termRows))
-  const header = headerRow(`${entry.name} ${entry.version}`, color.paint(`from ${entry.home == "project" ? "this project" : entry.label}`, t.textMuted), inner, compact, t)
-  const footer = wrap.clip(color.paint(footerHint.packFooter(footerWords(entry, facts, kb), inner), t.textMuted), inner, "\u{2026}")
-  return framed(header, body.slice(top), footer, cols, termRows, t)
+  return framed(cardOf(entry, health, facts, kb, max(10, cols - 4), compact, t), scroll, cols, termRows, t)
 }

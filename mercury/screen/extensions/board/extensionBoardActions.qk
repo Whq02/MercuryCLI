@@ -147,7 +147,7 @@ function factsOf(set: activeExtensions.ActiveSet, pending: bool): ExtensionsBoar
   for (const entry of set.roster.entries) {
     if (entry.switchedOn && states.get(entry.name) == "off") {
       chatOff.push(entry.name)
-      entries.push({ ...entry, switchedOn: false })
+      entries.push({ ...entry, switchedOn: false, pending: null })
     } else if (!entry.switchedOn && states.get(entry.name) == "on") {
       chatOn.push(entry.name)
       entries.push({ ...entry, switchedOn: true })
@@ -158,13 +158,12 @@ function factsOf(set: activeExtensions.ActiveSet, pending: bool): ExtensionsBoar
   return { entries, health, problems: set.roster.problems, sources, pending, blocked, subtitle: paths.basename(filesPath.style(), cwd()), now, chatOff, chatOn }
 }
 
-function heldFacts(): ExtensionsBoard.Facts uses files, shell, clock, random, secrets {
-  const held = activeExtensions.held()
-  return factsOf(held ?? activeExtensions.computeActiveSet(cwd()), extensionBoot.isExtensionsPending())
+function factsNow(): ExtensionsBoard.Facts uses files, shell, clock, random, secrets {
+  return factsOf(activeExtensions.computeActiveSet(cwd()), extensionBoot.isExtensionsPending())
 }
 
 function refreshed(s: ExtensionsBoard.State): ExtensionsBoard.State uses files, shell, clock, random, secrets {
-  let next: ExtensionsBoard.State = { ...s, facts: factsOf(activeExtensions.computeActiveSet(cwd()), extensionBoot.isExtensionsPending()) }
+  let next: ExtensionsBoard.State = { ...s, facts: factsNow() }
   if (next.view.kind == "ext") {
     const entry = ExtensionsBoard.entryOf(next, next.view.id)
     if (entry == null) {
@@ -339,7 +338,7 @@ function chatSwitched(s: ExtensionsBoard.State, name: string, on: bool, standing
   let facts = s.facts
   let entries: extensionRoster.RosterEntry[] = []
   for (const entry of facts.entries) {
-    entries.push(entry.name == name ? { ...entry, switchedOn: on } : entry)
+    entries.push(entry.name == name ? { ...entry, switchedOn: on, pending: on ? entry.pending : null } : entry)
   }
   facts.entries = entries
   facts.chatOn = facts.chatOn.filter(each => each != name).concat(on && !standingOn ? [name] : [])
@@ -508,6 +507,7 @@ function optionSaved(s: ExtensionsBoard.State): ExtensionsBoard.State uses files
   if (slot.index + 1 < slot.keys.length) {
     return { ...s, slot: { kind: "option", id: slot.id, schema: slot.schema, keys: slot.keys, index: slot.index + 1, text: "" } }
   }
+  extensionBoot.setExtensionsPending(true)
   return refreshed({ ...s, slot: null, note: "options saved" })
 }
 

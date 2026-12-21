@@ -115,18 +115,26 @@ function optionValue(declared: json.Value, text: string): json.Value {
   return { kind: "string", string: text }
 }
 
-function confirmFace(first: string, second: string, cols: int, t: mercuryTokens.Tokens): SlotFace {
-  const one = `${first}${itemGap.GAP}${second}`
-  const inner = max(1, cols - 4)
-  if (wrap.width(one) <= max(20, cols - 6)) {
-    return { lines: [wrap.clip(color.paint(one, t.textSecondary), inner, "\u{2026}")], rows: 1, paints: null }
-  }
-  return { lines: [wrap.clip(color.paint(first, t.textSecondary), inner, "\u{2026}"), wrap.clip(color.paint(second, t.textSecondary), inner, "\u{2026}")], rows: 2, paints: null }
+function face(lines: string[]): SlotFace {
+  return { lines, rows: lines.length, paints: null }
 }
 
-function inputFace(hint: string, hintTone: int, prompt: string, text: string, cols: int, t: mercuryTokens.Tokens): SlotFace {
+function confirmFace(first: string, second: string[], cols: int, t: mercuryTokens.Tokens): SlotFace {
   const inner = max(1, cols - 4)
-  return { lines: [wrap.clip(color.paint(hint, hintTone), inner, "\u{2026}"), wrap.clip(color.paint(`${prompt} \u{203a} `, t.accent) + color.paint(text, t.textPrimary) + color.paint("\u{258c}", t.accent), inner, "\u{2026}")], rows: 2, paints: null }
+  const answers = itemGap.join(second)
+  if (wrap.width(first) + itemGap.GAP.length + wrap.width(answers) <= max(20, cols - 6)) {
+    return face([color.paint(`${first}${itemGap.GAP}${answers}`, t.textSecondary)])
+  }
+  return face([...wrap.lines(first, inner), ...itemGap.rows(second, inner)].map(row => color.paint(row, t.textSecondary)))
+}
+
+function inputFace(hints: string[], hintTone: int, prompt: string, text: string, cols: int, t: mercuryTokens.Tokens): SlotFace {
+  const inner = max(1, cols - 4)
+  const lead = `${prompt} \u{203a} `
+  const room = max(1, inner - wrap.width(lead) - 1)
+  const over = wrap.width(text) - room
+  const shown = over > 0 ? `\u{2026}${wrap.drop(text, over + 1)}` : text
+  return face([...itemGap.rows(hints, inner).map(row => color.paint(row, hintTone)), color.paint(lead, t.accent) + color.paint(shown, t.textPrimary) + color.paint("\u{258c}", t.accent)])
 }
 
 function noteFace(note: string, cols: int, spareRows: int, t: mercuryTokens.Tokens): SlotFace {
@@ -160,29 +168,29 @@ function slotFace(slot: extensionBoardShapes.Slot | null, note: string | null, c
     switch (slot.kind) {
       case "add": {
         const err = slot.error
-        const line = slot.busy ?? err ?? `a git URL, a folder or an archive${itemGap.GAP}\u{21b5} adds${itemGap.GAP}esc cancels`
-        return inputFace(line, err != null ? t.failure : t.textMuted, "add", slot.text, cols, t)
+        const said = slot.busy ?? err
+        return inputFace(said != null ? [said] : ["a git URL, a folder or an archive", "\u{21b5} adds", "esc cancels"], err != null ? t.failure : t.textMuted, "add", slot.text, cols, t)
       }
       case "filter":
-        return inputFace(`typing narrows both sections${itemGap.GAP}esc clears, then closes`, t.textMuted, "filter", slot.text, cols, t)
+        return inputFace(["typing narrows both sections", "esc clears, then closes"], t.textMuted, "filter", slot.text, cols, t)
       case "uninstall":
         if (slot.inPlace) {
-          return confirmFace(`forget ${slot.name}? the folder stays in the repo`, `\u{21b5} forget${itemGap.GAP}esc cancel`, cols, t)
+          return confirmFace(`forget ${slot.name}? the folder stays in the repo`, ["\u{21b5} forget", "esc cancel"], cols, t)
         }
         if (slot.dataBytes > 0) {
-          return confirmFace(`uninstall ${slot.name} ${slot.version} (${slot.label})${itemGap.GAP}data ${ExtensionView.bytesWord(slot.dataBytes)}`, `y delete data${itemGap.GAP}k keep data${itemGap.GAP}esc cancel`, cols, t)
+          return confirmFace(`uninstall ${slot.name} ${slot.version} (${slot.label})${itemGap.GAP}data ${ExtensionView.bytesWord(slot.dataBytes)}`, ["y delete data", "k keep data", "esc cancel"], cols, t)
         }
-        return confirmFace(`uninstall ${slot.name} ${slot.version} (${slot.label})`, `\u{21b5} uninstall${itemGap.GAP}esc cancel`, cols, t)
+        return confirmFace(`uninstall ${slot.name} ${slot.version} (${slot.label})`, ["\u{21b5} uninstall", "esc cancel"], cols, t)
       case "remove-source": {
         const names = slot.installedIds.map(id => id.split("@")[0])
         const shown = names.slice(0, 2).join(", ") + (names.length > 2 ? ` +${names.length - 2} more` : "")
         if (slot.installedIds.length > 0) {
-          return confirmFace(`remove ${slot.label}?${itemGap.GAP}${slot.installedIds.length} installed from it: ${shown}`, `\u{21b5} remove the source only${itemGap.GAP}y also uninstall them${itemGap.GAP}esc cancel`, cols, t)
+          return confirmFace(`remove ${slot.label}?${itemGap.GAP}${slot.installedIds.length} installed from it: ${shown}`, ["\u{21b5} remove the source only", "y also uninstall them", "esc cancel"], cols, t)
         }
-        return confirmFace(`remove ${slot.label}?`, `\u{21b5} remove${itemGap.GAP}esc cancel`, cols, t)
+        return confirmFace(`remove ${slot.label}?`, ["\u{21b5} remove", "esc cancel"], cols, t)
       }
       case "fetch":
-        return confirmFace(`fetch ${slot.name} from ${slot.url} to inspect?`, `\u{21b5} fetch${itemGap.GAP}esc not now`, cols, t)
+        return confirmFace(`fetch ${slot.name} from ${slot.url} to inspect?`, ["\u{21b5} fetch", "esc not now"], cols, t)
       case "option": {
         const keyName = slot.keys[slot.index]
         const declared = slot.schema.get(keyName)
@@ -190,7 +198,14 @@ function slotFace(slot: extensionBoardShapes.Slot | null, note: string | null, c
         const sensitive = extensionRecords.flag(fields, "sensitive")
         const description = extensionRecords.textOr(fields, "description")
         const masked = sensitive ? "\u{2022}".repeat(slot.text.length) : slot.text
-        return inputFace(`option ${slot.index + 1}/${slot.keys.length}${itemGap.GAP}${keyName}${sensitive ? " (sensitive)" : ""}${extensionRecords.flag(fields, "required") ? `${itemGap.GAP}required` : ""}${description != "" ? `${itemGap.GAP}${description}` : ""}${itemGap.GAP}\u{21b5} saves${itemGap.GAP}esc skips`, t.textMuted, keyName, masked, cols, t)
+        let hints = [`option ${slot.index + 1}/${slot.keys.length}`, `${keyName}${sensitive ? " (sensitive)" : ""}`]
+        if (extensionRecords.flag(fields, "required")) {
+          hints.push("required")
+        }
+        if (description != "") {
+          hints.push(description)
+        }
+        return inputFace([...hints, "\u{21b5} saves", "esc skips"], t.textMuted, keyName, masked, cols, t)
       }
     }
   }
@@ -204,5 +219,5 @@ function composerSlotOf(face: SlotFace | null, active: bool): navigablePanesView
   if (face == null) {
     return null
   }
-  return { active, node: face.lines, rows: face.rows, paints: face.paints }
+  return { active, node: face.lines, rows: face.rows, paints: face.paints, escape: "" }
 }
