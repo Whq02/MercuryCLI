@@ -165,6 +165,25 @@ function asked(h: block): int {
   return value
 }
 
+function censusPath(h: block, into: block, room: number): int {
+  const name = literal("QK_CENSUS") + layout.TEXT
+  const wide = into + room
+  for (let i = 0; i < 10; i += 1) {
+    store8(wide + 2 * i, load8(name + i))
+    store8(wide + 2 * i + 1, 0)
+  }
+  const value = wide + 32
+  const units = syscall(GET_ENVIRONMENT_VARIABLE, wide, value, room, 0, 0, 0) & 0xffffffff
+  if (units == 0 || units >= room) {
+    return 0
+  }
+  for (let i = 0; i < units; i += 1) {
+    const unit = load8(value + 2 * i) | load8(value + 2 * i + 1) << 8
+    store8(into + i, unit < 128 ? unit : 63)
+  }
+  return units
+}
+
 function kept(h: block, name: text): text {
   const list = load(h + layout.ENVIRONMENT)
   for (let i = 0; list != 0 && i + 1 < load(list + layout.LENGTH); i += 2) {
