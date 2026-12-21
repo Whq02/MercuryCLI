@@ -657,7 +657,7 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
   }
   if (s.target.wire == "responses") {
     const mapped = wirefault.openai(worded, body)
-    return fault.status == 429 ? responses.usageLimit(body, first.headers) ?? mapped : mapped
+    return fault.status == 429 ? responses.usageLimit(body, first.headers, clock.now()) ?? mapped : mapped
   }
   if (s.target.wire == "cursor") {
     return cursorFrames.httpFailure(worded, body)

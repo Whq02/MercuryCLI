@@ -805,7 +805,7 @@ function header(headers: Map<string, string>, name: string): string {
   return ""
 }
 
-function usageLimit(body: string, headers: Map<string, string>): dialog.Fault | null {
+function usageLimit(body: string, headers: Map<string, string>, nowMs: int): dialog.Fault | null {
   const value = wirecore.parse(body)
   const error = wirecore.at(value, "error")
   const code = wirecore.text(error, "code")
@@ -813,7 +813,8 @@ function usageLimit(body: string, headers: Map<string, string>): dialog.Fault | 
   const wireMessage = wirecore.text(error, "message")
   const planType = wirecore.text(error, "plan_type")
   const seconds = wirecore.at(error, "resets_in_seconds")
-  const bodySeconds = seconds != null && seconds.kind == "int" && seconds.int >= 0 ? seconds.int : -1
+  const resetsAt = wirecore.number(error, "resets_at")
+  const bodySeconds = seconds != null && seconds.kind == "int" && seconds.int >= 0 ? seconds.int : resetsAt > 0 ? max(0, (resetsAt * 1000 - nowMs + 999) / 1000) : -1
   const asked = parseInt(header(headers, "retry-after").trim()) ?? -1
   let reached: string[] = []
   for (const band of ["primary", "secondary"]) {
@@ -826,8 +827,9 @@ function usageLimit(body: string, headers: Map<string, string>): dialog.Fault | 
   const planNamed = code == "usage_limit_reached" || kind == "usage_limit_reached" || planType != "" || reached.length > 0
   let waitMs = asked >= 0 ? asked * 1000 : bodySeconds >= 0 ? bodySeconds * 1000 : -1
   if (waitMs < 0 && planNamed && reached.length == 1) {
-    const reset = parseInt(header(headers, `x-codex-${reached[0]}-reset-after-seconds`)) ?? -1
-    waitMs = reset >= 0 ? reset * 1000 : -1
+    const after = parseInt(header(headers, `x-codex-${reached[0]}-reset-after-seconds`)) ?? -1
+    const at = parseInt(header(headers, `x-codex-${reached[0]}-reset-at`)) ?? -1
+    waitMs = after >= 0 ? after * 1000 : at > 0 ? max(0, at * 1000 - nowMs) : -1
   }
   const isWindow = asked < 0 && !(bodySeconds >= 0 && bodySeconds <= 3600) && planNamed
   const label = planType != "" ? planType : "usage"
