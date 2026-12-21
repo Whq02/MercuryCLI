@@ -2,7 +2,7 @@ type Socket = { handle: int, read: tlsrecord.Keys, write: tlsrecord.Keys, until:
 type Lane = { active: int, waiting: int[], idle: Socket[] }
 type Turn = { ticket: int, socket: Socket | null }
 type Alarm = { signal: int, wait: int }
-type Sent = { host: string, port: int, direct: bool, addresses?: string[], message: int[] }
+type Sent = { host: string, port: int, direct: bool, addresses?: string[], message: string }
 
 const IDLE = 30000
 const THRESHOLD = 2000

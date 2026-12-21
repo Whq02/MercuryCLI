@@ -40,7 +40,7 @@ const FIXED = fixed()
 
 function connect(host: string, port: int, limitMs: int): Conn uses clock, network {
   let c = fresh(host, limitMs)
-  const t = secureio.connectAs(host, port, opening(), limitMs, "h2")
+  const t = secureio.connectAs(host, port, String.fromCharCode(...opening()), limitMs, "h2")
   c.tls = t
   if (t.done) {
     c.done = true
