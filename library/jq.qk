@@ -284,7 +284,7 @@ function parts(path: string): string[] | null {
   return out
 }
 
-function find(job: Job, path: string): Found {
+function find(path: string): Found {
   const names = parts(path) ?? []
   const whole = `/${names.join("/")}`
   const folder = FOLDERS.indexOf(whole)
@@ -321,7 +321,7 @@ function link(mut job: Job, folder: int, path: string, buffer: int, size: int): 
     wasm.put(job.m, buffer, target.slice(0, length))
     return length
   }
-  const found = find(job, path)
+  const found = find(path)
   return found.kind < 0 ? found.kind : -28
 }
 
@@ -329,7 +329,7 @@ function stat(mut job: Job, path: string, buffer: int): int uses clock {
   if (path == "") {
     return -44
   }
-  const found = find(job, path)
+  const found = find(path)
   if (found.kind < 0) {
     return found.kind
   }
@@ -352,7 +352,7 @@ function stat(mut job: Job, path: string, buffer: int): int uses clock {
 }
 
 function opened(mut job: Job, path: string): int {
-  const found = find(job, path)
+  const found = find(path)
   if (found.kind < 0) {
     return found.kind
   }

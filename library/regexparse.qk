@@ -331,7 +331,6 @@ function sequence(items: Node[]): Node {
     }
   }
   let out: Node[] = []
-  let i = 0
   let run: string[] = []
   for (const node of flat) {
     if (node.kind == "text") {
