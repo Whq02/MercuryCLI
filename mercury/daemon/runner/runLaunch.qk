@@ -207,7 +207,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   if (written != "rows") {
     return structuredIO.writeDocument(status)
   }
-  return status == 0 && !input && !runnerRows.completed() ? 1 : status
+  return status == 0 && !runnerRows.completed() ? 1 : status
 }
 
 function startSessionServices() uses files, network, shell, clock, random, secrets, screen {
