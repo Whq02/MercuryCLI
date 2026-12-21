@@ -30,34 +30,64 @@ function recessStyle(s: style.Style, cfg: RecessTransform): style.Style {
   return { ...s, fg, bg: recessColor(s.bg, cfg.canvas) }
 }
 
+type Dimmed = { row: string, left: int, right: int, out: string }
+
+let dimmedFor: RecessTransform | null = null
+let dimmedWidth = 0
+let dimmedRows: Dimmed[] = []
+
+function plainCell(row: string, at: int): bool {
+  const c = row.charCodeAt(at)
+  return c >= 32 && c < 127 && (at + 1 >= row.length || row.charCodeAt(at + 1) < 128)
+}
+
 function recessed(row: string, from: int, to: int, cfg: RecessTransform): string {
   if (to <= from) {
     return row
   }
+  const n = row.length
   let parts: string[] = []
   let held = style.plain()
   let opened = ""
+  let want = ""
+  let stale = true
+  let inside = false
   let column = 0
   let at = 0
-  while (at < row.length) {
-    if (row.charCodeAt(at) == 27) {
+  while (at < n) {
+    const c = row.charCodeAt(at)
+    if (c == 27) {
       const end = wrap.sequence(row, at)
       if (wrap.kept(row, at, end) == 1) {
         held = style.apply(held, row.slice(at + 2, end - 1))
+        stale = true
       } else {
         parts.push(row.slice(at, end))
       }
       at = end
       continue
     }
-    const end = wrap.step(row, at)
-    const want = style.open(column >= from && column < to ? recessStyle(held, cfg) : held)
+    const within = column >= from && column < to
+    if (stale || within != inside) {
+      want = style.open(within ? recessStyle(held, cfg) : held)
+      inside = within
+      stale = false
+    }
     if (want != opened) {
       parts.push("\x1b[0m" + want)
       opened = want
     }
+    let end = wrap.step(row, at)
+    let wide = wrap.measure(row, at, end)
+    if (end == at + 1 && c >= 32 && c < 127) {
+      const edge = column < from ? from : column < to ? to : n + column + 1
+      while (end < n && column + wide < edge && plainCell(row, end)) {
+        end += 1
+        wide += 1
+      }
+    }
     parts.push(row.slice(at, end))
-    column += wrap.measure(row, at, end)
+    column += wide
     at = end
   }
   parts.push("\x1b[0m")
@@ -65,14 +95,32 @@ function recessed(row: string, from: int, to: int, cfg: RecessTransform): string
   return cfg.quantize256 ? style.fit(out, "palette") : out
 }
 
-function applyRecessPass(rows: string[], width: int, rect: PopupGutter.PopupGeometry, cfg: RecessTransform): string[] {
-  let out: string[] = []
-  for (let i = 0; i < rows.length; i += 1) {
-    if (i < rect.top || i >= rect.top + rect.rows) {
-      out.push(recessed(rows[i], 0, width, cfg))
-    } else {
-      out.push(recessed(recessed(rows[i], 0, rect.left, cfg), rect.left + rect.width, width, cfg))
-    }
+door function applyRecessPass(rows: string[], width: int, rect: PopupGutter.PopupGeometry, cfg: RecessTransform): string[] {
+  if (dimmedFor != cfg || dimmedWidth != width) {
+    dimmedFor = cfg
+    dimmedWidth = width
+    dimmedRows = []
   }
+  let out: string[] = []
+  let next: Dimmed[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    const through = i >= rect.top && i < rect.top + rect.rows
+    const left = through ? rect.left : width
+    const right = through ? rect.left + rect.width : width
+    const kept = i < dimmedRows.length ? dimmedRows[i] : null
+    if (kept != null && kept.left == left && kept.right == right && kept.row == rows[i]) {
+      next.push(kept)
+      out.push(kept.out)
+      continue
+    }
+    const made = recessed(recessed(rows[i], 0, left, cfg), right, width, cfg)
+    next.push({ row: rows[i], left, right, out: made })
+    out.push(made)
+  }
+  dimmedRows = next
   return out
+}
+
+door function rest() {
+  dimmedRows = []
 }
