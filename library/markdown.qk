@@ -54,6 +54,12 @@ function flush(mut s: Stream, partial: bool): string[] {
   if (rest.length > 0) {
     line(s, wrap.plain(partial ? rest.slice(0, rest.length - utf8.pending(rest)) : rest), partial)
   }
+  if (partial && s.leaf == "paragraph") {
+    const lines = s.lines
+    s.leaf = ""
+    s.lines = []
+    paragraph(s, lines, true)
+  }
   shut(s, 0)
   return take(s)
 }
@@ -162,7 +168,7 @@ function line(mut s: Stream, raw: string, partial: bool) {
     const level = ind < 4 ? hashes(text, p) : 0
     if (level > 0) {
       shut(s, depth)
-      heading(s, level, title(text, p + level))
+      heading(s, level, title(text, p + level), partial)
       return
     }
     const f = ind < 4 ? fence.open(text.slice(pos, text.length)) : null
@@ -180,7 +186,7 @@ function line(mut s: Stream, raw: string, partial: bool) {
       const lines = s.lines
       s.leaf = ""
       s.lines = []
-      heading(s, under, lines.join("\n"))
+      heading(s, under, lines.join("\n"), false)
       return
     }
     if (ind < 4 && rule(text, p)) {
@@ -217,7 +223,7 @@ function line(mut s: Stream, raw: string, partial: bool) {
       s.leaf = ""
       s.lines = []
       if (before.length > 0) {
-        paragraph(s, before)
+        paragraph(s, before, false)
       }
       s.leaf = "table"
       s.lines = [head]
@@ -265,7 +271,7 @@ function shut(mut s: Stream, depth: int) {
   s.leaf = ""
   s.lines = []
   if (leaf == "paragraph") {
-    paragraph(s, lines)
+    paragraph(s, lines, false)
   } else if (leaf == "table") {
     table(s, lines)
   } else if (leaf == "fence") {
@@ -455,13 +461,14 @@ function code(mut s: Stream, text: string) {
   }
 }
 
-function paragraph(mut s: Stream, lines: string[]) {
-  show(s, quoted(s, paint(markdowninline.spans(lines.join("\n")), s.look.text, s.look.code, s.look.links, s.look.strike)))
+function paragraph(mut s: Stream, lines: string[], tail: bool) {
+  const text = lines.join("\n")
+  show(s, quoted(s, paint(tail ? markdowninline.draft(text) : markdowninline.spans(text), s.look.text, s.look.code, s.look.links, s.look.strike)))
 }
 
-function heading(mut s: Stream, level: int, text: string) {
+function heading(mut s: Stream, level: int, text: string, tail: bool) {
   const shape = level == 1 ? style.role("title") : style.role("heading")
-  show(s, quoted(s, paint(markdowninline.spans(text), { ...s.look.text, bold: true, italic: shape.italic, underline: shape.underline }, s.look.code, s.look.links, s.look.strike)))
+  show(s, quoted(s, paint(tail ? markdowninline.draft(text) : markdowninline.spans(text), { ...s.look.text, bold: true, italic: shape.italic, underline: shape.underline }, s.look.code, s.look.links, s.look.strike)))
   s.extra = s.look.headingGap
 }
 

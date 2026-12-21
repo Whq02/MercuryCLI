@@ -1,6 +1,6 @@
 type Span = { text: string, strong: bool, emphasis: bool, strike: bool, code: bool, link: string, image: bool }
 
-type Parse = { text: string, end: int, start: int, kinds: int[], ats: int[], ends: int[], values: int[], marks: int[], counts: int[], flags: int[], prevs: int[], nexts: int[], opened: int[], closed: int[], openers: int[], bottoms: int[], dead: int, urls: string[], last: int, runs: Map<int, int>, counted: bool }
+type Parse = { text: string, end: int, start: int, kinds: int[], ats: int[], ends: int[], values: int[], marks: int[], counts: int[], flags: int[], prevs: int[], nexts: int[], opened: int[], closed: int[], openers: int[], bottoms: int[], dead: int, urls: string[], last: int, runs: Map<int, int>, counted: bool, loose: int }
 
 type Out = { text: string, spans: Span[], pieces: string[], from: int, to: int, shape: int, id: int, href: string, em: int, strong: int, strike: int, depth: int, link: int, url: string, image: bool, shown: bool }
 
@@ -26,12 +26,47 @@ function spans(text: string): Span[] {
   return render(parse(text))
 }
 
+function draft(text: string): Span[] {
+  let p = parse(text)
+  const held = trailing(p)
+  if (held < p.end) {
+    p = parse(text.slice(0, held) + text.slice(p.end))
+  }
+  if (p.loose >= 0) {
+    let run = p.loose
+    while (run < p.end && p.text.charCodeAt(run) == 96) run += 1
+    p = parse(p.text.slice(0, p.end) + p.text.slice(p.loose, run) + p.text.slice(p.end))
+  }
+  let shut = ""
+  let d = p.nexts[0]
+  while (d >= 0) {
+    const mark = p.marks[d] & 255
+    if ((p.flags[d] & OPENS) != 0 && mark != 126) shut = String.fromCharCode(mark).repeat(p.counts[d]) + shut
+    d = p.nexts[d]
+  }
+  if (shut == "") return render(p)
+  const q = parse(p.text.slice(0, p.end) + shut + p.text.slice(p.end))
+  for (let k = 0; k < q.kinds.length; k += 1) {
+    if (q.kinds[k] == DELIMITER && q.ats[k] >= p.end && q.counts[q.values[k]] > 0) return render(p)
+  }
+  return render(q)
+}
+
+function trailing(p: Parse): int {
+  if (p.end == 0) return p.end
+  const c = p.text.charCodeAt(p.end - 1)
+  if (c != 42 && c != 95 && c != 96) return p.end
+  let i = p.end - 1
+  while (i > 0 && p.text.charCodeAt(i - 1) == c) i -= 1
+  return i > 0 && p.text.charCodeAt(i - 1) == 92 ? p.end : i
+}
+
 function parse(text: string): Parse {
   let end = text.length
   while (end > 0 && blank(text.charCodeAt(end - 1))) end -= 1
   let i = 0
   while (i < end && blank(text.charCodeAt(i))) i += 1
-  let p: Parse = { text: text, end: end, start: i, kinds: [], ats: [], ends: [], values: [], marks: [0], counts: [0], flags: [0], prevs: [-1], nexts: [-1], opened: [0], closed: [0], openers: [], bottoms: [], dead: 0, urls: [], last: 0, runs: new Map(), counted: false }
+  let p: Parse = { text: text, end: end, start: i, kinds: [], ats: [], ends: [], values: [], marks: [0], counts: [0], flags: [0], prevs: [-1], nexts: [-1], opened: [0], closed: [0], openers: [], bottoms: [], dead: 0, urls: [], last: 0, runs: new Map(), counted: false, loose: -1 }
   let pathEnd = 0
   while (i < end) {
     switch (text.charCodeAt(i)) {
@@ -60,7 +95,7 @@ function parse(text: string): Parse {
         i += 1
     }
   }
-  emphasis(p, 0)
+  pair(p, 0)
   return p
 }
 
@@ -126,7 +161,10 @@ function code(mut p: Parse, i: int): int {
   if (!p.counted) count(p)
   const last = p.runs.get(j - i)
   if (last == null) return j
-  if (last < j) return j
+  if (last < j) {
+    if (p.loose < 0) p.loose = i
+    return j
+  }
   let k = j
   while (k < p.end) {
     if (s.charCodeAt(k) == 96) {
@@ -513,6 +551,13 @@ function trim(s: string, from: int, to: int): int {
 }
 
 function emphasis(mut p: Parse, bottom: int) {
+  if (p.nexts[bottom] < 0) return
+  pair(p, bottom)
+  p.nexts[bottom] = -1
+  p.last = bottom
+}
+
+function pair(mut p: Parse, bottom: int) {
   let c = p.nexts[bottom]
   if (c < 0) return
   let floors = [bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom]
@@ -534,8 +579,6 @@ function emphasis(mut p: Parse, bottom: int) {
       }
     }
   }
-  p.nexts[bottom] = -1
-  p.last = bottom
 }
 
 function mates(p: Parse, o: int, c: int): bool {
