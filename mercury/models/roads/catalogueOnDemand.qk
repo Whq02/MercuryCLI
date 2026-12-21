@@ -1,11 +1,46 @@
-const KEYED_CATALOGUE_FAMILIES = ["anthropic", "openai", "openrouter", "gemini", "huggingface", "moonshot", "xai", "meta", "zai", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "openai-compat"]
+const LISTS_OF_THEIR_OWN = ["qwen", "devin", "openai-compat"]
 
-function isKeyedCatalogueFamily(family: string): bool {
-  return KEYED_CATALOGUE_FAMILIES.includes(family)
+function keyedCatalogueFamilies(): string[] {
+  return [...laneList.LANES.map(each => each.lane), ...LISTS_OF_THEIR_OWN]
 }
 
-function nothingUsable(models: int, lastError: string | null): bool {
-  return models == 0 && lastError != null
+function isKeyedCatalogueFamily(family: string): bool {
+  return keyedCatalogueFamilies().includes(family)
+}
+
+type HeldList = { models: int, lastError: string | null }
+
+function heldOf(models: int, lastError: string | null): HeldList {
+  return { models, lastError }
+}
+
+function heldList(family: string): HeldList | null uses files, shell, secrets {
+  switch (family) {
+    case "openrouter": {
+      const account = openrouterAccounts.resolveOpenrouterAccount()
+      const cached = account == null ? null : openrouterCatalogue.getCachedOpenrouterCatalogue(account.keySource)
+      return cached == null ? null : heldOf(cached.models.length, cached.lastError)
+    }
+    case "openai": {
+      const account = openaiCatalogue.resolveOpenaiAccount()
+      const cached = account == null ? null : openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
+      return cached == null ? null : heldOf(cached.models.length, cached.lastError)
+    }
+    case "qwen": {
+      const cached = qwenCatalogue.held()
+      return cached == null ? null : heldOf(cached.models.length, cached.lastError)
+    }
+    case "devin": {
+      const cached = devinCatalogue.getCachedDevinCatalogue()
+      return cached == null ? null : heldOf(cached.models.length, cached.lastError)
+    }
+    case "gemini": {
+      const cached = geminiCatalogue.held()
+      return cached == null ? null : heldOf(cached.models.length, cached.lastError)
+    }
+  }
+  const cached = compatRoadCatalogue.getCached(family)
+  return cached == null ? null : heldOf(cached.models.length, cached.lastError)
 }
 
 function readCatalogueIfPending(family: string, force: bool): bool uses files, shell, network, clock, random, screen, secrets {
@@ -14,10 +49,12 @@ function readCatalogueIfPending(family: string, force: bool): bool uses files, s
   }
   if (family == "anthropic") {
     anthropicCatalogue.primed()
-    if (!catalogueGate.catalogueTrafficVerdict(family).allowed) {
-      return false
-    }
-    const now = clock.now()
+  }
+  if (!catalogueGate.catalogueTrafficVerdict(family).allowed) {
+    return false
+  }
+  const now = clock.now()
+  if (family == "anthropic") {
     let read = false
     for (const door of anthropicCatalogue.anthropicDoors()) {
       if (force || anthropicCatalogue.wanted(door, now)) {
@@ -27,86 +64,42 @@ function readCatalogueIfPending(family: string, force: bool): bool uses files, s
     }
     return read
   }
-  if (family == "openrouter") {
-    const account = openrouterAccounts.resolveOpenrouterAccount()
-    if (account == null || !catalogueGate.catalogueTrafficVerdict(family).allowed) {
-      return false
-    }
-    const cached = openrouterCatalogue.getCachedOpenrouterCatalogue(account.keySource)
-    if (!force && cached != null && !nothingUsable(cached.models.length, cached.lastError)) {
-      return false
-    }
-    openrouterCatalogue.refreshOpenrouterCatalogue(account.keySource, force, clock.now())
-    return true
+  const held = family == "qwen" && qwenCatalogue.getCachedQwenCatalogue() == null ? null : heldList(family)
+  if (!force && held != null && (held.models > 0 || held.lastError == null)) {
+    return false
   }
-  if (family == "qwen") {
-    if (!catalogueGate.catalogueTrafficVerdict(family).allowed) {
-      return false
+  switch (family) {
+    case "openai-compat":
+      compatCatalogue.refreshCompatCatalogues(force, null, now)
+      return true
+    case "openrouter": {
+      const account = openrouterAccounts.resolveOpenrouterAccount()
+      if (account == null) return false
+      openrouterCatalogue.refreshOpenrouterCatalogue(account.keySource, force, now)
+      return true
     }
-    const cached = qwenCatalogue.getCachedQwenCatalogue()
-    if (!force && cached != null && !nothingUsable(cached.models.length, cached.lastError)) {
-      return false
+    case "openai": {
+      const account = openaiCatalogue.resolveOpenaiAccount()
+      if (account == null) return false
+      openaiCatalogue.refreshOpenaiCatalogue(account.kind, force, now)
+      return true
     }
-    qwenCatalogue.refreshQwenCatalogue(force, clock.now())
-    return true
+    case "qwen":
+      qwenCatalogue.refreshQwenCatalogue(force, now)
+      return true
+    case "devin":
+      return devinCatalogue.refreshDevinCatalogue(force) != null
+    case "gemini":
+      geminiCatalogue.refreshGeminiCatalogue(force, now)
+      return true
   }
-  if (family == "openai-compat") {
-    if (!catalogueGate.catalogueTrafficVerdict(family).allowed) {
-      return false
-    }
-    compatCatalogue.refreshCompatCatalogues(force, null, clock.now())
-    return true
-  }
-  if (compatChatCallModel.road(family) != null) {
-    if (!catalogueGate.catalogueTrafficVerdict(family).allowed) {
-      return false
-    }
-    const cached = compatRoadCatalogue.getCached(family)
-    if (!force && cached != null && !nothingUsable(cached.models.length, cached.lastError)) {
-      return false
-    }
-    compatRoadCatalogue.refresh(family, force, clock.now())
-    return true
-  }
-  if (family == "openai") {
-    const account = openaiCatalogue.resolveOpenaiAccount()
-    if (account == null || !catalogueGate.catalogueTrafficVerdict(family).allowed) {
-      return false
-    }
-    const cached = openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
-    if (!force && cached != null && !nothingUsable(cached.models.length, cached.lastError)) {
-      return false
-    }
-    openaiCatalogue.refreshOpenaiCatalogue(account.kind, force, clock.now())
-    return true
-  }
-  if (family == "devin") {
-    if (!catalogueGate.catalogueTrafficVerdict(family).allowed) {
-      return false
-    }
-    const cached = devinCatalogue.getCachedDevinCatalogue()
-    if (!force && cached != null && !nothingUsable(cached.models.length, cached.lastError)) {
-      return false
-    }
-    return devinCatalogue.refreshDevinCatalogue(force) != null
-  }
-  if (family == "gemini") {
-    if (!catalogueGate.catalogueTrafficVerdict(family).allowed) {
-      return false
-    }
-    const cached = geminiCatalogue.held()
-    if (!force && cached != null && !nothingUsable(cached.models.length, cached.lastError)) {
-      return false
-    }
-    geminiCatalogue.refreshGeminiCatalogue(force, clock.now())
-    return true
-  }
-  return false
+  compatRoadCatalogue.refresh(family, force, now)
+  return true
 }
 
 function readCataloguesForOtherFamilies(home: string | null): string[] uses files, shell, network, clock, random, screen, secrets {
   let read: string[] = []
-  for (const family of KEYED_CATALOGUE_FAMILIES) {
+  for (const family of keyedCatalogueFamilies()) {
     if (family == home) {
       continue
     }
