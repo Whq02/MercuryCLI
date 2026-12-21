@@ -4,7 +4,7 @@ type ConcourseTagOutcome = { outcome: "applied" | "noop" | "refused", reason: ""
 
 type ConcourseFocusOutcome = { outcome: "applied" | "noop" | "refused", runnerId: string, cleared: string[], reason: "" | "already-focused" | "not-focused" | "unknown-session" }
 
-type TitleOutcome = { outcome: "applied" | "noop" | "refused", detail: string }
+type TitleOutcome = { outcome: "applied" | "noop" | "refused", title: string, detail: string }
 
 function liveRecordOf(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>, sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null {
   return workers.values().find(r => r.sessionId == sessionId && r.endedAt == null)
@@ -185,13 +185,13 @@ function blurConcourseSession(sessionId: string, by: string): ConcourseFocusOutc
 
 function setConcourseSessionTitle(sessionId: string, rawTitle: string, source: "operator" | "minted"): TitleOutcome uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
   const cleaned = unicodeSanitization.partiallySanitizeUnicode(rawTitle) catch {
-    return { outcome: "refused", detail: "a title needs words" }
+    return { outcome: "refused", title: "", detail: "a title needs words" }
   }
   const title = jsSpace.collapse(cleaned).trim().slice(0, 200)
   if (title.length == 0) {
-    return { outcome: "refused", detail: "a title needs words" }
+    return { outcome: "refused", title: "", detail: "a title needs words" }
   }
-  let out: TitleOutcome = { outcome: "refused", detail: "unknown-session: no live worker record owns this session" }
+  let out: TitleOutcome = { outcome: "refused", title: "", detail: "unknown-session: no live worker record owns this session" }
   const now = clock.now()
   concourseStore.updateConcourseWorkers(held => {
     let workers = held
@@ -202,17 +202,17 @@ function setConcourseSessionTitle(sessionId: string, rawTitle: string, source: "
     let rec = found
     if (source == "minted") {
       if (rec.titleMintedAt != null) {
-        out = { outcome: "noop", detail: "minted once already \u{2014} the mint never runs twice" }
+        out = { outcome: "noop", title: "", detail: "minted once already \u{2014} the mint never runs twice" }
         return workers
       }
       if ((rec.title ?? "").trim().length > 0) {
-        out = { outcome: "noop", detail: "a title already stands \u{2014} the mint fills empty titles only" }
+        out = { outcome: "noop", title: "", detail: "a title already stands \u{2014} the mint fills empty titles only" }
         return workers
       }
       rec = { ...rec, titleMintedAt: now }
     }
     workers.set(rec.runnerId, { ...rec, title, titleSource: source })
-    out = { outcome: "applied", detail: "" }
+    out = { outcome: "applied", title, detail: "" }
     return workers
   })
   return out

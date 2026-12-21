@@ -14,7 +14,7 @@ Open `/appearance`. Select a theme. Then press `↵`.
 | `Oasis dark` (2) | the same colours on the Oasis background |
 | `Black and white` (3) | no colours. The terminal keeps its own background. |
 
-`/appearance accent #3388ff` changes the accent colour, and `/appearance accent reset` goes back. In `/appearance`, `ctrl+t` turns the colours of code off.
+`/appearance accent #3388ff` changes the accent colour until you close Mercury. `/appearance accent reset` goes back. In `/appearance`, `ctrl+t` turns the colours of code off.
 
 Mercury uses 24-bit colours if your terminal reports them. If the colours are incorrect, set the environment variable `MERCURY_TRUECOLOR` to `1` to force them.
 
@@ -32,7 +32,7 @@ When a turn ends while you are in a different window, Mercury rings the bell of 
 
 ## Stop the motion
 
-Open `/config`, type `motion` and change the row `Motion`. You can also press `m` in `/appearance`. With `reduced`, only the progress moves. With `auto`, Mercury reduces the motion itself when the computer has no time for it.
+Open `/config`, type `motion` and change the row `Motion`. You can also press `m` in `/appearance`. With `reduced`, only the progress moves. With `off`, nothing moves. With `auto`, Mercury reduces the motion itself when the computer has no time for it.
 
 For a screen reader, set the environment variable `MERCURY_ACCESSIBILITY` to `1` before you start Mercury. The cursor then stays visible.
 

@@ -39,6 +39,13 @@ function microphonePermissionHint(): string uses files {
   return "check the operating system microphone permission for your terminal"
 }
 
+function openFault(said: string): string uses files {
+  if (files.system() == "linux" && said.includes("libasound")) {
+    return "voice needs the package libasound2 (Debian, Ubuntu) or alsa-lib (Fedora): install it, then type /voice again"
+  }
+  return `the microphone could not be opened (${said}) \u{2014} ${microphonePermissionHint()}`
+}
+
 door function opened(): int {
   started += 1
   recordings.set(started, { began: clock.awake(), bytes: 0, silent: true, stderr: "", ending: "record", ended: false, waiter: 0, autoStopped: false })
@@ -208,7 +215,7 @@ function stop(handle: CaptureHandle): CaptureResult uses files, clock fails Capt
     fail CaptureError { message: "the take was cancelled \u{2014} nothing to stop" }
   }
   if (!r.stderr.startsWith("ready\n") && r.stderr.trim() != "") {
-    fail CaptureError { message: `the microphone could not be opened (${r.stderr.trim()}) \u{2014} ${microphonePermissionHint()}` }
+    fail CaptureError { message: openFault(r.stderr.trim()) }
   }
   let errors = NO_STREAM_ERRORS
   if (r.stderr.startsWith("ready\n")) {

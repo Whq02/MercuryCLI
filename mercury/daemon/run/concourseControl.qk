@@ -105,6 +105,18 @@ door function replayLater(folder: string, denied: bool): int uses files, shell, 
   return jobs.kept(spawn replayed(folder, denied))
 }
 
+function keepTitle(rec: concourseRecord.ConcourseWorkerRecordV1, title: string) uses files, shell, screen, clock, random {
+  if (runnerConnection.connectionOf(rec.runnerId) != null && !runnerConnection.closed(rec.runnerId)) {
+    runnerConnection.notify(rec.runnerId, sessionVerbs.runnerName("setTitle"), { kind: "map", map: { session_id: jsonvalue.text(rec.sessionId), title: jsonvalue.text(title) } })
+    return
+  }
+  const record = revive.concourseTranscriptPath(rec)
+  if (record == null || !folders.exists(record)) {
+    return
+  }
+  sessionListings.saveCustomTitle(record, title, clock.now())
+}
+
 function concourseControl(action: string, sessionId: string, by: string, raw: Map<string, json.Value>): ControlResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
   if (action == sessionVerbs.daemonAction("windowLeaves")) {
     owner.windowLeaves(by, protocol.text(raw, "showing"))
@@ -163,6 +175,9 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
   }
   if (action == sessionVerbs.daemonAction("setTitle")) {
     const titled = concourseFocus.setConcourseSessionTitle(sessionId, protocol.text(raw, "title").slice(0, 200), protocol.text(raw, "titleSource") == "minted" ? "minted" : "operator")
+    if (titled.outcome == "applied") {
+      keepTitle(rec, titled.title)
+    }
     return { outcome: titled.outcome, detail: titled.detail }
   }
   if (action == sessionVerbs.daemonAction("focus") || action == sessionVerbs.daemonAction("blur")) {
