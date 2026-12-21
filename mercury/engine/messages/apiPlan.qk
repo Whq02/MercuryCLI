@@ -421,9 +421,22 @@ function stripImagesRefusedByStamp(history: dialog.Turn[]): dialog.Turn[] {
   return out
 }
 
+function asRecorded(history: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (const turn of history) {
+    const at = out.length - 1
+    if (turn.role == "user" && at >= 0 && out[at].role == "user") {
+      out[at] = { ...out[at], parts: out[at].parts.concat(turn.parts) }
+    } else {
+      out.push(turn)
+    }
+  }
+  return out
+}
+
 function projectForFamily(history: dialog.Turn[]): dialog.Turn[] {
   let out: dialog.Turn[] = []
-  for (const turn of planned(stripImagesRefusedByStamp(history))) {
+  for (const turn of asRecorded(planned(stripImagesRefusedByStamp(history)))) {
     if (turn.role != "user") {
       out.push(turn)
       continue
