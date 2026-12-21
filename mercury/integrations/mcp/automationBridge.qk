@@ -161,8 +161,7 @@ function open(o: Options, opening: Opening) : string uses files, shell, screen, 
   if (opening.asks) {
     peer.onRequest(p, "permission/request", _asked => denied())
   }
-  const command = `cd ${shellQuote.quote([o.cwd])} && exec ${shellQuote.quote(argvOf(o, opening))}`
-  started(key, p, command, hostEnv.hostEnv("own"))
+  started(key, p, argvOf(o, opening), o.cwd, hostEnv.hostEnv("own"))
   let host: Map<string, json.Value> = new Map()
   host.set("name", jsonvalue.text(opening.host))
   host.set("version", jsonvalue.text("1"))
@@ -201,12 +200,12 @@ function exitWords(key: string, fallback: string): string {
   return c != null && c.exit != "" ? c.exit : fallback
 }
 
-door function started(key: string, p: int, command: string, env: Map<string, string>) uses files, shell, screen, network, clock, random, secrets {
-  jobs.kept(spawn pump(key, p, command, env))
+door function started(key: string, p: int, argv: string[], cwd: string, env: Map<string, string>) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn pump(key, p, argv, cwd, env))
 }
 
-function pump(key: string, p: int, command: string, env: Map<string, string>): int uses files, shell, screen, network, clock, random, secrets {
-  const child = shell.start(command, { env, secrets: true }) catch {
+function pump(key: string, p: int, argv: string[], cwd: string, env: Map<string, string>): int uses files, shell, screen, network, clock, random, secrets {
+  const child = shell.start(argv, { cwd, env, secrets: true }) catch {
     peer.deliver(p, peer.finish(p, "the session process did not start"))
     exited(key, "the session process did not start")
     return -1

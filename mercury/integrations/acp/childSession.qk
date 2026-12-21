@@ -175,12 +175,11 @@ function spawnChild(key: string, opts: SpawnChildOptions) uses files, shell, scr
   peer.onRequest(p, "terminal/wait_for_exit", asked => attach.onEditorDoor(key, p, asked.id, "terminal/wait_for_exit", asked.params))
   peer.onRequest(p, "terminal/kill", asked => attach.onEditorDoor(key, p, asked.id, "terminal/kill", asked.params))
   peer.onRequest(p, "terminal/release", asked => attach.onEditorDoor(key, p, asked.id, "terminal/release", asked.params))
-  const command = `cd ${shellQuote.quote([opts.cwd])} && exec ${shellQuote.quote(argvOf(opts))}`
-  started(key, p, command, envOf(opts), capabilitiesOf(opts))
+  started(key, p, argvOf(opts), opts.cwd, envOf(opts), capabilitiesOf(opts))
 }
 
-door function started(key: string, p: int, command: string, env: Map<string, string>, capabilities: json.Value) uses files, shell, screen, network, clock, random, secrets {
-  jobs.kept(spawn pump(key, p, command, env))
+door function started(key: string, p: int, argv: string[], cwd: string, env: Map<string, string>, capabilities: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn pump(key, p, argv, cwd, env))
   jobs.kept(spawn initialize(key, p, capabilities))
 }
 
@@ -258,8 +257,8 @@ door function claimName(key: string, sessionId: string): bool {
   return true
 }
 
-function pump(key: string, p: int, command: string, env: Map<string, string>): int uses files, shell, screen, network, clock, random, secrets {
-  const child = shell.start(command, { env, secrets: true }) catch {
+function pump(key: string, p: int, argv: string[], cwd: string, env: Map<string, string>): int uses files, shell, screen, network, clock, random, secrets {
+  const child = shell.start(argv, { cwd, env, secrets: true }) catch {
     peer.deliver(p, peer.finish(p, "the session process did not start"))
     exited(key, -1)
     return -1
