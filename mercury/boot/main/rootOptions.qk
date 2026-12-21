@@ -28,6 +28,7 @@ const OPTIONS: commandLine.Option[] = [
   { flags: "-c, --continue", words: "Continue the last conversation of this folder" },
   { flags: "-r, --resume [value]", words: "Resume a conversation with its id or title. Without a value, select one from a list" },
   { flags: "--fork", words: "With --continue or --resume, continue in a copy with a new id" },
+  { flags: "--pr [value]", words: "Resume a session that opened a pull request (its number, its GitHub address, or picker)" },
   { flags: "--draft <text>", words: "Put this text in the composer", hidden: true },
   { flags: "--ephemeral", words: "Do not keep the run on disk: no transcript, no history row and no note for the next session" },
   { flags: "--restore-files <user-message-id>", words: "Put the files back to their state at this user message", hidden: true },

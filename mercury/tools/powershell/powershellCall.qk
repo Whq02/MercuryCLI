@@ -267,7 +267,8 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
     }
   } catch (e: NotFound | Denied) {
   }
-  let out = text.trimEnd()
+  const unlinked = gitOperationTracking.trackGitOperations(p.command, code, text)
+  let out = unlinked == "" ? text.trimEnd() : `${text.trimEnd()}\n${unlinked}`
   const redactor = redactSecrets.createShellResultRedactor()
   const filtered = outputFilter.applyShellOutputFilter(redactSecrets.redactShellResult(redactor, out), p.id, spilled ? p.output : null)
   out = filtered.today

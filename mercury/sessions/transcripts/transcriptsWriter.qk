@@ -425,6 +425,16 @@ function messagesOf(mut tail: Tail, turns: dialog.Turn[], now: int, mut out: str
   tail.source = chain.source
 }
 
+function prLinked(mut tail: Tail, link: transcriptEntries.PrLink, now: int): string uses random {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("sessionId", tail.sessionId)
+  fields.set("prNumber", link.number)
+  fields.set("prUrl", link.url)
+  fields.set("prRepository", link.repository)
+  fields.set("timestamp", dates.format(now) ?? "")
+  return encoded(tail, meta("pr-link", fields), now)
+}
+
 function savesInput(id: string | null, parts: dialog.Part[]): bool {
   return id != null && id != "" && parts.length > 0
 }
@@ -584,6 +594,8 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       fields.set("rules", json.parse(json.stringify(note.rules)))
       fields.set("sessionId", tail.sessionId)
       out.push(encoded(tail, meta("rules", fields), now))
+    case "prLink":
+      out.push(prLinked(tail, note.link, now))
     case "restamp":
       if (note.lastPrompt != "") {
         let fields: Map<string, json.Value> = new Map()
@@ -602,6 +614,10 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
         fields.set("agentName", note.agentName)
         fields.set("sessionId", tail.sessionId)
         out.push(encoded(tail, meta("agent-name", fields), now))
+      }
+      const link = note.link
+      if (link != null) {
+        out.push(prLinked(tail, link, now))
       }
     case "fileHistory":
       let fields: Map<string, json.Value> = new Map()
@@ -926,6 +942,10 @@ function named(kept: Kept, at: int, name: string): bool uses files, screen, shel
 
 function saveSessionBrief(record: string, field: "brief" | "briefAdd", brief: string | null): bool uses files, shell, clock, random {
   return kept(record, `{"kind":"brief","field":"${field}","text":${brief == null ? "null" : json.stringify(brief)}}`)
+}
+
+function linkSessionToPr(record: string, link: transcriptEntries.PrLink): bool uses files, shell, clock, random {
+  return kept(record, `{"kind":"prLink","link":${json.stringify(link)}}`)
 }
 
 function saveSwitch(record: string, name: string, on: bool): bool uses files, shell, clock, random {
@@ -1289,6 +1309,7 @@ function restamp(record: string, now: int) uses files, shell, clock, random {
   let lastPrompt: string | null = null
   let title: string | null = null
   let agentName: string | null = null
+  let link: transcriptEntries.PrLink | null = null
   const read = activeLines(record, line => {
     if (lastPrompt == null && line.includes("\"metaKind\":\"last-prompt\"")) {
       lastPrompt = sessionStoragePortable.extractLastJsonStringField(line, "lastPrompt") ?? ""
@@ -1299,15 +1320,22 @@ function restamp(record: string, now: int) uses files, shell, clock, random {
     if (agentName == null && line.includes("\"metaKind\":\"agent-name\"")) {
       agentName = sessionStoragePortable.extractLastJsonStringField(line, "agentName") ?? ""
     }
-    return lastPrompt != null && title != null && agentName != null
+    if (link == null && line.includes("\"metaKind\":\"pr-link\"")) {
+      const fields = wirecore.at(wirecore.at(wirecore.parse(line), "payload"), "fields")
+      link = { number: wirecore.number(fields, "prNumber"), url: wirecore.text(fields, "prUrl"), repository: wirecore.text(fields, "prRepository") }
+    }
+    return lastPrompt != null && title != null && agentName != null && link != null
   })
-  if (!read || (lastPrompt ?? "") == "" && (title ?? "") == "" && (agentName ?? "") == "") {
+  if (!read || (lastPrompt ?? "") == "" && (title ?? "") == "" && (agentName ?? "") == "" && link == null) {
     return
   }
   let out: string[] = [`{"kind":"restamp","at":${now}`]
   text("lastPrompt", lastPrompt ?? "", out)
   text("title", title ?? "", out)
   text("agentName", agentName ?? "", out)
+  if (link != null) {
+    out.push(`,"link":${json.stringify(link)}`)
+  }
   out.push("}")
   kept(record, out.join(""))
 }

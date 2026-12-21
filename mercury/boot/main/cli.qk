@@ -1,6 +1,6 @@
 const RUN_OUTPUT_OPTIONS = ["--format", "--input", "--partial"]
 
-const INTERACTIVE_BOOT_OPTIONS = ["--chat", "--concourse-off", "--concourse-on", "--multiplex"]
+const INTERACTIVE_BOOT_OPTIONS = ["--chat", "--concourse-off", "--concourse-on", "--multiplex", "--pr"]
 
 function versionLine(): string {
   return `Mercury ${product.MERCURY_VERSION}`

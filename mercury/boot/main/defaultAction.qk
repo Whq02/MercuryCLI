@@ -113,7 +113,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   }
   const chooser = resumed.chooser
   if (chooser != null) {
-    const picked = ResumeSession.ResumeSession(chooser)
+    const picked = ResumeSession.ResumeSession(chooser, opts.has("pr") ? ResumeSession.prAsked(commandLine.text(opts, "pr") ?? "") : null)
     if (picked == null) {
       return 1
     }
@@ -310,8 +310,14 @@ function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: boo
     }
     return { record: last.path, refusal: "", status: 0, chooser: null }
   }
+  if (opts.has("pr") && headless) {
+    return { record: "", refusal: `--pr opens the session picker, which needs a terminal: name the session with ${product.binaryName()} run --resume`, status: 2 }
+  }
+  if (opts.has("pr") && ResumeSession.prAsked(commandLine.text(opts, "pr") ?? "") == null) {
+    return { record: "", refusal: `--pr takes the number or the GitHub address of a pull request: ${json.stringify(commandLine.text(opts, "pr") ?? "")} is neither`, status: 2 }
+  }
   if (!opts.has("resume")) {
-    return { record: "", refusal: "", status: 0, chooser: null }
+    return { record: "", refusal: "", status: 0, chooser: opts.has("pr") ? "" : null }
   }
   const given = commandLine.text(opts, "resume") ?? ""
   if (runMode || headless) {

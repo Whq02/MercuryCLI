@@ -8,6 +8,10 @@ const HELD = 30
 
 const PASTE = 1048576
 
+const PR_ADDRESS = regex.compile("github\\.com/([\\w.-]+/[\\w.-]+)/pull/(\\d+)", "")
+
+type PrAsked = { number: int, repository: string }
+
 type Resume = {
   browser: SessionBrowser.Browser | null,
   allStatLogs: transcriptEntries.SessionListing[],
@@ -17,6 +21,7 @@ type Resume = {
   showAllProjects: bool,
   worktreePaths: string[],
   initialQuery: string,
+  pr: PrAsked | null,
   notice: string | null,
   preview: SessionPreview.Preview | null,
   reader: keys.Reader,
@@ -29,8 +34,31 @@ type Resume = {
   done: bool
 }
 
-function resumable(logs: transcriptEntries.SessionListing[]): transcriptEntries.SessionListing[] {
-  return logs.filter(log => !log.isSidechain)
+function prAsked(value: string): PrAsked | null {
+  const text = value.trim()
+  if (text == "") {
+    return { number: 0, repository: "" }
+  }
+  const address = regex.find(PR_ADDRESS, text, 0)
+  const digits = address == null ? (text.startsWith("#") ? text.slice(1) : text) : regex.group(address, text, 2) ?? ""
+  const number = parseInt(digits, 10) ?? 0
+  return number > 0 && `${number}` == digits ? { number, repository: address == null ? "" : regex.group(address, text, 1) ?? "" } : null
+}
+
+function matchesPr(log: transcriptEntries.SessionListing, pr: PrAsked | null): bool {
+  if (pr == null) {
+    return true
+  }
+  return log.prNumber != null && (pr.number == 0 || log.prNumber == pr.number) && (pr.repository == "" || (log.prRepository ?? "").toLowerCase() == pr.repository.toLowerCase())
+}
+
+function resumable(logs: transcriptEntries.SessionListing[], pr: PrAsked | null): transcriptEntries.SessionListing[] {
+  return logs.filter(log => !log.isSidechain && matchesPr(log, pr))
+}
+
+function nothingFound(pr: PrAsked | null): string {
+  const found = pr == null ? "No conversations to resume." : pr.number == 0 ? "No session of this project opened a pull request." : `No session of this project opened pull request #${pr.number}.`
+  return `${found} Press ctrl+c to exit and start fresh.`
 }
 
 function load(mut r: Resume, nowMs: int) uses files, shell, screen, clock {
@@ -38,7 +66,13 @@ function load(mut r: Resume, nowMs: int) uses files, shell, screen, clock {
   r.allStatLogs = page.allStatLogs
   r.nextIndex = page.nextIndex
   r.readFailures = page.readFailures
-  const logs = resumable(page.logs)
+  let logs = resumable(page.logs, r.pr)
+  if (r.pr != null) {
+    const rest = sessionListings.enrichSessionListings(r.allStatLogs, r.nextIndex, r.allStatLogs.length, nowMs)
+    r.nextIndex = rest.nextIndex
+    r.readFailures = sessionListings.mergeSessionReadFailures(r.readFailures, rest.readFailures)
+    logs = transcriptEntries.sortSessionListings(logs.concat(resumable(rest.logs, r.pr)))
+  }
   r.browser = logs.length == 0 ? null : SessionBrowser.start(logs, screen.rows(), r.showAllProjects, true, r.initialQuery)
 }
 
@@ -50,7 +84,7 @@ function loadMore(mut r: Resume, count: int, nowMs: int) uses files, clock {
   const batch = sessionListings.enrichSessionListings(r.allStatLogs, r.nextIndex, count > 0 ? count : LOAD_MORE_BATCH, nowMs)
   r.nextIndex = batch.nextIndex
   r.readFailures = sessionListings.mergeSessionReadFailures(r.readFailures, batch.readFailures)
-  const more = resumable(batch.logs)
+  const more = resumable(batch.logs, r.pr)
   if (more.length > 0) {
     let b = browser
     b.logs = transcriptEntries.sortSessionListings([...b.logs, ...more])
@@ -146,7 +180,7 @@ function paint(mut r: Resume, nowMs: int) uses files, shell, screen {
         lines.push(" " + color.paint(line, t.warning))
       }
     }
-    lines.push(" No conversations to resume. Press ctrl+c to exit and start fresh.")
+    lines.push(` ${nothingFound(r.pr)}`)
   } else {
     if (notice != null) {
       for (const line of wrap.lines(notice, max(1, cols - 2))) {
@@ -176,7 +210,7 @@ function paint(mut r: Resume, nowMs: int) uses files, shell, screen {
   r.previous = next
 }
 
-function ResumeSession(initialQuery: string): string | null uses files, shell, screen, clock, random {
+function ResumeSession(initialQuery: string, pr: PrAsked | null): string | null uses files, shell, screen, clock, random {
   if (!screen.isTerminal() || !oasisBg.openTerminal(shutdownRestoration.cleanupTerminalModes())) {
     return null
   }
@@ -194,6 +228,7 @@ function ResumeSession(initialQuery: string): string | null uses files, shell, s
     showAllProjects: false,
     worktreePaths: worktreePaths.getWorktreePaths(cwd),
     initialQuery,
+    pr,
     notice: null,
     preview: null,
     reader: keys.start(PASTE),

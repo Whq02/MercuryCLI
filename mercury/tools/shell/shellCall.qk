@@ -282,6 +282,10 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   if (login != null) {
     own.push(resultBlock.same(login))
   }
+  const unlinked = gitOperationTracking.trackGitOperations(p.command, code, stdout)
+  if (unlinked != "") {
+    own.push(resultBlock.same(unlinked))
+  }
   if (task.killedBy == "timeout") {
     own.push(shellResultWords.SLEEP)
   }

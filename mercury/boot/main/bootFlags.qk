@@ -2,6 +2,9 @@ function refuseResumeClashes(opts: Map<string, string[]>, runMode: bool): string
   if (commandLine.on(opts, "continue") && commandLine.on(opts, "resume")) {
     return "--continue and --resume name two different sessions \u{2014} give exactly one"
   }
+  if (commandLine.on(opts, "continue") && opts.has("pr")) {
+    return "--continue and --pr name two different sessions \u{2014} give exactly one"
+  }
   if (commandLine.on(opts, "fork") && !runMode) {
     return `--fork requires ${product.binaryName()} run: a managed resume continues the session as itself`
   }

@@ -64,6 +64,17 @@ function whole(text: string): int {
   return value
 }
 
+function trackGitOperations(command: string, code: int, output: string): string uses files, shell, clock, random {
+  const asked = code == 0 ? regex.find(PR_COMMAND, command, 0) : null
+  const url = asked != null && regex.group(asked, command, 1) == "create" ? regex.find(GITHUB_PULL_URL, output, 0) : null
+  const record = transcriptsPaths.getTranscriptPathForSession(processState.getSessionId())
+  if (url == null || record == null) {
+    return ""
+  }
+  const link: transcriptEntries.PrLink = { number: whole(regex.group(url, output, 2) ?? ""), url: output.slice(url.start, url.end), repository: regex.group(url, output, 1) ?? "" }
+  return transcriptsWriter.linkSessionToPr(record, link) ? "" : "the pull request link could not be saved, so this session will not show it"
+}
+
 function detectGitOperation(command: string, output: string): GitOperationDetection {
   let detection: GitOperationDetection = { commit: null, push: null, branch: null, pr: null }
   if (!command.includes("git") && !command.includes("gh")) {
