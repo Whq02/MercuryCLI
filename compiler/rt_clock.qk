@@ -9,6 +9,10 @@ function sleep(h: block, ms: number): int {
   return 0
 }
 
+function mark(h: block): int {
+  return rt_os.running(h) / 1000000
+}
+
 function deadline(h: block, limit: number): int {
   return rt_os.steady(h) + limit * 1000000
 }

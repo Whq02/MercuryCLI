@@ -7,6 +7,7 @@ const VOID = 6
 const SHOWN = 7
 const HALF = 8
 const SINGLE = 9
+const MARK = 10
 const LIST = -1
 const MAP = -2
 const OPTIONAL = -3
@@ -21,7 +22,7 @@ const SECRETS = ["secrets.Exposed", "secrets.Denied"]
 type Signature = { params: int[], result: int, doors: string[], failures: int[] }
 
 function open(mut t: schema.Tree) {
-  for (const name of ["", syntax.INT, syntax.FLOAT, syntax.BOOL, syntax.STRING, syntax.NONE, syntax.VOID, layout.SHOWN, syntax.HALF, syntax.SINGLE]) {
+  for (const name of ["", syntax.INT, syntax.FLOAT, syntax.BOOL, syntax.STRING, syntax.NONE, syntax.VOID, layout.SHOWN, syntax.HALF, syntax.SINGLE, syntax.MARK]) {
     const made = t.types.length
     t.types.push(name)
     t.typeIds.set(name, made)
@@ -33,7 +34,7 @@ function open(mut t: schema.Tree) {
     t.nulls.push(made)
     t.unions.push(false)
   }
-  for (let i = 0; i <= SINGLE; i += 1) {
+  for (let i = 0; i <= MARK; i += 1) {
     if (i != NONE) {
       t.nulls[i] = add(t, syntax.optional(t.types[i]), i == 0 ? NAMED : OPTIONAL, i == 0 ? -1 : i, -1, -1)
     }
@@ -163,7 +164,7 @@ function real(x: int): bool {
 }
 
 function scalar(x: int): bool {
-  return x == INT || x == BOOL || real(x)
+  return x == INT || x == BOOL || x == MARK || real(x)
 }
 
 function heap(x: int): bool {
@@ -175,7 +176,7 @@ function absent(t: schema.Tree, x: int): bool {
 }
 
 function primitive(x: int): bool {
-  return x >= INT && x <= VOID || x == HALF || x == SINGLE
+  return x >= INT && x <= VOID || x == HALF || x == SINGLE || x == MARK
 }
 
 function quoted(t: schema.Tree, x: int): bool {

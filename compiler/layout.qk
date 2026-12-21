@@ -137,6 +137,7 @@ function doors(): string[] {
     "44 network.listen.timed(string): int raise rt_netfail.serving pair scalar issues",
     "22 network.connect(string, int): int raise rt_netfail.reaching last pair scalar issues",
     "46 clock.ticks(): int scalar quiet",
+    "112 clock.mark(): clock.Mark scalar quiet",
     "47 clock.allocated(): int scalar quiet",
     "48 shell.run.kept(string, int): shell.TimedOutput raise rt_shellfail.starting then rt_heldprocess.kept pair env",
     "48 shell.run.partial(string, int): shell.Output raise rt_shellfail.running last then rt_heldprocess.kept pair env",
@@ -196,6 +197,7 @@ function doors(): string[] {
     "103 files.notesFrom(string, int): rt_fileops.Notes raise rt_files.fault pair then rt_fileops.noted quiet",
     "110 files.parts(string, int): rt_fileops.Part[] raise rt_files.fault pair then rt_fileops.parted quiet",
     "11 network.now(): int scalar quiet own",
+    "112 network.mark(): clock.Mark scalar quiet own",
     "104 network.wait(int, int): bool last word pair scalar quiet own",
     "1 network.anchors(string): string raise rt_files.fault quiet own fixed",
     "34 network.judged(int[][]): int[][]|null quiet own"

@@ -472,7 +472,8 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     }
   }
   const real = typekey.real(operand) && (op == "+=" || op == "-=" || op == "*=" || op == "/=")
-  if (op != "=" && !real && operand != typekey.INT && (op != "+=" || operand != typekey.STRING)) {
+  const moved = operand == typekey.MARK && (op == "+=" || op == "-=")
+  if (op != "=" && !real && !moved && operand != typekey.INT && (op != "+=" || operand != typekey.STRING)) {
     const arithmetic = op == "+=" || op == "-=" || op == "*=" || op == "/="
     const fix = t.forms[operand] == typekey.LIST && op == "+=" ? ": add to a list with xs.push(x), or xs.push(...ys) for a whole list" : ""
     const takes = op == "+=" ? "an int, a float or a string" : arithmetic ? "an int or a float" : "an int"
@@ -480,7 +481,7 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   }
   let value = t.nodes[id].kids[1]
   const bare = op == "=" && operand == typekey.list(t, typekey.NONE)
-  const given = expressions.infer(t, b, s, value, bare || op == "+=" && operand == typekey.STRING ? 0 : operand)
+  const given = expressions.infer(t, b, s, value, bare || op == "+=" && operand == typekey.STRING ? 0 : moved ? typekey.INT : operand)
   if (bare && b.error == "" && (t.forms[given] != typekey.LIST || !lists.settle(t, destination, given))) {
     diag.reject(t, b, value, "give the empty list a type, as in let xs: int[] = []")
   }

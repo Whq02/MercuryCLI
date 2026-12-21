@@ -330,7 +330,8 @@ function replayed(h: block, at: block, end: number, word: number): int {
   }
   const op = word & layout.OPERATION
   const sim = load(load(h + STATE) + SIMULATION)
-  if (sim != 0 && (op == 11 || op == 46)) return value + load(sim + rt_simulation.SHIFT)
+  if (sim != 0 && (op == 11 || op == 112)) return value + load(sim + rt_simulation.SHIFT)
+  if (sim != 0 && op == 46) return value + load(sim + rt_simulation.SHIFT) * 1000000
   return value
 }
 

@@ -123,7 +123,7 @@ function words(t: schema.Tree, b: schema.Table, mut p: schema.Piece) {
       for (const field of t.nodes[arm].kids) {
         const ty = t.nodes[field].ty
         const form = t.forms[ty]
-        text = `${text}|${t.nodes[field].text}=${form == typekey.INT || form == typekey.BOOL ? "i" : typekey.primitive(ty) && !typekey.real(form) ? "t" : "x"}`
+        text = `${text}|${t.nodes[field].text}=${form == typekey.INT || form == typekey.BOOL || form == typekey.MARK ? "i" : typekey.primitive(ty) && !typekey.real(form) ? "t" : "x"}`
       }
       ilist.heap(p)
       ilist.shape(p, arm)
