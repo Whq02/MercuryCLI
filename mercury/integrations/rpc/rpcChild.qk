@@ -2,6 +2,7 @@ const HEADER_MOST = 16384
 const BODY_MOST = 67108864
 const KEPT_ERRORS = 4096
 const READ = 65536
+const UNREACHED = 0x7fffffffffffffff
 
 type Channel = { framing: string, child: int, fd: int, pieces: string[], held: int, wanted: int, errors: string, ended: bool, code: int, why: string }
 
@@ -175,7 +176,7 @@ function frames(mut c: Channel): string[] {
     if (c.framing == "line") {
       const end = all.indexOf("\n", at)
       if (end < 0) {
-        wanted = all.length - at + 1
+        wanted = UNREACHED
         break
       }
       const line = all.slice(at, end).trimEnd()
