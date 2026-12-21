@@ -60,7 +60,7 @@ If you want the text selection of your terminal, type `/mouse off`. Mercury then
 
 If nothing pastes, allow clipboard access in the settings of your terminal. On Linux, you can also install `wl-copy`, `xclip` or `xsel`.
 
-`/export` copies the conversation or saves it in a file. After a compaction, it writes only the summary and what follows it. `/export notes.txt` writes text and `/export notes.json` writes JSON. Mercury replaces the keys and tokens that it finds with `[redacted]`.
+`/export` copies the whole conversation or saves it in a file, also the part before a compaction. `/export notes.txt` writes text and `/export notes.json` writes JSON. Mercury replaces the keys and tokens that it finds with `[redacted]`.
 
 ## Write while the agent works
 
@@ -155,7 +155,7 @@ Rewind cannot restore these:
 
 - **Changes of a shell command.** The list says `1 shell command ran — changes it made are not put back`.
 - **A file that you edited after the agent.** Mercury names it: `Not restored — notes.txt changed outside this session since its last edit`. No file changes.
-- **A point before the last compaction.**
+- **The chat before the last compaction.** If Mercury made the summary while the agent worked on a prompt, that prompt stays in the list. Its choice `Restore code` puts the files back. The chat does not change.
 
 For these, use git.
 
