@@ -974,6 +974,13 @@ function collect(folder: string): int uses files, shell, network, clock fails Ad
   return written
 }
 
+function openAsItsFolder(parent: string) uses files {
+  const around = files.stat(paths.dirname(filesPath.style(), parent)) catch {
+    return
+  }
+  files.chmod(parent, around.mode & 0o777) catch {}
+}
+
 function ensureFrom(plan: OptionalAdapterPlan, source: Source): Installed uses files, shell, network, clock fails AdapterInstall {
   const key = plan.key
   if (key == "node") {
@@ -988,7 +995,7 @@ function ensureFrom(plan: OptionalAdapterPlan, source: Source): Installed uses f
   realDirectory(paths.dirname(style, parent))
   realDirectory(parent)
   folders.make(parent) catch {}
-  files.chmod(parent, 0o700) catch {}
+  openAsItsFolder(parent)
   realDirectory(parent)
   const lockPath = paths.join(style, parent, ".install-lock")
   for (;;) {
