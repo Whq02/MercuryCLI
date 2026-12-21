@@ -4,8 +4,10 @@ import { Select } from '../../screen/select/index.js'
 import { SpinnerGlyph } from '../../screen/spinner/SpinnerGlyph.js'
 import { ProgressBar } from '../../screen/theme/ProgressBar.js'
 import { useAnimationFrame } from '../../screen/renderer/bindings/use-animation-frame.js'
+import useInput from '../../screen/renderer/bindings/use-input.js'
 import { PermissionDialog } from '../../permissions/cards/PermissionDialog.js'
 import { useFirstRunCardsCentred } from './MercurySetupFrame.js'
+import { startImmediate, startTimeout, stopImmediate, stopTimeout } from '../../platform/async/timers.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { answerNo, movedWords, newMercuryAtStart, portOver, type PortOverOutcome } from '../../platform/update-channel/portOver.js'
 
@@ -21,6 +23,7 @@ type Stage =
 
 const BAR_CELLS = 30
 const BYTES_IN_MB = 1_000_000
+const ANSWERS_AFTER_MS = 1000
 
 function sentence(words: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1)
@@ -63,9 +66,30 @@ function MovingLines({ step, line, download }: { step: string; line: string; dow
   )
 }
 
+function useAnswers(asked: boolean): boolean {
+  const [answers, setAnswers] = React.useState(false)
+  const [keys, setKeys] = React.useState(0)
+  useInput(() => setKeys(count => count + 1), { isActive: asked && !answers })
+  React.useEffect(() => {
+    if (!asked) return
+    let turn: NodeJS.Immediate | undefined
+    const quiet = startTimeout(() => {
+      turn = startImmediate(() => {
+        turn = startImmediate(() => setAnswers(true))
+      })
+    }, ANSWERS_AFTER_MS)
+    return () => {
+      stopTimeout(quiet)
+      stopImmediate(turn)
+    }
+  }, [asked, keys])
+  return answers
+}
+
 export function PortOverDialog({ onDone }: { onDone: (moved: string | null) => void }): React.ReactNode {
   const tone = useFirstRunCardsCentred() ? 'cardBrown' : 'warning'
   const [stage, setStage] = React.useState<Stage>({ kind: 'looking' })
+  const answers = useAnswers(stage.kind === 'asking')
 
   React.useEffect(() => {
     newMercuryAtStart().then(
@@ -73,7 +97,6 @@ export function PortOverDialog({ onDone }: { onDone: (moved: string | null) => v
       () => onDone(null),
     )
   }, [])
-
 
   const choose = (choice: Choice): void => {
     if (choice === 'no') answerNo()
@@ -136,7 +159,8 @@ export function PortOverDialog({ onDone }: { onDone: (moved: string | null) => v
             { label: 'Later', value: 'later', description: 'Ask again at the next start.' },
             { label: 'No (the next mercury update moves you over)', value: 'no', description: `Stay on Mercury ${MACRO.VERSION}. This question does not come again.` },
           ]}
-          defaultFocusValue="yes"
+          defaultFocusValue="later"
+          isDisabled={!answers}
           onChange={choose}
           onCancel={() => choose('later')}
           scrollMovesFocus={false}
