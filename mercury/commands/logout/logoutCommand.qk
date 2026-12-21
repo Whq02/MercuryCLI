@@ -69,6 +69,8 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   chat.end()
   if (refused.length > 0) {
     screen.error(refused.join("\n"))
+  } else {
+    screen.print(DONE)
   }
   return "close"
 }
