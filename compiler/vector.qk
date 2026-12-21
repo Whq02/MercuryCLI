@@ -2,13 +2,17 @@ function arity(name: string): int {
   if (name == "rt_vector.expandHalf" || name == "rt_vector.expandQ5" || name == "rt_vector.expandQ8" || name == "rt_vector.expandQ8Win" || name == "rt_vector.dotQ5" || name == "rt_vector.dotQ8") { return 4 }
   if (name == "rt_vector.argmax") { return 3 }
   if (name == "rt_vector.softmax" || name == "rt_vector.softmax64") { return 4 }
-  if (name == "rt_vector.gemvQ5" || name == "rt_vector.gemvQ5Win") { return 1 }
+  if (name == "rt_vector.gemvQ5" || name == "rt_vector.gemvQ5Win" || name == "rt_vector.gcm" || name == "rt_vector.gcmWin") { return 1 }
   if (name == "rt_vector.gemm" || name == "rt_vector.gemm64") { return 12 }
   if (name == "rt_vector.dot32" || name == "rt_vector.dot64") { return 4 }
   return rowKernels.arity(name)
 }
 
 function arm(mut a: schema.Code, name: string): bool {
+  if (name == "rt_vector.gcm") {
+    cipherKernel.arm(a)
+    return true
+  }
   if (name == "rt_vector.softmax64") {
     doubleKernels.softmaxArm(a)
     return true
@@ -155,6 +159,10 @@ function arm(mut a: schema.Code, name: string): bool {
 }
 
 function intel(mut a: schema.Code, name: string): bool {
+  if (name == "rt_vector.gcm" || name == "rt_vector.gcmWin") {
+    cipherKernel.intel(a, name == "rt_vector.gcmWin")
+    return true
+  }
   if (name == "rt_vector.dot32" || name == "rt_vector.dot64" || name == "rt_vector.softmax64") {
     x64avx.capabilities(a)
   }

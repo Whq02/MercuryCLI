@@ -28,6 +28,10 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     name = module == "models" && !t.files[file].supplied ? asked(t, id, name) : spelled(module, name)
   } else if (module == "json" && name == "quoteToken") {
     return overloads.resolve(t, b, s, id, name, [typekey.STRING], 1, builtin.JSON_TOKEN, typekey.STRING)
+  } else if (module == "aesgcm" && name == "cipher") {
+    return overloads.resolve(t, b, s, id, name, [typekey.STRING, typekey.STRING, typekey.STRING, typekey.STRING, typekey.INT, typekey.INT, typekey.BOOL], 7, builtin.CIPHER, t.nulls[typekey.STRING])
+  } else if (module == "aesgcm" && name == "ciphers") {
+    return overloads.resolve(t, b, s, id, name, [], 0, builtin.CIPHERS, typekey.BOOL)
   } else if (module.startsWith("rt_")) {
     const code = intrinsic(name)
     if (code != "") {

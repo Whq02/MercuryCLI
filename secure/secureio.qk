@@ -9,6 +9,8 @@ type Connection = {
   write: tlsrecord.Keys,
   inbox: int[],
   at: int,
+  flow: string,
+  odd: bool,
   partial: int[],
   http: httpwire.Response,
   stream: events.Stream,
@@ -34,6 +36,7 @@ const CAP = 30000
 const IDLE = 300000
 const RECEIVE = 16645
 const RECORD = 16384
+const BULK = 24576
 
 function request(host: string, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
   return requestAt(host, PORT, method, path, headers, body, limitMs)
@@ -131,6 +134,8 @@ function connectAs(host: string, port: int, message: string, limitMs: int, proto
     write: tlsrecord.inactive(),
     inbox: [],
     at: 0,
+    flow: "",
+    odd: false,
     partial: [],
     http: httpwire.start(),
     stream: events.start(),
@@ -287,6 +292,7 @@ function within(mut c: Connection, cap: int): int[] uses network {
   const shown = c.status
   const flowing = shown != "" && httpwire.streaming(r)
   const end = network.now() + cap
+  c.odd = false
   let waiting = true
   while (waiting && !c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
     const now = network.now()
@@ -306,6 +312,89 @@ function within(mut c: Connection, cap: int): int[] uses network {
   c.http = r
   c.stream = stream
   return body
+}
+
+function text(mut c: Connection, cap: int): string uses network {
+  return flows(c) ? bulk(c, cap) : String.fromCharCode(...within(c, cap))
+}
+
+function flows(c: Connection): bool {
+  const r = c.http
+  return !c.done && !c.odd && c.read.swift && !tlsrecord.legacy(c.read) && c.partial.length == 0 && c.retry == null && r.error == "" && r.encodings.length == 0 && !r.sse && r.expected == null && (r.stage == httpwire.FIXED || r.stage == httpwire.CLOSE)
+}
+
+function bulk(mut c: Connection, cap: int): string uses network {
+  if (c.at < c.inbox.length) {
+    c.flow = String.fromCharCode(...c.inbox.slice(c.at))
+  }
+  c.inbox = []
+  c.at = 0
+  const now = network.now()
+  const left = remaining(c, httpwire.streaming(c.http), now)
+  if (left <= 0) {
+    stop(c, -1, "timeout", `${c.host} timed out before the response completed`)
+    return ""
+  }
+  if (tlsrecord.span(c.flow, 0) == 0 && !gather(c, now + left, cap)) {
+    return ""
+  }
+  let r = c.http
+  let parts: string[] = []
+  let at = 0
+  while (!r.done && !c.odd) {
+    const size = tlsrecord.span(c.flow, at)
+    if (size == 0) {
+      break
+    }
+    const plain = size < 0 ? null : tlsrecord.text(c.read, c.flow, at, size)
+    if (plain == null || (r.stage == httpwire.FIXED && plain.length > r.left)) {
+      c.odd = true
+      break
+    }
+    c.read.seq += 1
+    at += size
+    parts.push(plain)
+    if (r.stage == httpwire.FIXED) {
+      r.left -= plain.length
+      r.done = r.left == 0
+    }
+  }
+  if (r.done) {
+    r.stage = httpwire.END
+  }
+  if (r.done || c.odd) {
+    c.inbox = c.flow.slice(at).bytes()
+    c.flow = ""
+  } else {
+    c.flow = c.flow.slice(at)
+  }
+  c.http = r
+  if (r.done) {
+    conclude(c, r, now + left)
+  }
+  return parts.join("")
+}
+
+function gather(mut c: Connection, until: int, glance: int): bool uses network {
+  const wait = until - network.now()
+  const patient = glance > 0 && glance < wait
+  try {
+    const got = network.receiveText(c.fd, BULK, patient ? glance : max(1, wait))
+    if (got == "") {
+      quit(c, 0, "closed", `${c.host} closed the connection before the response completed`, until - network.now())
+      return false
+    }
+    c.flow = c.flow == "" ? got : [c.flow, got].join("")
+    c.heard = network.now()
+    return true
+  } catch (e: network.TimedOut) {
+    if (!patient) {
+      stop(c, -1, "timeout", `${c.host} timed out before the response completed`)
+    }
+  } catch (e: network.Closed) {
+    stop(c, -1, "closed", `${c.host} reset the connection before the response completed`)
+  }
+  return false
 }
 
 function remaining(c: Connection, flowing: bool, now: int): int {
@@ -562,6 +651,11 @@ function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events
     c.messages = found
     data = []
   }
+  conclude(c, r, until)
+  return data
+}
+
+function conclude(mut c: Connection, r: httpwire.Response, until: int) uses network {
   const idle = r.done && c.lane != "" && c.at == c.inbox.length && c.partial.length == 0 ? httpagent.idleMs(r) : 0
   if (idle > 0) {
     httpagent.release(c.lane, c.fd, c.read, c.write, idle)
@@ -573,7 +667,6 @@ function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events
   } else if (r.done) {
     quit(c, 0, "", "", until - network.now())
   }
-  return data
 }
 
 function refusal(code: int): string {

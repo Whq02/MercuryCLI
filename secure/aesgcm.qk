@@ -1,3 +1,16 @@
+function hardware(): bool {
+  return ciphers()
+}
+
+function opened(key: int[], nonce: int[], aad: string, data: string, at: int, size: int): string | null {
+  return cipher(String.fromCharCode(...key), String.fromCharCode(...nonce), aad, data, at, size, false)
+}
+
+function sealed(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
+  const text = cipher(String.fromCharCode(...key), String.fromCharCode(...nonce), String.fromCharCode(...aad), String.fromCharCode(...data), 0, data.length, true)
+  return text == null ? null : text.bytes()
+}
+
 function seal(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
   if (spread(data) >> 8 != 0) {
     return null
