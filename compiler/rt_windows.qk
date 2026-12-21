@@ -2122,13 +2122,14 @@ function unmap(h: block, address: int, size: number): int {
 
 const PROCESSORS = 173
 const CREATE_THREAD = 174
+const WORKER_STACK = 0x100000
 
 function matrixCores(h: block, group: block): int {
   return syscall(PROCESSORS, 0xffff, 0, 0, 0, 0, 0) & 0xffffffff
 }
 
 function matrixStart(h: block, group: block, entry: int, data: block): int {
-  return syscall(CREATE_THREAD, 0, 0, entry, data, 0, 0)
+  return syscall(CREATE_THREAD, 0, WORKER_STACK, entry, data, 0, 0)
 }
 
 function matrixJoin(h: block, group: block, thread: int): int {
