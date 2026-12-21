@@ -37,7 +37,8 @@ function open(mut t: schema.Tree) {
   }
   for (let i = 0; i <= AWAKE; i += 1) {
     if (i != NONE) {
-      t.nulls[i] = add(t, syntax.optional(t.types[i]), i == 0 ? NAMED : OPTIONAL, i == 0 ? -1 : i, -1, -1)
+      const orNull = add(t, syntax.optional(t.types[i]), i == 0 ? NAMED : OPTIONAL, i == 0 ? -1 : i, -1, -1)
+      t.nulls[i] = orNull
     }
   }
   list(t, STRING)
@@ -58,7 +59,8 @@ function add(mut t: schema.Tree, name: string, form: int, inner: int, outer: int
     t.lists[inner] = made
   }
   if (form != OPTIONAL) {
-    t.nulls[made] = add(t, syntax.optional(name), name == "" ? NAMED : OPTIONAL, name == "" ? -1 : made, -1, -1)
+    const orNull = add(t, syntax.optional(name), name == "" ? NAMED : OPTIONAL, name == "" ? -1 : made, -1, -1)
+    t.nulls[made] = orNull
   }
   return made
 }
