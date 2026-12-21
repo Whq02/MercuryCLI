@@ -55,13 +55,24 @@ live model count (while `mercury://models` also lists unavailable rows with
 their reasons), and image, video, speech/TTS, audio and embedding models are
 excluded from chat pickers and refused for chat turns.
 
-Anthropic's rows are the built-in table (the names, prices, effort ladders
-and capability facts Mercury knows for each generation) joined by the live
-model list of every signed-in door. When `/model` or `/logins` opens, Mercury
-reads the models endpoint once through each credential it holds (a claude.ai
-sign-in with its bearer, an API key, an environment bearer token), never at
-boot and never from a passive reader, and never without a credential or
-while catalogue traffic is switched off. A listed id the table knows changes
+Anthropic's rows are the live model list of every signed-in door; the
+built-in table gives the facts Mercury knows for each generation (the names,
+prices, effort ladders and capability facts). Mercury reads the models
+endpoint through each credential it holds (a claude.ai sign-in with its
+bearer, an API key, an environment bearer token), never without a
+credential: behind the first screen when a window starts, behind the first
+request of a process that runs a session, when `/model` or `/logins` opens,
+when `mercury://models` is read and no list is held, behind a request when
+the list in use is one hour old, and before an id is refused because the
+list lacks it. Two reads through one credential are at least five minutes
+apart, and a process takes a list that another process of the same home read
+in those five minutes. The last list read is kept in the home under
+`model-lists/` and is what a start shows until its own read lands. A read
+that fails (no answer, an error, an answer with no model row) keeps the list
+read before and refuses no id: `/model` and `mercury://models` then say
+that the list could not be read, why, and when the rows on screen were read.
+While catalogue traffic is switched off, only `/model` and `/logins` read
+the list, and no id is refused on it. A listed id the table knows changes
 nothing, with one exception: a listed Mythos id gets its own row under its
 Fable counterpart, named, selectable and served with that counterpart's
 window, effort levels, launch effort and prices. An id the table does not

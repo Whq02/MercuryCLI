@@ -1,8 +1,13 @@
 const KEPT_MS = 300000
+const LIVE_MS = 3600000
 const FOLDER = "model-lists"
 
 function due(readAtMs: int, now: int): bool {
   return now - readAtMs >= KEPT_MS
+}
+
+function aged(readAtMs: int, now: int): bool {
+  return now - readAtMs >= LIVE_MS
 }
 
 function path(name: string): string | null uses files, shell {
@@ -19,6 +24,15 @@ function kept(name: string): string | null uses files, shell {
     return null
   }
   return text
+}
+
+function readByAnother(name: string, heldAtMs: int, now: int): string | null uses files, shell {
+  const text = kept(name)
+  if (text == null) {
+    return null
+  }
+  const readAtMs = wirecore.number(wirecore.parse(text), "fetchedAtMs")
+  return readAtMs > heldAtMs && !due(readAtMs, now) ? text : null
 }
 
 function keep(name: string, text: string) uses files, shell {

@@ -134,6 +134,10 @@ function refreshSource(lane: string, now: int): bool uses files, shell, clock, n
     if (account != null) {
       openaiCatalogue.refreshOpenaiCatalogue(account.kind, false, now)
     }
+  } else if (lane == "anthropic" && catalogueGate.catalogueTrafficVerdict(lane).allowed) {
+    for (const door of anthropicCatalogue.anthropicDoors()) {
+      anthropicCatalogue.refreshAnthropicCatalogue(door, false, now)
+    }
   }
   return true
 }

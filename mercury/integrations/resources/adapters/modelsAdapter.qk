@@ -40,7 +40,7 @@ function liveFactsWords(facts: LiveListFacts, models: LiveModelRow[]): string {
     return `live list read ${facts.readAt ?? ""} (${modelPickerGroups.liveCount(rows)} live)`
   }
   if (facts.kind == "unread") {
-    return `the live list could not be read${facts.error != null ? ` (${facts.error})` : ""}`
+    return `the live list could not be read${facts.error != null ? ` (${facts.error})` : ""}${facts.readAt != null ? `; the rows are the list read ${facts.readAt}` : ""}`
   }
   return facts.words ?? ""
 }
@@ -86,8 +86,11 @@ function listFactsOf(route: string): LiveListFacts uses files, shell, network, c
       if (modelOptions.stated().gateway) {
         return { kind: "static", words: "the rows this account offers (no live list to read)" }
       }
-      const readAt = anthropicCatalogue.anthropicDoors().reduce((latest, door) => max(latest, anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)?.fetchedAtMs ?? 0), 0)
-      return snapshotFacts(readAt, anthropicCatalogue.anthropicLiveUnion().length, anthropicCatalogue.anthropicListError(), true)
+      const state = anthropicCatalogue.anthropicListState()
+      if (state == null || state.readAtMs == 0) {
+        return unread(state?.error)
+      }
+      return state.error == null ? live(state.models, state.readAtMs) : { kind: "unread", error: state.error, readAt: stamp(state.readAtMs) }
     }
     case "zen", "together", "melious", "groq", "orcarouter", "cerebras", "fireworks":
       return lane(route)
