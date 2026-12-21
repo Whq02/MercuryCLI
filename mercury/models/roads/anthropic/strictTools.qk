@@ -17,6 +17,16 @@ door function keep(key: string, state: AskState) {
   asks.set(key, state)
 }
 
+door function heldDecided(key: string, fresh: toolRules.StrictHeld) {
+  const now = asks.get(key) ?? { accepted: false, flagged: 0, plain: 0 }
+  asks.set(key, { ...now, held: fresh, accepted: false })
+}
+
+door function resendAccepted(key: string, words: string, held: toolRules.StrictHeld) {
+  const now = asks.get(key) ?? { accepted: false, flagged: 0, plain: 0 }
+  asks.set(key, { ...now, resend: { outcome: "accepted", words }, held })
+}
+
 door function gatewayTook(): bool {
   return gatewayTookTheFlag
 }
@@ -34,7 +44,7 @@ function heldOf(ask: dialog.StrictAsk, seat: string, model: string): toolRules.S
   }
   const rule = toolRules.strict("anthropic", { model, schema: ask.schema })
   const fresh: toolRules.StrictHeld = rule.can ? { model, strict: true } : { model, strict: false, why: rule.why }
-  keep(key, { ...state, held: fresh, accepted: false })
+  heldDecided(key, fresh)
   return fresh
 }
 
@@ -131,7 +141,7 @@ function noteStrictResend(ask: dialog.StrictAsk, seat: string, model: string, re
   }
   toolRules.noteStrictRefusal(model, words, namesTheFlag(words) ? null : ask.schema)
   const rule = toolRules.strict("anthropic", { model, schema: ask.schema })
-  keep(key, { ...state, resend: { outcome: "accepted", words }, held: { model, strict: false, why: rule.can ? words : rule.why } })
+  resendAccepted(key, words, { model, strict: false, why: rule.can ? words : rule.why })
 }
 
 function strictReport(ask: dialog.StrictAsk, seat: string): AskState {
