@@ -4,7 +4,7 @@ type ChannelStatus = { runningVersion: string, installedVersion: string | null, 
 
 type CheckOutcome = { state: "update-available" | "current" | "no-releases" | "access-unavailable" | "unsupported-platform" | "malformed-release" | "invalid-installed-version" | "pointer-unreadable", installed: string, tag: string, version: string, assetName: string, channelRepo: string, road: "gh" | "anonymous", assetUrl: string | null, checksumUrl: string | null, archiveSignature: channelCore.ArchiveSignatureListing | null, access: channelTransport.ChannelAccess | null, note: string }
 
-type UpdateOutcome = { state: "updated" | "no-update" | "refused" | "restored", stage: string, reason: string, remedy: string, retryable: bool, from: string, to: string, previousKept: bool, pruned: string[], left: string[], shim: installLayout.ShimOutcome | null, road: "gh" | "anonymous", signature: string, unsignedOverride: bool, activeVersion: string, receiptPath: string | null, check: CheckOutcome | null }
+type UpdateOutcome = { state: "updated" | "no-update" | "refused" | "restored", stage: string, reason: string, remedy: string, retryable: bool, from: string, to: string, previousKept: bool, pruned: string[], left: string[], shim: installLayout.ShimOutcome | null, tools: string, road: "gh" | "anonymous", signature: string, unsignedOverride: bool, activeVersion: string, receiptPath: string | null, check: CheckOutcome | null }
 
 type RollbackOutcome = { state: "rolled-back" | "refused", from: string | null, to: string, reason: string, remedy: string }
 
@@ -81,7 +81,7 @@ function checkForUpdate(roots: installLayout.LayoutRoots, progress: Progress): C
 }
 
 function refused(stage: string, reason: string, remedy: string, retryable: bool): UpdateOutcome {
-  return { state: "refused", stage, reason, remedy, retryable, from: "", to: "", previousKept: false, pruned: [], left: [], shim: null, road: "anonymous", signature: "", unsignedOverride: false, activeVersion: "", receiptPath: null, check: null }
+  return { state: "refused", stage, reason, remedy, retryable, from: "", to: "", previousKept: false, pruned: [], left: [], shim: null, tools: "", road: "anonymous", signature: "", unsignedOverride: false, activeVersion: "", receiptPath: null, check: null }
 }
 
 
@@ -202,14 +202,35 @@ function activate(roots: installLayout.LayoutRoots, progress: Progress, check: C
   }
   const previous = installed.previous
   const packs = paths.join(filesPath.style(), paths.join(filesPath.style(), unpacked, "mercury"), "packs")
-  if (folders.exists(packs)) {
-    progress("packs", "")
-    shell.run([installLayout.commandPathOf(roots, check.version), "install", "--packs", packs], { env: shell.environ() }) catch (e: shell.NotStarted) {}
-  }
+  const tools = folders.exists(packs) ? layTools(roots, check.version, packs, progress) : ""
   const shim = installLayout.settleShim(roots, false)
   const pruned = installLayout.pruneSupersededVersions(roots, shell.program())
   progress("complete", check.version)
-  return { state: "updated", stage: "complete", reason: "", remedy: "", retryable: false, from: check.installed, to: check.version, previousKept: previous != null && installLayout.versionDirIntact(roots, previous), pruned: pruned.removed, left: pruned.left, shim, road: check.road, signature: signature == null || signature.state != "listed" ? "unsigned" : "signed", unsignedOverride, activeVersion: check.version, receiptPath: null, check: null }
+  return { state: "updated", stage: "complete", reason: "", remedy: "", retryable: false, from: check.installed, to: check.version, previousKept: previous != null && installLayout.versionDirIntact(roots, previous), pruned: pruned.removed, left: pruned.left, shim, tools, road: check.road, signature: signature == null || signature.state != "listed" ? "unsigned" : "signed", unsignedOverride, activeVersion: check.version, receiptPath: null, check: null }
+}
+
+function layTools(roots: installLayout.LayoutRoots, version: string, from: string, progress: Progress): string uses files, shell, screen {
+  progress("packs", "")
+  const laid = shell.run([installLayout.commandPathOf(roots, version), "install", "--packs", from], { env: shell.environ() }) catch (e: shell.NotStarted) {
+    return `${e.command} could not start (${e.code})`
+  }
+  const said = laid.stderr.trim().split("\n")
+  return laid.code == 0 ? "" : said[said.length - 1].trim()
+}
+
+function layMissingTools(roots: installLayout.LayoutRoots, quiet: bool): int uses files, shell, screen {
+  if (product.MERCURY_VERSION != installLayout.readCurrentVersion(roots) || optionalAdapters.missingPacks().length == 0) {
+    return 0
+  }
+  const command = [installLayout.commandPathOf(roots, product.MERCURY_VERSION), "install", "--packs", "@origin"]
+  try {
+    if (quiet) {
+      shell.run(command, { env: shell.environ() })
+    } else {
+      shell.run(command, { inherit: true, env: shell.environ() })
+    }
+  } catch (e: shell.NotStarted) {}
+  return optionalAdapters.missingPacks().length
 }
 
 function unpackArchive(archive: string, name: string, into: string) uses files fails optionalAdapters.AdapterInstall {

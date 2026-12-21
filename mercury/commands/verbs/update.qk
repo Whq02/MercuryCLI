@@ -178,6 +178,9 @@ function updateInto(mut out: Map<string, json.Value>, result: updateService.Upda
     out.set("road", result.road)
     out.set("signature", result.signature)
     out.set("unsignedOverride", result.unsignedOverride)
+    if (result.tools != "") {
+      out.set("tools", result.tools)
+    }
   } else if (result.state == "no-update") {
     let found: Map<string, json.Value> = new Map()
     const check = result.check
@@ -380,7 +383,9 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
     return asJson ? refusedJson("update", "provenance", sourceCheckoutReason, sourceCheckoutRemedy, provenance, reinstall) : bad("", `update refused: ${sourceCheckoutReason}\n  ${sourceCheckoutRemedy}\nthe active installation was not changed`)
   }
   const result = updateService.performUpdate(roots, progress, allowUnsigned)
-  const installCurrent = result.state == "updated" || (result.state == "no-update" && result.check != null && result.check.state == "current")
+  const current = result.state == "no-update" && result.check != null && result.check.state == "current"
+  const lacking = current && provenance.kind == "managed" ? updateService.layMissingTools(roots, asJson) : 0
+  const installCurrent = result.state == "updated" || current
   const moved = installCurrent ? moveDaemonAfterUpdate() : null
   const daemonLine = moved == null ? "" : `\n${moved.line}`
   const shellCommand = installCurrent ? installPath.commandOnPath(roots) : null
@@ -396,7 +401,10 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
     if (result.state == "updated") {
       out.set("openWindows", OPEN_WINDOWS_LINE)
     }
-    return emitUpdateJson(out, result.state == "updated" || (result.state == "no-update" && result.check != null && (result.check.state == "current" || result.check.state == "no-releases")) ? 0 : 1, reinstall)
+    if (lacking > 0) {
+      out.set("toolsMissing", lacking)
+    }
+    return emitUpdateJson(out, installCurrent && lacking == 0 || (result.state == "no-update" && result.check != null && result.check.state == "no-releases") ? 0 : 1, reinstall)
   }
   switch (result.state) {
     case "updated": {
@@ -404,7 +412,8 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
       const shimLine = shim == null ? "" : shim.state == "refused-foreign" ? `\n  stable command NOT refreshed: ${shim.note}` : shim.state == "written" ? `\n  stable command refreshed: ${shim.path}` : ""
       const prunedLine = result.pruned.length > 0 ? `\n  removed older versions: ${result.pruned.join(", ")}` : ""
       const leftLine = result.left.length > 0 ? `\n  older versions not removed whole (a file in them is still in use, or could not be deleted; the next update tries again): ${result.left.join(", ")}` : ""
-      return ok(`updated: ${result.from} \u{2192} ${result.to} (${channelTransport.describeChannelRoad(result.road)})\n  signature: ${result.signature}${result.unsignedOverride ? " (accepted by explicit --allow-unsigned)" : ""}\n  ${result.previousKept ? `previous version kept \u{2014} \`${cli()} update --rollback\` returns to it` : "no earlier version was installed, so there is nothing to roll back to"}${prunedLine}${leftLine}${shimLine}${shellCommand == null ? "" : shellCommandWords(installPath.commandOnPathWarning(roots, shellCommand, "the updated one"))}${daemonLine}\n${OPEN_WINDOWS_LINE}`)
+      const toolsLine = result.tools == "" ? "" : `\n  ${result.tools}`
+      return ok(`updated: ${result.from} \u{2192} ${result.to} (${channelTransport.describeChannelRoad(result.road)})\n  signature: ${result.signature}${result.unsignedOverride ? " (accepted by explicit --allow-unsigned)" : ""}\n  ${result.previousKept ? `previous version kept \u{2014} \`${cli()} update --rollback\` returns to it` : "no earlier version was installed, so there is nothing to roll back to"}${prunedLine}${leftLine}${toolsLine}${shimLine}${shellCommand == null ? "" : shellCommandWords(installPath.commandOnPathWarning(roots, shellCommand, "the updated one"))}${daemonLine}\n${OPEN_WINDOWS_LINE}`)
     }
     case "no-update": {
       const found = result.check
@@ -413,6 +422,9 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
       }
       switch (found.state) {
         case "current":
+          if (lacking > 0) {
+            return bad("", `Mercury ${found.installed} is installed without ${lacking} of its tools\n  run \`${cli()} update\` again to get them; Mercury also downloads them when it starts${daemonLine}`)
+          }
           return ok(`Mercury is current: ${found.installed} (channel: ${found.channelRepo}, ${channelTransport.describeChannelRoad(found.road)})${shellCommand == null ? "" : shellCommandWords(installPath.commandOnPathWarning(roots, shellCommand))}${daemonLine}`)
         case "no-releases":
           return ok(`no releases found on ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)}); installed: ${found.installed}`)
