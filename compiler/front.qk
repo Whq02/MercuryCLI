@@ -213,6 +213,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   if (b.error == "" && b.deferred < 0) {
     if (b.issued.length > 0) { loophandles.check(tree, b) }
     if (b.error == "") { memory.check(tree, b) }
+    if (b.error == "") { stale.check(tree, b) }
     times.mark(timing, "check")
   }
   needs.publish(tree, b)

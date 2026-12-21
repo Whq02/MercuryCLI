@@ -41,6 +41,10 @@ function called(found: Table, target: string): layout.Door {
   return find(found, target.startsWith("#") ? target : "")
 }
 
+function pauses(row: layout.Door): bool {
+  return row.operation != 0 && row.call == "" && row.name != "clock.now" && row.name != "clock.ticks" && row.name != "clock.allocated" && row.name != "random.bytes"
+}
+
 function long(word: string): string {
   return word == "file" ? "files" : word == "net" ? "network" : word
 }

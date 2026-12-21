@@ -485,7 +485,7 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     for (let i = folded ? 2 : args.length; i < 2; i += 1) {
       ilist.number(p, 0)
     }
-    if ((t.spawning || t.remembering) && (row.name == "clock.now" || row.name == "clock.ticks" || row.name == "clock.allocated" || row.name == "random.bytes")) {
+    if ((t.spawning || t.remembering) && !doortable.pauses(row)) {
       runtime(p, "rt_job", "door", 4)
     } else {
       runtime(p, "rt_door", "call", 4)
