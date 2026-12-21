@@ -5,7 +5,7 @@ function transcriptLinesInReverse(path: string, start: int, end: int, maxBytes: 
     return false
   }
   const floor = maxBytes >= 0 ? max(start, end - maxBytes) : start
-  let pending = ""
+  let pending: string[] = []
   let to = end
   while (to > floor) {
     const from = max(floor, to - REVERSE_CHUNK)
@@ -16,22 +16,24 @@ function transcriptLinesInReverse(path: string, start: int, end: int, maxBytes: 
     let right = chunk.length
     let nl = chunk.lastIndexOf("\n")
     while (nl >= 0) {
-      const endOfLine = chunk.slice(nl + 1, right)
-      if (endOfLine.length > 0 || pending.length > 0) {
-        if (visit(endOfLine + pending)) {
-          return true
-        }
-        pending = ""
+      let line = chunk.slice(nl + 1, right)
+      if (pending.length > 0) {
+        pending.push(line)
+        line = pending.reverse().join("")
+        pending = []
+      }
+      if (line.length > 0 && visit(line)) {
+        return true
       }
       right = nl + 1
       nl = nl == 0 ? -1 : chunk.lastIndexOf("\n", nl - 1)
     }
     if (right > 0) {
-      pending = chunk.slice(0, right) + pending
+      pending.push(chunk.slice(0, right))
     }
     to = from
   }
-  return pending.length > 0 && floor == start && visit(pending)
+  return pending.length > 0 && floor == start && visit(pending.reverse().join(""))
 }
 
 const PIECE_BYTES = 262144

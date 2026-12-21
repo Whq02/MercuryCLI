@@ -926,32 +926,43 @@ function saveSwitch(record: string, name: string, on: bool): bool uses files, sh
 
 type SessionFacts = { brief: string | null, briefAdd: string | null, codeMode: bool | null, advisor: bool | null }
 
+function activeLines(record: string, visit: (line: string) => bool): bool uses files, clock {
+  let scanned = 0
+  try {
+    const size = files.stat(record).size
+    transcriptBytes.transcriptLinesInReverse(record, 0, size, -1, line => {
+      scanned += 1
+      if (scanned % 4096 == 0) clock.sleep(0)
+      return visit(line.endsWith("\n") ? line.slice(0, line.length - 1) : line)
+    })
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+  return true
+}
+
 function sessionFacts(record: string): SessionFacts uses files, clock {
-  let facts: SessionFacts = { brief: null, briefAdd: null, codeMode: null, advisor: null }
+  const empty: SessionFacts = { brief: null, briefAdd: null, codeMode: null, advisor: null }
   if (record == "") {
-    return facts
+    return empty
   }
-  const whole = files.read(record) catch {
-    return facts
-  }
+  let facts = empty
   let seen: string[] = []
-  const lines = whole.split("\n")
-  for (let i = lines.length - 1; i >= 0 && seen.length < 4; i -= 1) {
-    if (i % 4096 == 0) clock.sleep(0)
-    if (!lines[i].includes("\"metaKind\":\"session-brief") && !lines[i].includes("\"metaKind\":\"code-mode\"") && !lines[i].includes("\"metaKind\":\"advisor-switch\"")) {
-      continue
+  const read = activeLines(record, line => {
+    if (!line.includes("\"metaKind\":\"session-brief") && !line.includes("\"metaKind\":\"code-mode\"") && !line.includes("\"metaKind\":\"advisor-switch\"")) {
+      return false
     }
-    const parsed = json.parse(lines[i]) catch {
-      continue
+    const parsed = json.parse(line) catch {
+      return false
     }
     const rec = entryCodec.object(parsed)
     const payload = rec == null ? null : entryCodec.object(rec.get("payload"))
     if (payload == null) {
-      continue
+      return false
     }
     const metaKind = entryCodec.str(payload.get("metaKind"))
     if (seen.includes(metaKind)) {
-      continue
+      return false
     }
     seen.push(metaKind)
     const fields = entryCodec.object(payload.get("fields")) ?? new Map()
@@ -968,8 +979,9 @@ function sessionFacts(record: string): SessionFacts uses files, clock {
       const value = fields.get("on")
       facts.advisor = value != null && value.kind == "bool" ? value.bool : null
     }
-  }
-  return facts
+    return seen.length == 4
+  })
+  return read ? facts : empty
 }
 
 function titled(kept: Kept, at: int, title: string): bool uses files, screen, shell, clock, random {
@@ -1266,30 +1278,28 @@ function forkRecord(record: string, sessionId: string): string | null uses files
 }
 
 function restamp(record: string, now: int) uses files, shell, clock, random {
-  const whole = files.read(record) catch {
-    return
-  }
-  const lastPrompt = lastMeta(whole, "last-prompt", "lastPrompt")
-  const title = lastMeta(whole, "custom-title", "customTitle")
-  const agentName = lastMeta(whole, "agent-name", "agentName")
-  if (lastPrompt == "" && title == "" && agentName == "") {
+  let lastPrompt: string | null = null
+  let title: string | null = null
+  let agentName: string | null = null
+  const read = activeLines(record, line => {
+    if (lastPrompt == null && line.includes("\"metaKind\":\"last-prompt\"")) {
+      lastPrompt = sessionStoragePortable.extractLastJsonStringField(line, "lastPrompt") ?? ""
+    }
+    if (title == null && line.includes("\"metaKind\":\"custom-title\"")) {
+      title = sessionStoragePortable.extractLastJsonStringField(line, "customTitle") ?? ""
+    }
+    if (agentName == null && line.includes("\"metaKind\":\"agent-name\"")) {
+      agentName = sessionStoragePortable.extractLastJsonStringField(line, "agentName") ?? ""
+    }
+    return lastPrompt != null && title != null && agentName != null
+  })
+  if (!read || (lastPrompt ?? "") == "" && (title ?? "") == "" && (agentName ?? "") == "") {
     return
   }
   let out: string[] = [`{"kind":"restamp","at":${now}`]
-  text("lastPrompt", lastPrompt, out)
-  text("title", title, out)
-  text("agentName", agentName, out)
+  text("lastPrompt", lastPrompt ?? "", out)
+  text("title", title ?? "", out)
+  text("agentName", agentName ?? "", out)
   out.push("}")
   kept(record, out.join(""))
-}
-
-function lastMeta(whole: string, metaKind: string, field: string): string {
-  const lines = whole.split("\n")
-  const mark = `"metaKind":"${metaKind}"`
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    if (lines[i].includes(mark)) {
-      return sessionStoragePortable.extractLastJsonStringField(lines[i], field) ?? ""
-    }
-  }
-  return ""
 }
