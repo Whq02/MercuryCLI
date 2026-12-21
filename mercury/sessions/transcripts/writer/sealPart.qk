@@ -103,7 +103,7 @@ function layoutOf(file: string, text: string, ids: string[] | null): Prepared | 
   return { text, end, index: index.join(""), carry, carrySize }
 }
 
-function sealHistoryPart(file: string, text: string, line: string, boundary: Map<string, json.Value>, ready?: Prepared): string | null uses files, shell, clock, random fails durablePublish.DurablePublishError {
+function sealHistoryPart(file: string, text: string, line: string, after: string[], boundary: Map<string, json.Value>, ready?: Prepared): string | null uses files, shell, clock, random fails durablePublish.DurablePublishError {
   const segment = rowGraph.segmentOf(entryCodec.recordToEntry(boundary))
   const ids = segment?.keptUuids
   if (segment != null && ids == null) {
@@ -138,6 +138,9 @@ function sealHistoryPart(file: string, text: string, line: string, boundary: Map
     contents.push(text.slice(row.at, row.at + row.len))
   }
   contents.push(`${line}\n`)
+  for (const row of after) {
+    contents.push(`${row}\n`)
+  }
   const sealed = contents.join("")
   fileStore.publishAtomicSync(file, sealed, { mode: 0o600 })
   return sealed
