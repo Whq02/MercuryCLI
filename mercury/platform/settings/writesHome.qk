@@ -2,6 +2,7 @@ const MIRROR_ENTRIES = 20000
 const COPIED_BYTES = 1048576
 const LEFT_BEHIND = ["daemon"]
 const TEMPORARY_PREFIX = "quicksilver-home-"
+const MADE_HERE = ".temporary-home"
 
 ring(64) let told: string[] = []
 
@@ -43,7 +44,13 @@ function settleWritableHome(shared: bool): string | null uses files, shell, rand
       return refused
     }
   }
-  if (settings.writesHome() != null) {
+  const held = settings.writesHome()
+  if (held != null) {
+    syncExit.registerSyncExit(_code => {
+      if (!ownerWatch.isProcessAlive(makerOf(held))) {
+        discard(held)
+      }
+    })
     return null
   }
   const named = settings.namedHome()
@@ -75,18 +82,39 @@ function settleWritableHome(shared: bool): string | null uses files, shell, rand
   const made = files.lstat(temporary) catch {
     return refused
   }
+  files.write(paths.join(style, temporary, MADE_HERE), identityOf(made)) catch {
+    return refused
+  }
   let left = [MIRROR_ENTRIES]
   mirror(named, temporary, true, left)
   shell.setenv(settings.WRITES_HOME, temporary)
-  syncExit.registerSyncExit(_code => {
-    const now = files.lstat(temporary) catch {
-      return
-    }
-    if (now.kind == "folder" && now.device == made.device && now.inode == made.inode) {
-      folders.remove(temporary) catch {}
-    }
-  })
+  syncExit.registerSyncExit(_code => discard(temporary))
   return null
+}
+
+function makerOf(temporary: string): int uses files {
+  const name = paths.basename(filesPath.style(), temporary)
+  return name.startsWith(TEMPORARY_PREFIX) ? int(name.slice(TEMPORARY_PREFIX.length).split("-")[0]) ?? 0 : 0
+}
+
+function identityOf(folder: files.Stat): string {
+  return `${folder.device}:${folder.inode}`
+}
+
+function discard(temporary: string) uses files, shell {
+  const daemon = daemonHome.readDaemonState()
+  if (daemon != null && daemon.pid != shell.self() && ownerWatch.isProcessAlive(daemon.pid)) {
+    return
+  }
+  const now = files.lstat(temporary) catch {
+    return
+  }
+  const made = files.read(paths.join(filesPath.style(), temporary, MADE_HERE)) catch {
+    return
+  }
+  if (now.kind == "folder" && made == identityOf(now)) {
+    folders.remove(temporary) catch {}
+  }
 }
 
 function writable(home: string): bool uses files, shell {
