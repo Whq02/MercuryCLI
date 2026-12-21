@@ -32,7 +32,7 @@ type ParsedOk = { state: "ok", data: json.Value }
 
 type Parsed = ParsedOk | Unavailable
 
-type CachedGh = { at: int, value: GhOut }
+type CachedGh = { at: clock.Mark, value: GhOut }
 
 type PrFile = { path: string, additions: int, deletions: int }
 
@@ -110,19 +110,19 @@ function repoHostEnabled(): bool uses shell {
   return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_REPO_HOST"))
 }
 
-door function cachedGh(key: string, now: int): GhOut | null {
+door function cachedGh(key: string): GhOut | null {
   const hit = ghCache.get(key)
-  return hit != null && now - hit.at < CACHE_TTL_MS ? hit.value : null
+  return hit != null && clock.mark() - hit.at < CACHE_TTL_MS ? hit.value : null
 }
 
-door function keepGh(key: string, now: int, value: GhOut) {
-  ghCache.set(key, { at: now, value })
+door function keepGh(key: string, value: GhOut) {
+  ghCache.set(key, { at: clock.mark(), value })
 }
 
 function gh(root: string, args: string[], fresh: bool): GhOut uses files, shell, clock {
   const key = json.stringify([root].concat(args))
   if (!fresh) {
-    const hit = cachedGh(key, clock.now())
+    const hit = cachedGh(key)
     if (hit != null) {
       return hit
     }
@@ -134,7 +134,7 @@ function gh(root: string, args: string[], fresh: bool): GhOut uses files, shell,
   } else {
     value = { state: "ok", stdout: res.stdout }
   }
-  keepGh(key, clock.now(), value)
+  keepGh(key, value)
   return value
 }
 

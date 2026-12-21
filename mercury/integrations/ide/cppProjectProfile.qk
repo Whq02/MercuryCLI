@@ -27,17 +27,17 @@ type PresetFileRead = { configure: CppCmakePreset[], build: string[], error: str
 
 type Presets = { presetsFile?: string, presets: CppCmakePreset[], buildPresets: string[], presetsError?: string }
 
-type Profiled = { at: int, key: string, profile: CppProjectProfile }
+type Profiled = { at: clock.Awake, key: string, profile: CppProjectProfile }
 
 let profileCache: Profiled | null = null
 
-door function cachedProfile(key: string, now: int): CppProjectProfile | null {
+door function cachedProfile(key: string): CppProjectProfile | null {
   const held = profileCache
-  return held != null && held.key == key && now - held.at < CACHE_TTL_MS ? held.profile : null
+  return held != null && held.key == key && clock.awake() - held.at < CACHE_TTL_MS ? held.profile : null
 }
 
-door function keepProfile(key: string, now: int, profile: CppProjectProfile) {
-  profileCache = { at: now, key, profile }
+door function keepProfile(key: string, profile: CppProjectProfile) {
+  profileCache = { at: clock.awake(), key, profile }
 }
 
 function findCppProjectRoot(from: string): CppRoot uses files, shell {
@@ -203,7 +203,7 @@ function buildCppProjectProfile(from: string): CppProjectProfile uses files, she
   const found = findCppProjectRoot(from)
   const root = found.root
   const key = profileKey(root, from)
-  const held = cachedProfile(key, clock.now())
+  const held = cachedProfile(key)
   if (held != null) {
     return held
   }
@@ -225,6 +225,6 @@ function buildCppProjectProfile(from: string): CppProjectProfile uses files, she
     buildSystem: { ninja: buildDirs.some(d => d.generator == "ninja"), make: buildDirs.some(d => d.generator == "make") || folders.exists(paths.join(filesPath.style(), root, "Makefile")) },
     collectedAt: clock.now()
   }
-  keepProfile(key, clock.now(), profile)
+  keepProfile(key, profile)
   return profile
 }

@@ -3,7 +3,7 @@ const STALE_MS = 5000
 
 type Arm = { root: string, recursive: bool }
 type Heard = { arm: int, gone: bool, changes: rt_fileops.Change[] }
-type Detector = { cwd: string, arms: Arm[], roots: string[], print: string, pendingAt: int, era: int }
+type Detector = { cwd: string, arms: Arm[], roots: string[], print: string, pendingAt: clock.Awake | null, era: int }
 
 let eras = 0
 let heard: Map<int, Heard[]> = new Map()
@@ -47,8 +47,9 @@ door function listen(detector: Detector): int {
   return loadSkillsDir.listenForSkills()
 }
 
-function waitFor(detector: Detector, now: int): int {
-  return detector.pendingAt > 0 ? max(1, detector.pendingAt - now) : STALE_MS
+function waitFor(detector: Detector): int uses clock {
+  const pending = detector.pendingAt
+  return pending == null ? STALE_MS : max(1, pending - clock.awake())
 }
 
 function waiter(era: int, index: int, watched: watchRoot.WatchedRoot): int uses files, clock {
@@ -104,7 +105,7 @@ function open(cwd: string): Detector uses files, shell, clock {
   loadSkillsDir.watchingSkills(cwd, 1)
   const dirs = roots(cwd)
   const era = begin()
-  return { cwd, arms: arm(era, dirs), roots: dirs, print: loadSkillsDir.fingerprint(dirs), pendingAt: 0, era }
+  return { cwd, arms: arm(era, dirs), roots: dirs, print: loadSkillsDir.fingerprint(dirs), pendingAt: null, era }
 }
 
 function close(detector: Detector) uses files, shell {
@@ -113,7 +114,6 @@ function close(detector: Detector) uses files, shell {
 }
 
 function changed(mut detector: Detector): bool uses files, shell, clock {
-  const now = clock.now()
   let rearm = false
   for (const read of taken(detector.era)) {
     const entry = detector.arms[read.arm]
@@ -131,11 +131,12 @@ function changed(mut detector: Detector): bool uses files, shell, clock {
         if (change.name == "") {
           rearm = true
         }
-        detector.pendingAt = now + DEBOUNCE_MS
+        detector.pendingAt = clock.awake() + DEBOUNCE_MS
       }
     }
   }
-  if (!rearm && (detector.pendingAt == 0 || now < detector.pendingAt)) {
+  const pending = detector.pendingAt
+  if (!rearm && (pending == null || clock.awake() < pending)) {
     return false
   }
   const dirs = roots(detector.cwd)
@@ -147,7 +148,7 @@ function changed(mut detector: Detector): bool uses files, shell, clock {
     detector.roots = dirs
     detector.arms = arm(detector.era, dirs)
   }
-  detector.pendingAt = 0
+  detector.pendingAt = null
   detector.print = print
   if (different) {
     loadSkillsDir.clearSkillCaches()

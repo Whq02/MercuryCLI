@@ -15,27 +15,27 @@ type CmakeCall = { op: CppBuildOp, cmakePath: string, args: string[], cwd: strin
 
 type BuildOptions = { target?: string, preset?: string, from?: string, timeoutMs?: int }
 
-type CmakeProbe = { at: int, key: string, path: string | null }
+type CmakeProbe = { at: clock.Awake, key: string, path: string | null }
 
 let cmakeCache: CmakeProbe | null = null
 
-door function cachedCmake(key: string, now: int): CmakeProbe | null {
+door function cachedCmake(key: string): CmakeProbe | null {
   const held = cmakeCache
-  return held != null && held.key == key && now - held.at < CMAKE_PROBE_TTL_MS ? held : null
+  return held != null && held.key == key && clock.awake() - held.at < CMAKE_PROBE_TTL_MS ? held : null
 }
 
-door function keepCmake(probe: CmakeProbe) {
-  cmakeCache = probe
+door function keepCmake(key: string, path: string | null) {
+  cmakeCache = { at: clock.awake(), key, path }
 }
 
 function probeCmake(): string | null uses files, shell, clock {
   const key = hostEnv.windowVar("PATH") ?? ""
-  const held = cachedCmake(key, clock.now())
+  const held = cachedCmake(key)
   if (held != null) {
     return held.path
   }
   const found = which.whichSync("cmake", "window")
-  keepCmake({ at: clock.now(), key, path: found })
+  keepCmake(key, found)
   return found
 }
 

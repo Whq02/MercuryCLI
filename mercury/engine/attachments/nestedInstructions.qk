@@ -89,7 +89,7 @@ function getNestedInstructionAttachments(seat: string, model: string): contextCa
   let out: contextCapsule.Raw[] = []
   const touched = taken(seat).filter(path => filesystem.pathInAllowedWorkingPath(path, null))
   if (touched.length > 0) {
-    loadSkillsDir.discoverSkillsForPaths(touched, cwd, clock.now())
+    loadSkillsDir.discoverSkillsForPaths(touched, cwd)
   }
   adaptersIndex.openBatch()
   for (const filePath of touched) {

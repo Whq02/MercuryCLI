@@ -6,7 +6,7 @@ type GitInitRefusal = { kind: GitInitRefusalKind, words: string }
 
 type EntryCount = { count: int, ceilingReached: bool, unreadable: int }
 
-type RefusalMemo = { at: int, value: GitInitRefusal | null }
+type RefusalMemo = { at: clock.Awake, value: GitInitRefusal | null }
 
 const PROJECT_ENTRY_CEILING = 20000
 
@@ -167,9 +167,9 @@ function entryCountWords(c: EntryCount): string {
   return `${counted}, ${grouped(c.unreadable)} ${c.unreadable == 1 ? "folder" : "folders"} could not be read`
 }
 
-door function memoOf(folder: string, now: int): RefusalMemo | null {
+door function memoOf(folder: string): RefusalMemo | null {
   const memo = refusalMemo.get(folder)
-  if (memo == null || now - memo.at >= REFUSAL_MEMO_MS) {
+  if (memo == null || clock.awake() - memo.at >= REFUSAL_MEMO_MS) {
     return null
   }
   return memo
@@ -183,13 +183,12 @@ door function keepMemo(folder: string, memo: RefusalMemo) {
 }
 
 function gitInitRefusal(folder: string): GitInitRefusal | null uses files, shell, clock {
-  const now = clock.now()
-  const memo = memoOf(folder, now)
+  const memo = memoOf(folder)
   if (memo != null) {
     return memo.value
   }
   const value = computeGitInitRefusal(folder)
-  keepMemo(folder, { at: now, value })
+  keepMemo(folder, { at: clock.awake(), value })
   return value
 }
 

@@ -47,7 +47,7 @@ type Pending = { name: string, skill: Skill, base: string }
 
 type DynamicEntry = { name: string, key: string, filePath: string, modified: int, skill: Skill }
 
-type DynamicDir = { dir: string, state: string, examinedAt: int, entries: DynamicEntry[], seen: Seen[] }
+type DynamicDir = { dir: string, state: string, examinedAt: clock.Awake, entries: DynamicEntry[], seen: Seen[] }
 
 let refusals: SkillLoadRefusal[] = []
 let loaded: Map<string, Skill[]> = new Map()
@@ -536,16 +536,21 @@ door function dynamicRecord(dir: string): DynamicDir | null {
   return examined.get(dir)
 }
 
-door function examinedAt(dir: string, state: string, now: int, entries: DynamicEntry[], seen: Seen[]) {
-  examined.set(dir, { dir, state, examinedAt: now, entries, seen })
+door function keepExamined(dir: string, state: string) {
+  examined.set(dir, { dir, state, examinedAt: clock.awake(), entries: [], seen: [] })
 }
 
-door function touchExamined(dir: string, now: int) {
+door function examinedLately(dir: string): bool {
+  const had = examined.get(dir)
+  return had != null && clock.awake() - had.examinedAt < DYNAMIC_PROBE_TTL_MS
+}
+
+door function touchExamined(dir: string) {
   const had = examined.get(dir)
   if (had == null) {
     return
   }
-  examined.set(dir, { ...had, examinedAt: now })
+  examined.set(dir, { ...had, examinedAt: clock.awake() })
 }
 
 door function getDynamicSkills(): Skill[] {
@@ -601,7 +606,7 @@ function dynamicDirChanged(dir: string, record: DynamicDir): bool uses files {
   return false
 }
 
-door function seatDynamic(dir: string, entries: DynamicEntry[], seen: Seen[] | null, now: int): bool {
+door function seatDynamic(dir: string, entries: DynamicEntry[], seen: Seen[] | null): bool {
   const previous = examined.get(dir)
   let changed = false
   let active: string[] = []
@@ -640,9 +645,9 @@ door function seatDynamic(dir: string, entries: DynamicEntry[], seen: Seen[] | n
     changed = true
   }
   if (seen == null) {
-    examined.set(dir, { dir, state: "missing", examinedAt: now, entries: [], seen: [] })
+    examined.set(dir, { dir, state: "missing", examinedAt: clock.awake(), entries: [], seen: [] })
   } else {
-    examined.set(dir, { dir, state: "loaded", examinedAt: now, entries, seen })
+    examined.set(dir, { dir, state: "loaded", examinedAt: clock.awake(), entries, seen })
   }
   if (changed) {
     skillsMoved()
@@ -650,7 +655,7 @@ door function seatDynamic(dir: string, entries: DynamicEntry[], seen: Seen[] | n
   return changed
 }
 
-function loadDynamicDir(dir: string, now: int): bool uses files {
+function loadDynamicDir(dir: string): bool uses files {
   const seen = listSkillFiles(dir)
   let entries: DynamicEntry[] = []
   if (seen != null) {
@@ -665,14 +670,14 @@ function loadDynamicDir(dir: string, now: int): bool uses files {
       entries.push({ name: item.skill.name, key, filePath: item.filePath, modified, skill: item.skill })
     }
   }
-  return seatDynamic(dir, entries, seen, now)
+  return seatDynamic(dir, entries, seen)
 }
 
 function nearestFirst(a: string, b: string): int {
   return b.length - a.length
 }
 
-function discoverSkillDirsForPaths(filePaths: string[], cwd: string, now: int): string[] uses files {
+function discoverSkillDirsForPaths(filePaths: string[], cwd: string): string[] uses files {
   const resolvedCwd = paths.normalize(style(), cwd)
   const separator = style() == "windows" ? "\\" : "/"
   const prefix = resolvedCwd.endsWith(separator) ? resolvedCwd : resolvedCwd + separator
@@ -690,7 +695,7 @@ function discoverSkillDirsForPaths(filePaths: string[], cwd: string, now: int): 
         }
         const record = dynamicRecord(candidate)
         const touchUnder = resolvedPath == candidate || resolvedPath.startsWith(candidate + separator)
-        if (record != null && !touchUnder && now - record.examinedAt < DYNAMIC_PROBE_TTL_MS) {
+        if (!touchUnder && examinedLately(candidate)) {
           continue
         }
         inspected.push(candidate)
@@ -698,15 +703,15 @@ function discoverSkillDirsForPaths(filePaths: string[], cwd: string, now: int): 
           if (dynamicDirChanged(candidate, record)) {
             changedLoaded.push(candidate)
           } else {
-            touchExamined(candidate, now)
+            touchExamined(candidate)
           }
           continue
         }
         if (!exists(candidate, "folder")) {
-          examinedAt(candidate, "missing", now, [], [])
+          keepExamined(candidate, "missing")
           continue
         }
-        examinedAt(candidate, "loaded", now, [], [])
+        keepExamined(candidate, "loaded")
         discovered.push(candidate)
       }
       const parent = paths.dirname(style(), dir)
@@ -717,18 +722,18 @@ function discoverSkillDirsForPaths(filePaths: string[], cwd: string, now: int): 
     }
   }
   for (const dir of changedLoaded.sorted(nearestFirst)) {
-    loadDynamicDir(dir, now)
+    loadDynamicDir(dir)
   }
   return discovered.sorted(nearestFirst)
 }
 
-function discoverSkillsForPaths(filePaths: string[], cwd: string, now: int): string[] uses files, shell {
+function discoverSkillsForPaths(filePaths: string[], cwd: string): string[] uses files, shell {
   if (filePaths.length == 0 || isBareMode()) {
     return []
   }
-  const dirs = discoverSkillDirsForPaths(filePaths, cwd, now)
+  const dirs = discoverSkillDirsForPaths(filePaths, cwd)
   for (let i = dirs.length - 1; i >= 0; i -= 1) {
-    loadDynamicDir(dirs[i], now)
+    loadDynamicDir(dirs[i])
   }
   activateConditionalSkillsForPaths(filePaths, cwd)
   return dirs

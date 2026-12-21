@@ -61,18 +61,18 @@ type RerunOutcome = { state: "ok", record: TestRunRecord } | { state: "unavailab
 
 type DebugShim = { state: "ok", framework: TestFramework, program: string, cwd: string, note: string } | { state: "unavailable", reason: string, remedy: string }
 
-type Probed = { at: int, key: string, result: PytestProbe }
+type Probed = { at: clock.Awake, key: string, result: PytestProbe }
 
 let pytestProbeCache: Probed | null = null
 let runSeq = 0
 
-door function cachedPytest(key: string, now: int): PytestProbe | null {
+door function cachedPytest(key: string): PytestProbe | null {
   const held = pytestProbeCache
-  return held != null && held.key == key && now - held.at < 30000 ? held.result : null
+  return held != null && held.key == key && clock.awake() - held.at < 30000 ? held.result : null
 }
 
-door function keepPytest(key: string, now: int, result: PytestProbe) {
-  pytestProbeCache = { at: now, key, result }
+door function keepPytest(key: string, result: PytestProbe) {
+  pytestProbeCache = { at: clock.awake(), key, result }
 }
 
 door function nextRunSeq(): int {
@@ -108,7 +108,7 @@ function probePytest(from: string): PytestProbe uses files, shell, clock {
     return { available: false, detail: selection.detail }
   }
   const key = selection.command
-  const held = cachedPytest(key, clock.now())
+  const held = cachedPytest(key)
   if (held != null) {
     return held
   }
@@ -122,7 +122,7 @@ function probePytest(from: string): PytestProbe uses files, shell, clock {
   } catch (e: shell.NotStarted) {
     result = { available: false, detail: `pytest probe failed: spawnSync ${selection.command} ENOENT` }
   }
-  keepPytest(key, clock.now(), result)
+  keepPytest(key, result)
   return result
 }
 

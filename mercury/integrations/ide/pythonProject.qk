@@ -35,29 +35,29 @@ type RuffFacts = { available: bool, version?: string, configured: bool, evidence
 
 type PythonProjectProfile = { projectRoot: string, markers: string[], interpreter: PythonInterpreterResult, packageRootHints: string[], testFrameworks: TestFrameworks, pyright: PyrightFacts, ruff: RuffFacts, debugger: PythonDebuggerProvenance, collectedAt: int }
 
-type Selected = { at: int, key: string, result: PythonInterpreterResult }
+type Selected = { at: clock.Awake, key: string, result: PythonInterpreterResult }
 
-type Profiled = { at: int, key: string, profile: PythonProjectProfile }
+type Profiled = { at: clock.Awake, key: string, profile: PythonProjectProfile }
 
 let selectionCache: Selected | null = null
 let profileCache: Profiled | null = null
 
-door function cachedSelection(key: string, now: int): PythonInterpreterResult | null {
+door function cachedSelection(key: string): PythonInterpreterResult | null {
   const held = selectionCache
-  return held != null && held.key == key && now - held.at < CACHE_TTL_MS ? held.result : null
+  return held != null && held.key == key && clock.awake() - held.at < CACHE_TTL_MS ? held.result : null
 }
 
-door function keepSelection(key: string, now: int, result: PythonInterpreterResult) {
-  selectionCache = { at: now, key, result }
+door function keepSelection(key: string, result: PythonInterpreterResult) {
+  selectionCache = { at: clock.awake(), key, result }
 }
 
-door function cachedProfile(key: string, now: int): PythonProjectProfile | null {
+door function cachedProfile(key: string): PythonProjectProfile | null {
   const held = profileCache
-  return held != null && held.key == key && now - held.at < CACHE_TTL_MS ? held.profile : null
+  return held != null && held.key == key && clock.awake() - held.at < CACHE_TTL_MS ? held.profile : null
 }
 
-door function keepProfile(key: string, now: int, profile: PythonProjectProfile) {
-  profileCache = { at: now, key, profile }
+door function keepProfile(key: string, profile: PythonProjectProfile) {
+  profileCache = { at: clock.awake(), key, profile }
 }
 
 function stands(dir: string, name: string): bool uses files {
@@ -247,7 +247,7 @@ function unavailableInterpreter(pin: string, failures: string[]): PythonInterpre
 function selectPythonInterpreter(from: string): PythonInterpreterResult uses files, shell, clock {
   const root = findPythonProjectRoot(from).root
   const key = selectionKey(root)
-  const held = cachedSelection(key, clock.now())
+  const held = cachedSelection(key)
   if (held != null) {
     return held
   }
@@ -266,7 +266,7 @@ function selectPythonInterpreter(from: string): PythonInterpreterResult uses fil
     }
   }
   const chosen = result ?? unavailableInterpreter(pin, failures)
-  keepSelection(key, clock.now(), chosen)
+  keepSelection(key, chosen)
   return chosen
 }
 
@@ -307,7 +307,7 @@ function buildPythonProjectProfile(from: string): PythonProjectProfile uses file
   const found = findPythonProjectRoot(from)
   const root = found.root
   const key = selectionKey(root)
-  const held = cachedProfile(key, clock.now())
+  const held = cachedProfile(key)
   if (held != null) {
     return held
   }
@@ -378,6 +378,6 @@ function buildPythonProjectProfile(from: string): PythonProjectProfile uses file
     debugger: projectPythonDebuggerProvenance(from),
     collectedAt: clock.now()
   }
-  keepProfile(key, clock.now(), profile)
+  keepProfile(key, profile)
   return profile
 }

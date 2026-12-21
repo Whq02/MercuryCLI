@@ -41,7 +41,7 @@ type Dir = { base: string, custom: ignore.Rules | null, plain: ignore.Rules | nu
 type Frame = { path: string, rel: string, entries: files.Entry[], at: int, depth: int, documentsOnly: bool }
 
 type Run = {
-  opts: Options, out: string[], bytes: int, cap: int, deadline: int, stopped: string, seat: string, sep: string,
+  opts: Options, out: string[], bytes: int, cap: int, deadline: clock.Awake | null, stopped: string, seat: string, sep: string,
   dirs: Dir[], global: ignore.Rules | null, kinds: glob.Pattern[], seen: int, searched: int, most: int,
   groups: string[][], counts: Map<string, int[]>, documentKinds: string[], documents: string[], prior: bool
 }
@@ -56,13 +56,13 @@ type Share = { paths: string[], texts: string[], warm: bool }
 
 type Found = { lines: string[], ends: int[], counts: Map<string, int[]>, re: regexscan.Scanner | null }
 
-function start(seat: string, deadline: int, cap: int): Run uses files {
+function start(seat: string, deadline: clock.Awake, cap: int): Run uses files {
   return { opts: blank(), out: [], bytes: 0, cap, deadline, stopped: "", seat, sep: files.system() == "windows" ? "\\" : "/", dirs: [], global: null, kinds: [], seen: 0, searched: 0, most: EVERY, groups: [], counts: new Map(), documentKinds: [], documents: [], prior: false }
 }
 
 type GroupScan = { counts: Map<string, int[]>, searched: int, lines: string[], stopped: string }
 
-function scanGroups(scope: string[], groups: string[][], root: string, seat: string, deadline: int, shortlist: string[], most: int, columns: int): GroupScan uses files, shell, clock fails RipgrepUsageError | RipgrepAbortError {
+function scanGroups(scope: string[], groups: string[][], root: string, seat: string, deadline: clock.Awake, shortlist: string[], most: int, columns: int): GroupScan uses files, shell, clock fails RipgrepUsageError | RipgrepAbortError {
   let run = start(seat, deadline, 20971520)
   let terms: string[] = []
   for (const group of groups) {
@@ -99,7 +99,7 @@ function scanGroups(scope: string[], groups: string[][], root: string, seat: str
 
 function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: string, documentKinds: string[], text?: string, cap: int = 20971520): RipgrepAnswer uses files, shell, clock fails RipgrepUsageError | RipgrepTimeoutError | RipgrepAbortError {
   const limit = timeoutMs > 0 ? timeoutMs : timeoutSeconds() * 1000
-  let run = start(seat, clock.now() + limit, cap)
+  let run = start(seat, clock.awake() + limit, cap)
   run.documentKinds = documentKinds
   try {
     run.opts = parse(args)
@@ -565,7 +565,8 @@ function watch(mut run: Run) uses clock {
   if (run.stopped != "") {
     return
   }
-  if (clock.now() > run.deadline) {
+  const deadline = run.deadline
+  if (deadline != null && clock.awake() > deadline) {
     run.stopped = "timeout"
   } else if (crew.halted(run.seat)) {
     run.stopped = "abort"
@@ -933,7 +934,7 @@ function spread(mut run: Run, mut re: regexscan.Scanner, ready: Ready, from: int
 }
 
 function sweep(scan: Scan, part: Share): Found {
-  let run: Run = { opts: scan.opts, out: [], bytes: 0, cap: scan.room, deadline: 0, stopped: "", seat: "", sep: "", dirs: [], global: null, kinds: [], seen: 0, searched: 0, most: scan.most, groups: scan.groups, counts: new Map(), documentKinds: [], documents: [], prior: true }
+  let run: Run = { opts: scan.opts, out: [], bytes: 0, cap: scan.room, deadline: null, stopped: "", seat: "", sep: "", dirs: [], global: null, kinds: [], seen: 0, searched: 0, most: scan.most, groups: scan.groups, counts: new Map(), documentKinds: [], documents: [], prior: true }
   let re = scan.re
   let ends: int[] = []
   for (let k = 0; k < part.paths.length; k += 1) {

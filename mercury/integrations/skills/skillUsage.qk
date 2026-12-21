@@ -2,11 +2,12 @@ const RECORD_DEBOUNCE_MS = 60000
 const HALF_LIFE_MS = 604800000
 const RECENCY_FACTOR_FLOOR = 0.1
 
-type Recorded = { name: string, at: int }
+type Recorded = { name: string, at: clock.Awake }
 
 let lastRecordedAt: Recorded[] = []
 
-door function due(skillName: string, now: int): bool {
+door function due(skillName: string): bool {
+  const now = clock.awake()
   for (const seen of lastRecordedAt) {
     if (seen.name == skillName && now - seen.at < RECORD_DEBOUNCE_MS) {
       return false
@@ -17,10 +18,10 @@ door function due(skillName: string, now: int): bool {
 }
 
 function recordSkillUsage(skillName: string) uses files, shell, clock {
-  const now = clock.now()
-  if (!due(skillName, now)) {
+  if (!due(skillName)) {
     return
   }
+  const now = clock.now()
   globalConfig.updateGlobalConfig(current => {
     let next = current
     const usage = next.get("skillUsage")

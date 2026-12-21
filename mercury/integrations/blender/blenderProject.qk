@@ -8,7 +8,7 @@ type BlenderCensus = { blender: BlenderLocation | null, pinError: string | null 
 
 type VersionProbe = { version: string | null, reason: string | null }
 
-type VersionMemo = { at: int, stamp: string | null, result: VersionProbe }
+type VersionMemo = { at: clock.Awake, stamp: string | null, result: VersionProbe }
 
 type ContextProfile = { state: "ok", from: string, blendFiles: BlendDiscovery, blender?: BlenderLocation, version?: string, pinError?: string, detail: string }
 
@@ -201,14 +201,14 @@ function binaryStamp(bin: string): string uses files {
 }
 
 function seedVersionProbe(bin: string, version: string) uses files, clock {
-  keepVersion(bin, { at: clock.now(), stamp: binaryStamp(bin), result: { version, reason: null } })
+  keepVersion(bin, { at: clock.awake(), stamp: binaryStamp(bin), result: { version, reason: null } })
 }
 
 function probeBlenderVersion(bin: string): VersionProbe uses files, shell, clock {
   const hit = versionMemo(bin)
   if (hit != null) {
     const stamp = hit.stamp
-    if (stamp != null ? stamp != "" && stamp == binaryStamp(bin) : clock.now() - hit.at < VERSION_CACHE_TTL_MS) {
+    if (stamp != null ? stamp != "" && stamp == binaryStamp(bin) : clock.awake() - hit.at < VERSION_CACHE_TTL_MS) {
       return hit.result
     }
   }
@@ -228,7 +228,7 @@ function probeBlenderVersion(bin: string): VersionProbe uses files, shell, clock
   } catch (e: shell.NotStarted) {
     result = { version: null, reason: `blender probe failed: spawn ${bin} failed (code ${e.code})` }
   }
-  keepVersion(bin, { at: clock.now(), stamp: null, result })
+  keepVersion(bin, { at: clock.awake(), stamp: null, result })
   return result
 }
 
