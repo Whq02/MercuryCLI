@@ -354,6 +354,39 @@ function latestDueMs(when: SaturnWhenV1, first: int, now: int, windowMs: int): i
   return due
 }
 
+function stampedBefore(schedule: SaturnScheduleV1, now: int): SaturnScheduleV1 | null uses files, shell {
+  const when = schedule.when
+  const fired = schedule.lastFiredAt
+  if (fired != null && fired > now) {
+    const next = saturnNextFireMs(when, now)
+    const after = next == null ? null : saturnNextFireMs(when, next)
+    return after == null || after > fired ? null : { ...schedule, createdAt: min(schedule.createdAt, now), lastFiredAt: now }
+  }
+  if (schedule.createdAt <= now) {
+    return null
+  }
+  if (when.kind == "at" && (when.spelling ?? "").trim().toLowerCase().startsWith("in ")) {
+    return { ...schedule, createdAt: now, when: { ...when, atMs: now + when.atMs - schedule.createdAt } }
+  }
+  return { ...schedule, createdAt: now }
+}
+
+function stampSchedulesBefore(now: int) uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  if (!concourseStore.readSessionWorkers().values().some(rec => (rec.schedules ?? []).some(schedule => stampedBefore(schedule, now) != null))) {
+    return
+  }
+  concourseStore.updateConcourseWorkers(workers => {
+    let next = workers
+    for (const [key, rec] of workers) {
+      const standing = rec.schedules ?? []
+      if (standing.length > 0) {
+        next.set(key, withSchedules(rec, standing.map(schedule => stampedBefore(schedule, now) ?? schedule)))
+      }
+    }
+    return next
+  })
+}
+
 function mintUnusedId(standing: SaturnScheduleV1[]): string | null uses random {
   for (let i = 0; i < 32; i += 1) {
     const id = numerals.hex(random.bytes(4))

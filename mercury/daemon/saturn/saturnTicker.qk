@@ -718,6 +718,8 @@ function tickSaturnOnce(ports: SaturnTickerPortsV1): SaturnTickReportV1 uses fil
   }
   const now = clock.now()
   const windowMs = saturnCatchupWindowMs()
+  saturn.stampSchedulesBefore(now)
+  saturnBoxSchedules.stampBoxSchedulesBefore(now)
   for (const rec of ports.records()) {
     const parked = isParkedRecord(rec)
     const movesBefore = moves(report)

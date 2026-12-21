@@ -210,6 +210,24 @@ function markBoxScheduleFiredLocked(scheduleId: string, firedAt: int): BoxMark u
   return "marked"
 }
 
+function stampBoxSchedulesBefore(now: int) uses files, shell, clock, screen {
+  if (!readBoxSchedules(false).schedules.some(schedule => saturn.stampedBefore(schedule, now) != null)) {
+    return
+  }
+  const lock = boxLocked()
+  const outcome = catch stampBoxSchedulesBeforeLocked(now)
+  boxUnlocked(lock)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+}
+
+function stampBoxSchedulesBeforeLocked(now: int) uses files, shell, screen {
+  let file = readBoxSchedules(true)
+  file.schedules = file.schedules.map(schedule => saturn.stampedBefore(schedule, now) ?? schedule)
+  publishBox(file)
+}
+
 function spendBoxOneShot(scheduleId: string): BoxSpend uses files, shell, clock, screen {
   const lock = boxLocked()
   const outcome = catch spendBoxOneShotLocked(scheduleId)
