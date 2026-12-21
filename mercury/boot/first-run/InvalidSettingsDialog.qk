@@ -50,7 +50,7 @@ function InvalidSettingsDialog(errors: validation.ValidationError[], removable: 
   const options = optionsOf(errors, removable)
   const hard = errors.some(isHardError)
   const opened = clock.now()
-  const depth = compositor.depth()
+  const depth = colorize.depth()
   let selected = 0
   let exitUntil = 0
   let reader = keys.start(1048576)

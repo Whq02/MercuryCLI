@@ -279,7 +279,7 @@ function paint(mut p: Profiles, now: int) uses files, shell, screen {
 function BootProfilesScreen(core: splashCore.Core, motion: bool): bool uses files, shell, screen, clock, random, secrets {
   const now = clock.now()
   const tokens = useMercuryTokens.tokens()
-  const depth = compositor.depth()
+  const depth = colorize.depth()
   let p: Profiles = {
     core,
     read: profiles.listProfiles(),

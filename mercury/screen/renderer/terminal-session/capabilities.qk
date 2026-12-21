@@ -23,7 +23,7 @@ function hyperlinksLibrary(): bool uses shell, files {
   if (shell.env("NETLIFY") != null) {
     return true
   }
-  if (compositor.depth() == "none") {
+  if (colorize.depth() == "none") {
     return false
   }
   if (shell.env("WT_SESSION") != null) {

@@ -196,7 +196,7 @@ function renderImageForTerminal(filePath: string, maxCols: int, maxRows: int, pi
         return { protocol: "link", payload: imageLinkLine(filePath, e.message) }
       }
     case "cells": {
-      const depth = compositor.depth()
+      const depth = colorize.depth()
       if (depth == "basic" || depth == "mono" || depth == "none") {
         return { protocol: "link", payload: `[image] ${absolute(filePath)}\n        ${SIXTEEN_COLORS} \u{2014} open the file directly.` }
       }

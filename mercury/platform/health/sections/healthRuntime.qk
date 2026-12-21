@@ -76,7 +76,8 @@ function goneLeft(): healthCertCore.RemedyOutcome uses files, shell, clock, rand
 function terminalColor(): healthReport.CheckResult uses files, shell, screen {
   const noColor = shell.env("NO_COLOR")
   const force = shell.env("FORCE_COLOR")
-  const offered = match (compositor.depth()) {
+  const own = colorize.terminalDepth()
+  const offered = match (colorize.depth()) {
     "rgb" => 3,
     "palette" => 2,
     "basic" => 1,
@@ -93,10 +94,14 @@ function terminalColor(): healthReport.CheckResult uses files, shell, screen {
   const appliedNote = applied ? "" : `${itemGap.GAP}computed from the environment \u{2014} stdout is not a TTY, this output itself carries no color`
   if (level == 3) {
     const fingerprint = colorize.truecolorFingerprint()
-    return { status: applied ? "ok" : "info", evidence: `chalk level 3 \u{2014} truecolor${itemGap.GAP}${fingerprint == null ? "the terminal advertises 24-bit color" : `the terminal advertises 24-bit color (${fingerprint})`}${itemGap.GAP}brand hues exact${appliedNote}` }
+    const why = own != "rgb" ? "MERCURY_TRUECOLOR=1 forces the full depth" : fingerprint == null ? "the terminal advertises 24-bit color" : `the terminal advertises 24-bit color (${fingerprint})`
+    return { status: applied ? "ok" : "info", evidence: `chalk level 3 \u{2014} truecolor${itemGap.GAP}${why}${itemGap.GAP}brand hues exact${appliedNote}` }
   }
   if (level == 1) {
     return { status: "info", evidence: `chalk level 1 \u{2014} basic 16-color ANSI; the brand accent snaps to the nearest of 16${appliedNote}` }
+  }
+  if (own == "rgb") {
+    return { status: "info", evidence: `chalk level 2 \u{2014} 256-color${itemGap.GAP}MERCURY_TRUECOLOR=0 clamps the depth to 256 colors${itemGap.GAP}the brand accent renders on the nearest cube${appliedNote}` }
   }
   return {
     status: "info",

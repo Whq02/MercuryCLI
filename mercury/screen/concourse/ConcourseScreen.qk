@@ -2420,13 +2420,13 @@ door function prepare(host: string, chatPresent: bool = true) uses files, shell,
 
 function matches(ready: Preview, host: string, chatPresent: bool): bool uses files, shell, screen {
   const frame = ready.board.previous
-  return frame != null && ready.image != "" && ready.board.hostSessionId == host && ready.board.chatPresent == chatPresent && ready.project == processState.getOriginalCwd() && !splitView.splitViewOn() && frame.frame.width == screen.columns() && frame.frame.height == screen.rows() && frame.depth == compositor.depth() && frame.joiner == wrap.joinerCells() && ready.theme == useMercuryTokens.themeName() && ready.board.registryChanges == workerModels.heldRegistryChanges() && ready.stamp == stampOf()
+  return frame != null && ready.image != "" && ready.board.hostSessionId == host && ready.board.chatPresent == chatPresent && ready.project == processState.getOriginalCwd() && !splitView.splitViewOn() && frame.frame.width == screen.columns() && frame.frame.height == screen.rows() && frame.depth == colorize.depth() && frame.joiner == wrap.joinerCells() && ready.theme == useMercuryTokens.themeName() && ready.board.registryChanges == workerModels.heldRegistryChanges() && ready.stamp == stampOf()
 }
 
 function start(now: int, hostSessionId: string, last: BoardVisit | null, preview: contracts.ConcourseSnapshotV1 | null, chatPresent: bool): Board uses files, shell, clock, random, secrets, screen {
   const zone = localtime.load()
   const system = files.system()
-  const depth = compositor.depth()
+  const depth = colorize.depth()
   const held = last?.snapshot ?? null
   const previous = held != null && (!focusedConnector.hasFocusedSession() || sessionRowsOf(held.groups).find(r => r.sessionId == hostSessionId) != null) ? held : null
   const known = preview ?? previous

@@ -21,7 +21,7 @@ door function holdSyntaxOff(off: bool) {
 function detect() uses files, shell {
   const view = wirecore.at(settings.getInitialSettings(), "view")
   const off = wirecore.at(view, "syntaxOff")
-  settle(off != null && off.kind == "bool" && off.bool, compositor.depth() == "none")
+  settle(off != null && off.kind == "bool" && off.bool, colorize.depth() == "none")
 }
 
 function detabbed(code: string): string {
