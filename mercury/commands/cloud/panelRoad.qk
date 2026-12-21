@@ -928,7 +928,9 @@ function openBox(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, name: strin
   const picked = ask({ step: "cloud-box", title: "box:" + name, found: `${hostBoxes.boxTargetSummary(box)}${itemGap.GAP}a machine you already run`, willRun: "Mercury rents nothing there and never powers it off.", rows: [{ value: "check", label: "Check it answers and has what a runner needs" }, { value: "forget", label: "Forget this computer" }, { value: "back", label: "Back" }] })
   if (picked == "check") {
     emit({ title: "box:" + name, words: "Checking\u{2026}" })
-    return ready({ target: "box:" + name }, 3600).words
+    const words = ready({ target: "box:" + name }, 3600).words
+    emit({ title: "box:" + name, words })
+    return words
   }
   if (picked != "forget" || !yes(ask, `Forget box:${name}? Only its saved address is removed, here and in /llmhost. The machine is untouched.`, `Yes${itemGap.GAP}forget it`)) {
     return ""
