@@ -13,7 +13,7 @@ function rawRead(given: json.Value, use: tool.Use, bytes: bool): dialog.Part use
     }
     const note = resultText.format(readResultWords.RAW_MARKER, [["path", path], ["bytes", `${raw.length}`]])
     const marker = note.today
-    let data: Map<string, json.Value> = { marker, value: bytes ? wirebase64.encode(raw.bytes()) : raw }
+    let data: Map<string, json.Value> = { marker, value: bytes ? wirebase64.encodeText(raw) : raw }
     return { kind: "result", id: use.id, text: marker, modelText: note.text, failed: false, toolUseResult: data }
   } catch (e: files.NotFound | files.Denied) {
     const why = resultText.format(readResultWords.RAW_FAILED, [["path", path]])

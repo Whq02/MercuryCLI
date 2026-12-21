@@ -39,7 +39,7 @@ function runBoxScript(box: hostBoxes.HostBox, given: string, timeoutMs: int, env
 }
 
 function writeBoxFile(box: hostBoxes.HostBox, path: string, content: string) uses files, shell fails hostStore.HostFailed {
-  const base64 = wirebase64.encode(content.bytes())
+  const base64 = wirebase64.encodeText(content)
   const script = box.os == "windows" ? `$p=${psQuote(path)}; [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($p)) | Out-Null; [IO.File]::WriteAllBytes($p,[Convert]::FromBase64String(${psQuote(base64)}))` : `umask 077; mkdir -p ${shQuote(paths.dirname("posix", path))}; printf %s ${shQuote(base64)}${box.os == "darwin" ? " | base64 -D" : " | base64 -d"} > ${shQuote(path)}`
   runBoxScript(box, script, 30000, null)
 }

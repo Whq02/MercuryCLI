@@ -61,7 +61,7 @@ function cellResult(id: string, output: Outcome, model: string, modelNotes: stri
     return result(id, output, null, modelNotes, errorText, resultText.format(evalResultWords.SHOT, [["path", path], ["reason", reason]]))
   }
   const media = shot.inlinePath != null && shot.inlineMediaType == "image/jpeg" ? "image/jpeg" : "image/png"
-  return result(id, output, { media, data: wirebase64.encode(httpwire.bytes(bytes)) }, modelNotes, errorText)
+  return result(id, output, { media, data: wirebase64.encodeText(bytes) }, modelNotes, errorText)
 }
 
 function result(id: string, output: Outcome, screenshot: dialog.Picture | null, modelNotes: string[], errorText?: string, note?: resultText.Pair): dialog.Part {

@@ -190,7 +190,7 @@ function readStoredImageRef(block: json.Value): StoredImageRead uses files, shel
   let base64: Map<string, json.Value> = new Map()
   base64.set("type", "base64")
   base64.set("media_type", field(source, "media_type"))
-  base64.set("data", wirebase64.encode(bytes.bytes()))
+  base64.set("data", wirebase64.encodeText(bytes))
   let image: Map<string, json.Value> = new Map()
   image.set("type", "image")
   image.set("source", base64)

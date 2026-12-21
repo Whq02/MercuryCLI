@@ -32,11 +32,11 @@ function detectImageProtocol(pinned: string | null): "iterm" | "kitty" | "sixel"
 }
 
 function encodeItermImage(png: string, name: string): string {
-  return `${ESC}]1337;File=name=${wirebase64.encode(name.bytes())};size=${png.length};inline=1:${wirebase64.encode(png.bytes())}${BEL}`
+  return `${ESC}]1337;File=name=${wirebase64.encode(name.bytes())};size=${png.length};inline=1:${wirebase64.encodeText(png)}${BEL}`
 }
 
 function encodeKittyImage(png: string): string {
-  const b64 = wirebase64.encode(png.bytes())
+  const b64 = wirebase64.encodeText(png)
   let chunks: string[] = []
   const CHUNK = 4096
   for (let i = 0; i < b64.length; i += CHUNK) {

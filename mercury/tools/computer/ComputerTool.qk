@@ -190,7 +190,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
       return { ...part, toolUseResult: outputOf(data), effect: answer.effect }
     }
     const media = data.inlinePath == null ? "image/png" : data.inlineMediaType ?? "image/png"
-    part = { ...part, images: [{ media, data: wirebase64.encode(httpwire.bytes(bytes)) }] }
+    part = { ...part, images: [{ media, data: wirebase64.encodeText(bytes) }] }
   }
   return { ...part, toolUseResult: outputOf(data), effect: answer.effect }
 }

@@ -267,7 +267,7 @@ function generateVideo(input: videoShapes.VideoInput, project: string, seat: str
         fail failed(prompts.videoReadTooLarge(reference.media.kind, reference.media.max))
       }
       const field = `${reference.media.kind}_url`
-      parts.push(`{"type":"${field}","${field}":{"url":"data:${reference.media.mime};base64,${wirebase64.encode(httpwire.bytes(bytes))}"},"role":"${reference.role}"}`)
+      parts.push(`{"type":"${field}","${field}":{"url":"data:${reference.media.mime};base64,${wirebase64.encodeText(bytes)}"},"role":"${reference.role}"}`)
     }
     const job = jobText(plan, parts)
     if (job.length > REQUEST_LIMIT) {

@@ -255,7 +255,7 @@ function sizeOf(given: json.Value, key: string, fallback: int): int fails Failed
 function imageResult(png: string): json.Value {
   let block: Map<string, json.Value> = new Map()
   block.set("type", "image")
-  block.set("data", wirebase64.encode(png.bytes()))
+  block.set("data", wirebase64.encodeText(png))
   block.set("mimeType", "image/png")
   let out: Map<string, json.Value> = new Map()
   out.set("content", [{ kind: "map", map: block }])

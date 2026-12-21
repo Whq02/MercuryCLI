@@ -92,7 +92,7 @@ function imageResultBlock(out: opsSchema.Output, id: string): dialog.Part uses f
     return dialog.result(id, message.today, failed, message.text)
   }
   const media = out.inlinePath == null ? "image/png" : out.inlineMediaType ?? "image/png"
-  return { kind: "result", id, text: out.result.today, modelText: resultText.changed(out.result.today, out.result.text), failed, images: [{ media, data: wirebase64.encode(httpwire.bytes(bytes)) }] }
+  return { kind: "result", id, text: out.result.today, modelText: resultText.changed(out.result.today, out.result.text), failed, images: [{ media, data: wirebase64.encodeText(bytes) }] }
 }
 
 function serve(mut w: sessionShapes.World, body: string): string uses files, network, shell, clock, random, secrets {

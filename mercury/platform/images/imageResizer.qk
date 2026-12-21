@@ -297,7 +297,7 @@ function maybeResizeAndDownsampleImageBuffer(imageBuffer: string, originalSize: 
 function compressImageBuffer(imageBuffer: string, maxBytes: int, originalMediaType: string): Compressed fails ImageResizeError {
   const originalSize = imageBuffer.length
   if (originalSize <= maxBytes) {
-    return { base64: wirebase64.encode(imageBuffer.bytes()), mediaType: detectImageFormatFromBuffer(imageBuffer), originalSize }
+    return { base64: wirebase64.encodeText(imageBuffer), mediaType: detectImageFormatFromBuffer(imageBuffer), originalSize }
   }
   const dims = readDimensions(imageBuffer)
   const width = dims == null ? 2000 : dims.width
@@ -323,7 +323,7 @@ function compressImageBuffer(imageBuffer: string, maxBytes: int, originalMediaTy
     try {
       const produced = processed(image, sourceSub, step.target, step.encoding)
       if (produced.length <= maxBytes) {
-        return { base64: wirebase64.encode(produced.bytes()), mediaType: detectImageFormatFromBuffer(produced), originalSize }
+        return { base64: wirebase64.encodeText(produced), mediaType: detectImageFormatFromBuffer(produced), originalSize }
       }
     } catch (e: imageProcessor.ProcessorFault) {
     }

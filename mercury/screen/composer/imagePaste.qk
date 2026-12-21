@@ -195,7 +195,7 @@ function fitted(raw: string, ext: string, model: string): ImageWithDimensions us
   const options: imageResizer.ResizeOptions = { model, imagesInRequest: 0, role: "input" }
   const resized = nativeImage.fitted(raw, ext, options)
   const bytes = resized.buffer
-  return { base64: wirebase64.encode(bytes.bytes()), mediaType: imageResizer.detectImageFormatFromBuffer(bytes), dimensions: resized.dimensions, byteLength: bytes.length }
+  return { base64: wirebase64.encodeText(bytes), mediaType: imageResizer.detectImageFormatFromBuffer(bytes), dimensions: resized.dimensions, byteLength: bytes.length }
 }
 
 function getImageFromClipboard(model: string): ImageWithDimensions | null uses files, shell, random fails imageProcessor.ProcessorFault | imageResizer.ImageResizeError {

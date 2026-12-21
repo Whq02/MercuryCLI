@@ -41,7 +41,7 @@ function fitInputImages(parts: dialog.Part[], model: string): dialog.Part[] uses
       const resized = nativeImage.fitted(bytes, part.media.split("/").at(1) ?? "png", { model, imagesInRequest: 0, role: "input" })
       dimensions = resized.dimensions
       if (resized.buffer != bytes) {
-        image = { kind: "image", media: `image/${resized.mediaType}`, data: wirebase64.encode(resized.buffer.bytes()) }
+        image = { kind: "image", media: `image/${resized.mediaType}`, data: wirebase64.encodeText(resized.buffer) }
       }
     } catch (e: imageResizer.ImageResizeError) {
       const header = imageResizer.readDimensions(bytes)

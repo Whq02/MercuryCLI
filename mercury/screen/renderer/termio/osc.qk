@@ -84,7 +84,7 @@ function setClipboardWithReceipt(text: string, system: string): ClipboardReceipt
       settled.push("tmux-buffer")
     }
   }
-  const encoded = wirebase64.encode(text.bytes())
+  const encoded = wirebase64.encodeText(text)
   const plain = `\x1b]52;c;${encoded}\x07`
   const sequence = tmux ? `\x1bPtmux;\x1b${plain}\x1b\\` : plain
   const dropped = shell.env("TERM_PROGRAM") == "Apple_Terminal"

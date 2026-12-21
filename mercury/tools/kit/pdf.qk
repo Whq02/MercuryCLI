@@ -40,7 +40,7 @@ function readPDF(filePath: string): PdfFile uses files fails PDFError {
   if (!buffer.startsWith(PDF_MAGIC)) {
     fail PDFError { reason: "corrupted", message: readResultText.pdfMissingHeader(filePath), modelMessage: readResultText.pdfMissingHeader(filePath, true) }
   }
-  return { filePath, base64: wirebase64.encode(httpwire.bytes(buffer)), originalSize: info.size }
+  return { filePath, base64: wirebase64.encodeText(buffer), originalSize: info.size }
 }
 
 function statOf(filePath: string): files.Stat uses files fails PDFError {
