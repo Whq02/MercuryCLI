@@ -57,7 +57,7 @@ function chipsOf(cwd: string): splashCore.Chips uses files, shell, secrets {
   const dir = bootCardFacts.projectDisplayName(cwd)
   const chosen = engineModel.getUserSpecifiedModelSetting()
   if (chosen != null) {
-    return { model: engineModel.renderModelChip(engineModel.parseUserSpecifiedModel(chosen)), dir }
+    return { model: chooseAModel.isChooseAModel(chosen) ? "none chosen" : engineModel.renderModelChip(engineModel.parseUserSpecifiedModel(chosen)), dir }
   }
   const decision = computedDefault.computedDefault()
   return { model: decision.source == "keyless" ? decision.row : engineModel.renderModelChip(engineModel.getDefaultEngineModel()), dir }

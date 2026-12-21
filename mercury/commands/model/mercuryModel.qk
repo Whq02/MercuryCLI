@@ -2,7 +2,7 @@ const ORDER = "model"
 
 const HOST_RUN = "host-run:"
 
-type Ask = { notice: string, filter: string }
+type Ask = { notice: string, filter: string, family?: string, nearest?: string, provider?: modelNameRoad.ProviderAsk }
 
 type Confirm = { direct?: modelCommand.Direct, value: string, id: string, plan: modelTransition.TransitionPlan, refreshed: bool, door?: string, usability?: providerUsability.ProviderUsability }
 
@@ -28,6 +28,7 @@ type Held = {
   seat: string,
   address: string,
   served: string,
+  ask: Ask | null,
   confirm?: Confirm,
   answer: string
 }
@@ -212,6 +213,23 @@ function listing(facts: Facts, ownPorts: int[]): Listing uses files, shell {
   return { options, models, current, headings: pickerHeadings.providerHeadingsOf(facts.identityShown), topGroup: pickerRows.seatGroupOf(listed, current), gpt }
 }
 
+function leadOf(models: modelPickerChoice.ModelChoice[], ask: Ask | null): string | null uses shell {
+  const family = ask?.family
+  if (family == null) {
+    return models.find(row => row.id == ask?.nearest)?.group
+  }
+  return family == "anthropic" ? modelOptions.ANTHROPIC_MODEL_GROUP : models.find(row => (modelOptions.signInFamilyOfRow(row.id) ?? routeLaw.declaredRouteOf(row.id)) == family)?.group
+}
+
+function askWords(ask: Ask | null, standing: string | null): string | null uses files, shell, secrets {
+  const provider = ask?.provider
+  return provider == null ? standing : modelNameRoad.providerAsk(provider.typed)?.words
+}
+
+function reached(models: modelPickerChoice.ModelChoice[], filter: string): bool {
+  return models.some(row => modelPickerGroups.isLiveRow(row) && modelPickerGroups.matchesPickerFilter(row, filter))
+}
+
 function withHostRuns(models: modelPickerChoice.ModelChoice[], facts: Facts): modelPickerChoice.ModelChoice[] uses files, shell, clock, random, screen, secrets {
   return facts.seated ? models : [...hostDoor.hostEndpointChoices(models), ...hostDoor.hostRunModelRows([])]
 }
@@ -226,7 +244,7 @@ door function refit(notice: string | null) uses files, shell, clock, random, scr
   }
   const engine = engineOf(held.facts)
   const fresh = listing(held.facts, engine?.ownPorts ?? [])
-  const after: MercuryModelPicker.Props = { ...held.props, models: withHostRuns(fresh.models, held.facts), current: fresh.current, headings: fresh.headings, topGroup: fresh.topGroup, engine: engine?.picker, gpt: fresh.gpt, notice: notice ?? held.props.notice }
+  const after: MercuryModelPicker.Props = { ...held.props, models: withHostRuns(fresh.models, held.facts), current: fresh.current, headings: fresh.headings, topGroup: leadOf(fresh.models, held.ask) ?? fresh.topGroup, engine: engine?.picker, gpt: fresh.gpt, notice: notice ?? askWords(held.ask, held.props.notice) }
   held.state = MercuryModelPicker.refreshed(held.state, held.props, after, held.slot)
   held.props = after
   held.options = fresh.options
@@ -247,6 +265,7 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
   const pending = hosted?.pendingSwitch ?? null
   const engine = engineOf(known)
   const fresh = listing(known, engine?.ownPorts ?? [])
+  const nearest = ask == null || reached(fresh.models, ask.filter) ? null : ask.nearest
   const props: MercuryModelPicker.Props = {
     models: withHostRuns(fresh.models, known),
     current: fresh.current,
@@ -257,9 +276,10 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
     notice: ask?.notice,
     pendingNext: pending == null ? null : pickerRows.resolveCurrentRowId(fresh.models, engineModel.parseUserSpecifiedModel(pending.setting ?? engineModel.getDefaultEngineModel()), known.no1m),
     headings: fresh.headings,
-    topGroup: fresh.topGroup,
+    topGroup: leadOf(fresh.models, ask) ?? fresh.topGroup,
     expand: pickerRows.expandedDoors(fresh.models, known.no1m),
-    initialFilter: ask?.filter ?? "",
+    initialFilter: nearest == null ? ask?.filter ?? "" : "",
+    startsAt: nearest,
     engine: engine?.picker,
     recentAt: pickerRows.recentOf(known.ledger),
     hint: null,
@@ -268,7 +288,7 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
     no1m: known.no1m
   }
   const slot: MercuryModelPicker.Slot = { rows: max(ModelPickerPopupSlot.MODEL_PICKER_POPUP_MIN_ROWS, screen.rows() - ModelPickerPopupSlot.MODEL_PICKER_POPUP_SPARE_ROWS), columns: screen.columns(), width: null }
-  return { props, state: MercuryModelPicker.open(props, slot), slot, events: [], options: fresh.options, facts: known, centred: centredSetting(), seat: seat?.id ?? "", address: chat.addressed(), served, answer: "" }
+  return { props, state: MercuryModelPicker.open(props, slot), slot, events: [], options: fresh.options, facts: known, centred: centredSetting(), seat: seat?.id ?? "", address: chat.addressed(), served, ask, answer: "" }
 }
 
 door function refresh(announce: bool): int uses files, shell, screen, network, clock, secrets, random {
@@ -577,7 +597,7 @@ function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   for (const event of taken()) {
     switch (event.kind) {
       case "close":
-        done(`Kept model as ${engineModel.renderModelName(now.served)}`)
+        done(chooseAModel.isChooseAModel(now.served) ? `No model is chosen yet${itemGap.GAP}/model picks one` : `Kept model as ${engineModel.renderModelName(now.served)}`)
         return "done"
       case "select":
         const answer = handleSelect(now, chatting, event.id, event.door)

@@ -29,7 +29,7 @@ function applyOnSeat(session: string, value: string, label: string, pick: picker
     return { words: saved == "" && slotNote == "" ? `Already on ${label} \u{2014} nothing to change` : `Already on ${label}${saved}${slotNote}`, refused: false }
   }
   pickerRows.noteModelUse(value, pick.door, now)
-  const doorCross = modelTransition.providerFamilyOfSetting(before.effective) != modelTransition.providerFamilyOfSetting(value) ? modelTransition.crossProviderNote(value) : ""
+  const doorCross = modelTransition.crossProviderNote(before.effective, value)
   const lossNote = transitionPreview.transitionPlanSummary(transitionPreview.previewForSelection(messagesBefore, before.effective, value, now))
   if (receipt.state == "queued") {
     return { words: `Model switch queued: ${label}${saved} \u{2014} applies when this session's turn settles (the running turn keeps its model)${doorCross}${lossNote}${slotNote}`, refused: false }
@@ -74,5 +74,5 @@ function applyLocally(mut chatting: chat.Chatting, value: string, label: string,
   chatting.target = opened.target
   chatting.selector = opened.selector
   chatting.kept.setting = modelCommand.setting(chatting.target, chatting.selector, chatting.allowed)
-  return { words: `Set model to ${label}${saved}${settled.receipt.crossProvider ? modelTransition.crossProviderNote(value) : ""}${lossNote}${slotNote}`, refused: false }
+  return { words: `Set model to ${label}${saved}${modelTransition.crossProviderNote(stateNow.engineModel, value)}${lossNote}${slotNote}`, refused: false }
 }

@@ -13,6 +13,7 @@ type Props = {
   topGroup: string | null,
   expand: Map<string, modelPickerChoice.ModelChoice[]> | null,
   initialFilter: string,
+  startsAt?: string,
   engine: engineRows.EnginePickerFacts | null,
   recentAt: Map<string, int> | null,
   hint: string | null,
@@ -260,6 +261,8 @@ function derive(props: Props, state: State, slot: Slot): View uses files, shell 
     top = groups[0].group
   }
   const currentKey = keyOfId(listed, groups, full, currentRow)
+  const startsAt = props.startsAt
+  const startKey = startsAt == null ? null : keyOfId(listed, groups, full, startsAt)
   const pendingNext = props.pendingNext
   let pendingKey: string | null = null
   if (pendingNext != null) {
@@ -315,7 +318,7 @@ function derive(props: Props, state: State, slot: Slot): View uses files, shell 
     availRows,
     compact,
     shedMeters: availRows < 13,
-    landing: landingOf(props, lines, currentKey),
+    landing: landingOf(props, lines, startKey ?? currentKey),
     i,
     focusedModel,
     hasEffort,

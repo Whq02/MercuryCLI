@@ -202,7 +202,8 @@ function pickerRowFor(family: string, rows: modelOptions.ModelOption[]): LaneRow
         return unusable(reason, false)
       }
     }
-    return unusable("no selectable row in the catalogue yet", true)
+    const error = catalogueOnDemand.heldList(family)?.lastError
+    return unusable(error == null ? "no selectable row in the catalogue yet" : `the account's model list has not been read (${error})`, true)
   }
   const fact = family == "openai"
     ? providerFrontier.openaiSessionDefault(selectable.map(option => engineModel.normalizeModelStringForAPI(option.value).toLowerCase()))

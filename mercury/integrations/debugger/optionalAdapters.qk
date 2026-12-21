@@ -45,7 +45,7 @@ type ZipEntry = { path: string, mode: int, size: int, directory: bool, start: in
 failure AdapterInstall { message: string }
 
 const PINS: Pin[] = [
-  { key: "bge-base-en", title: "BGE base English", version: "1.5-q8_0", repository: "https://huggingface.co/BAAI/bge-base-en-v1.5", license: "MIT", licenseFiles: [], licenseText: null, hosts: ["huggingface.co", "cdn-lfs.huggingface.co", "cdn-lfs.hf.co", "cas-bridge.xethub.hf.co", "us.aws.cdn.hf.co", "us-east-1.aws.cdn.hf.co", "us-west-2.aws.cdn.hf.co", "eu.aws.cdn.hf.co"], entry: "bge-base-en-v1.5-q8_0.gguf", assets: [
+  { key: "bge-base-en", title: "BGE base English", version: "1.5-q8_0", repository: "https://huggingface.co/BAAI/bge-base-en-v1.5", license: "MIT", licenseFiles: [], licenseText: null, hosts: ["huggingface.co", "hf.co"], entry: "bge-base-en-v1.5-q8_0.gguf", assets: [
     { platform: "any", archive: "bge-base-en-v1.5-q8_0.gguf", url: "https://huggingface.co/CompendiumLabs/bge-base-en-v1.5-gguf/resolve/main/bge-base-en-v1.5-q8_0.gguf", bytes: 117974304, sha256: "ad1afe72cd6654a558667a3db10878b049a75bfd72912e1dabb91310d671173c", sha512: "", unpack: "keep", strip: 0 },
   ] },
   vendoredPython.PACK,
@@ -838,7 +838,8 @@ function downloadPinned(asset: Asset, from: string, hosts: string[], destination
     if (status < 200 || status >= 300) {
       fail AdapterInstall { message: prompts.adapterDownloadFailed(`HTTP ${status}`) }
     }
-    if (!hosts.includes(releaseHost(url))) {
+    const host = releaseHost(url)
+    if (!hosts.some(each => host == each || host.endsWith(`.${each}`))) {
       fail AdapterInstall { message: prompts.ADAPTER_DOWNLOAD_REDIRECTED }
     }
     const body = got.body

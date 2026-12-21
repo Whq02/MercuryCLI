@@ -83,7 +83,7 @@ function settleModelSelection(prev: TransitionStateSlice, next: string | null, t
     }
     return { kind: "no-op" }
   }
-  const crossProvider = providerFamilyOfSetting(current) != providerFamilyOfSetting(next)
+  const crossProvider = crossesProvider(current, next)
   if (turnActive) {
     return { kind: "queued", patch: { ...prev, pendingModelSwitch: { setting: next } }, crossProvider }
   }
@@ -98,11 +98,18 @@ function settlePendingAtBoundary(prev: TransitionStateSlice): Boundary | null {
   }
   const next = pending.setting
   const current = currentOf(prev)
-  const receipt: ModelTransitionReceipt = { previous: current, requested: next, applied: next, resolution: "applied", boundary: "turn-boundary", crossProvider: providerFamilyOfSetting(current) != providerFamilyOfSetting(next), cacheDisposition: "keyed-sections-recompute-once" }
+  const receipt: ModelTransitionReceipt = { previous: current, requested: next, applied: next, resolution: "applied", boundary: "turn-boundary", crossProvider: crossesProvider(current, next), cacheDisposition: "keyed-sections-recompute-once" }
   return { patch: { engineModel: next, engineModelForSession: null, pendingModelSwitch: null, lastModelTransition: receipt }, receipt }
 }
 
-function crossProviderNote(next: string | null): string {
+function crossesProvider(from: string | null, next: string | null): bool {
+  return !chooseAModel.isChooseAModel(from) && providerFamilyOfSetting(from) != providerFamilyOfSetting(next)
+}
+
+function crossProviderNote(from: string | null, next: string | null): string {
+  if (!crossesProvider(from, next)) {
+    return ""
+  }
   const family = providerFamilyOfSetting(next)
   if (family == "openai") {
     return `${itemGap.GAP}cross-provider: turns move to the native OpenAI Responses transport (history replays statelessly; Anthropic thinking never round-trips)`
