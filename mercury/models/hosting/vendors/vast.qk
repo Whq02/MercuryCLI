@@ -22,6 +22,8 @@ const VAST_RUNNER_IMAGE = "vastai/base-image:@vastai-automatic-tag"
 
 const VAST_MAX_NETWORK_USD_PER_GB: float = 0.05
 
+const WATCHDOG_ENDS = "/root/.mercury-ends"
+
 const VAST_VOLUME_MOUNT = "/workspace/mercury-weights"
 
 const TERMINATION_UNVERIFIED = "Vast.ai termination is not verified; check the instance list in the console."
@@ -139,9 +141,13 @@ function refused(message: string): hostStore.HostFailed {
   return { message }
 }
 
-function vastHonestHostWatchdogOnstart(deadlineEpochSec: int, apiOrigin: string): string fails hostStore.HostFailed {
-  if (deadlineEpochSec <= 0) {
-    fail refused("Vast.ai watchdog needs a positive Unix epoch deadline.")
+function watchdogEndsIn(seconds: int): string {
+  return `echo $(($(date -u +%s) + ${seconds})) > ${WATCHDOG_ENDS}`
+}
+
+function vastHonestHostWatchdogOnstart(seconds: int, apiOrigin: string): string fails hostStore.HostFailed {
+  if (seconds <= 0) {
+    fail refused("Vast.ai watchdog needs a positive number of seconds.")
   }
   const url = webUrl.parse(apiOrigin) ?? fail refused("Vast.ai uses its official API URL only.")
   const origin = `${url.protocol}//${url.hostname}${url.port != "" ? `:${url.port}` : ""}`
@@ -149,7 +155,7 @@ function vastHonestHostWatchdogOnstart(deadlineEpochSec: int, apiOrigin: string)
     fail refused("Vast.ai uses its official API URL only.")
   }
   const proof = "umask 077; if [ -n \"${MERCURY_RENTAL_PROOF:-}\" ]; then printf '%s' \"$MERCURY_RENTAL_PROOF\" > /run/mercury-rental-proof && chmod 600 /run/mercury-rental-proof; fi"
-  const body = `DEADLINE=${deadlineEpochSec}; API_BASE=${origin}; while :; do NOW=$(date -u +%s); REM=$((DEADLINE - NOW)); [ "$REM" -le 0 ] && break; STEP=$REM; [ "$STEP" -gt 15 ] && STEP=15; sleep "$STEP"; done; KEY="\${CONTAINER_API_KEY:-}"; CID="\${CONTAINER_ID:-}"; if [ -n "$KEY" ] && [ -n "$CID" ]; then while :; do if command -v curl >/dev/null 2>&1; then curl -fsS --max-time 15 -X DELETE -H "Authorization: Bearer $KEY" "$API_BASE/api/v0/instances/$CID/" >/dev/null 2>&1 && break; elif command -v python3 >/dev/null 2>&1; then U="$API_BASE/api/v0/instances/$CID/" K="$KEY" python3 -c 'import os,urllib.request; urllib.request.urlopen(urllib.request.Request(os.environ["U"],method="DELETE",headers={"Authorization":"Bearer "+os.environ["K"]}),timeout=15).read()' >/dev/null 2>&1 && break; fi; sleep 15; done; fi`
+  const body = `END=$(($(date -u +%s) + ${seconds})); [ -s ${WATCHDOG_ENDS} ] || ${watchdogEndsIn(seconds)}; API_BASE=${origin}; while :; do AT=$(cat ${WATCHDOG_ENDS} 2>/dev/null); REM=$((\${AT:-$END} - $(date -u +%s))); [ "$REM" -le 0 ] && break; STEP=$REM; [ "$STEP" -gt 15 ] && STEP=15; sleep "$STEP"; done; KEY="\${CONTAINER_API_KEY:-}"; CID="\${CONTAINER_ID:-}"; if [ -n "$KEY" ] && [ -n "$CID" ]; then while :; do if command -v curl >/dev/null 2>&1; then curl -fsS --max-time 15 -X DELETE -H "Authorization: Bearer $KEY" "$API_BASE/api/v0/instances/$CID/" >/dev/null 2>&1 && break; elif command -v python3 >/dev/null 2>&1; then U="$API_BASE/api/v0/instances/$CID/" K="$KEY" python3 -c 'import os,urllib.request; urllib.request.urlopen(urllib.request.Request(os.environ["U"],method="DELETE",headers={"Authorization":"Bearer "+os.environ["K"]}),timeout=15).read()' >/dev/null 2>&1 && break; fi; sleep 15; done; fi`
   const tools = "need=\"\"; for t in git setsid timeout nohup kill sha256sum tar find sed cut tr grep curl; do command -v \"$t\" >/dev/null 2>&1 || need=1; done; ls /usr/lib/*/libatomic.so.1 /lib/*/libatomic.so.1 /usr/lib64/libatomic.so.1 >/dev/null 2>&1 || need=1; if [ -n \"$need\" ] && command -v apt-get >/dev/null 2>&1; then (export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates curl procps libatomic1 coreutils util-linux findutils sed grep tar) >/dev/null 2>&1 || true; fi; touch /run/mercury-onstart-ready 2>/dev/null || true"
   return `(${proof}) 2>/dev/null || true; (mkdir -p /workspace && touch /root/.no_auto_tmux) 2>/dev/null || true; nohup sh -c ${boxExecution.shQuote(body)} </dev/null >/dev/null 2>&1 & ${tools}`
 }
@@ -371,15 +377,15 @@ function launched(client: VastClient, contractId: int, now: int): runpod.HostPod
   return pod.createdAt != "" ? pod : { ...pod, createdAt: dates.iso(now) }
 }
 
-function createComputeInstance(client: VastClient, offer: VastComputeOffer, publicKey: string, name: string, deadlineEpochSec: int, options: VastComputeCreate): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure | computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+function createComputeInstance(client: VastClient, offer: VastComputeOffer, publicKey: string, name: string, seconds: int, options: VastComputeCreate): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure | computeTransport.ComputeFailed | computeTransport.ComputeStopped {
   if (!hostHttp.isOpenSshKey(publicKey)) {
     fail refused("Vast.ai needs one OpenSSH public key.")
   }
-  const onstart = vastHonestHostWatchdogOnstart(deadlineEpochSec, client.api.origin)
+  const onstart = vastHonestHostWatchdogOnstart(seconds, client.api.origin)
   hostHttp.reconcile(client.api, pods(client), clock.now())
   registerKey(client, publicKey)
   options.beforeCreate?.()
-  let env: Map<string, json.Value> = { MERCURY_WATCHDOG_DEADLINE_EPOCH: `${deadlineEpochSec}` }
+  let env: Map<string, json.Value> = new Map()
   const proof = options.rentalProof
   if (proof != null && proof != "") {
     env.set("MERCURY_RENTAL_PROOF", proof)

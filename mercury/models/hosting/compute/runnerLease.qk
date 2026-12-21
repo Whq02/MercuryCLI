@@ -610,7 +610,9 @@ function settled(id: string, record: RunnerRecord, target: hostSsh.SshTarget, en
   if (record.vendor == "vast" && record.networkFree != true && limitUsd != null && instance != null) {
     networkWatched(id, rental.vastClient(), instance, options.targetLabel, limitUsd, live(id)?.startedMs ?? clock.now(), options.onWarning)
   }
-  computeTransport.remoteOnceReached(target, runnerWorkspace.openWorkspace(id, Math.max(1, (end - clock.mark() + 999) / 1000)), () => stopped(id))
+  const lasts = Math.max(1, (end - clock.mark() + 999) / 1000)
+  const ending = record.vendor == "vast" ? `${vast.watchdogEndsIn(lasts)}; ` : ""
+  computeTransport.remoteOnceReached(target, `${ending}${runnerWorkspace.openWorkspace(id, lasts)}`, () => stopped(id))
   if (stopped(id)) {
     fail computeTransport.ComputeStopped { reason: stopReason(id) ?? "stopped" }
   }

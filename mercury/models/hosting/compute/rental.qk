@@ -47,7 +47,7 @@ type VastRentOptions = { onCreated?: (id: string, pricePerHour: float) => void, 
 
 type ModalRented = { vendor: "modal", resourceId: string, target: hostSsh.SshTarget, pricePerHour: float, seconds: int, totalSeconds: int, expiresAt: string, imageId: string, imageBuilt: bool, imageBuildMs: int }
 
-type VastRented = { vendor: "vast", resourceId: string, target: hostSsh.SshTarget, pricePerHour: float, seconds: int, totalSeconds: int, expiresAt: string, diskGb: float, inetUpCostPerGb: float, inetDownCostPerGb: float, networkFree: bool, maxNetworkUsd: float, watchdogDeadlineEpoch: int, cardFacts: VastRentalCardFacts }
+type VastRented = { vendor: "vast", resourceId: string, target: hostSsh.SshTarget, pricePerHour: float, seconds: int, totalSeconds: int, expiresAt: string, diskGb: float, inetUpCostPerGb: float, inetDownCostPerGb: float, networkFree: bool, maxNetworkUsd: float, cardFacts: VastRentalCardFacts }
 
 type VastEndRecord = { id: string, vendor: "vast", resourceId?: string, pricePerHour: float, startedAt: string, expiresAt: string, targetLabel?: string }
 
@@ -500,9 +500,9 @@ function proven(instance: string, id: string, rate: float, direct: runpod.HostSs
   }
 }
 
-function launched(client: vast.VastClient, offer: vast.VastComputeOffer, publicKey: string, id: string, deadlineEpochSec: int, options: vast.VastComputeCreate): runpod.HostPod uses files, shell, network, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | hostHttp.HostCreateError {
+function launched(client: vast.VastClient, offer: vast.VastComputeOffer, publicKey: string, id: string, seconds: int, options: vast.VastComputeCreate): runpod.HostPod uses files, shell, network, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | hostHttp.HostCreateError {
   try {
-    return vast.createComputeInstance(client, offer, publicKey, id, deadlineEpochSec, options)
+    return vast.createComputeInstance(client, offer, publicKey, id, seconds, options)
   } catch (e: hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError | hostVendors.NotYet) {
     fail failed(e.message)
   }
@@ -533,8 +533,6 @@ function rentVast(spec: VastRentSpec, id: string, stopped: () => bool, beforeCre
   const seconds = secondsFor(0.0, 0.0, spec.maxMs)
   const startedMs = clock.now()
   const began = clock.mark()
-  const deadlineMs = startedMs + seconds * 1000
-  const deadlineEpochSec = (deadlineMs + 999) / 1000
   const { client, offer, facts } = options.prepared ?? prepareVastRental(spec, stopped)
   const key = hostSsh.ensureHostKey() catch (e: hostStore.HostFailed) {
     fail failed(e.message)
@@ -542,13 +540,13 @@ function rentVast(spec: VastRentSpec, id: string, stopped: () => bool, beforeCre
   halted(stopped)
   const rentalSecret = hash.hexOf(random.bytes(32))
   const rate = offer.dphTotal
-  const created = launched(client, offer, key.publicKey, id, deadlineEpochSec, { image: spec.image, rentalProof: rentalSecret, beforeCreate: () => {
+  const created = launched(client, offer, key.publicKey, id, seconds, { image: spec.image, rentalProof: rentalSecret, beforeCreate: () => {
     halted(stopped)
     beforeCreate(rate, seconds, null)
   } })
   const instance = created.id
   options.onCreated?.(instance, created.cost)
-  const deadlineIso = dates.iso(deadlineMs)
+  const deadlineIso = dates.iso(startedMs + seconds * 1000)
   const pinnedHostsFile = hostStore.joined(runnerKeys(), `${id}.known_hosts`)
   const end: VastEndRecord = { id, vendor: "vast", resourceId: instance, pricePerHour: rate, startedAt: dates.iso(startedMs), expiresAt: deadlineIso, targetLabel: facts.target }
   const existed = (): string => {
@@ -567,7 +565,7 @@ function rentVast(spec: VastRentSpec, id: string, stopped: () => bool, beforeCre
     Unproven => fail destroyed(end, pinnedHostsFile, `${lead}${itemGap.GAP}Mercury destroyed the rental, and Vast.ai no longer lists it${itemGap.GAP}it bills the ${existed()} it existed at ${rateText}`, lead)
     e => fail destroyed(end, pinnedHostsFile, `${e.message} Mercury destroyed it and Vast.ai no longer lists it; it bills the ${existed()} it existed at ${rateText}.`, e.message)
   }
-  return { vendor: "vast", resourceId: instance, target: { host: direct.host, user: direct.username, key: key.path, port: direct.port, pinnedHostsFile }, pricePerHour: rate, seconds, totalSeconds: seconds, expiresAt: deadlineIso, diskGb: offer.diskGb, inetUpCostPerGb: offer.inetUpCostPerGb, inetDownCostPerGb: offer.inetDownCostPerGb, networkFree: offer.networkFree, maxNetworkUsd: facts.maxNetworkUsd, watchdogDeadlineEpoch: deadlineEpochSec, cardFacts: facts }
+  return { vendor: "vast", resourceId: instance, target: { host: direct.host, user: direct.username, key: key.path, port: direct.port, pinnedHostsFile }, pricePerHour: rate, seconds, totalSeconds: seconds, expiresAt: deadlineIso, diskGb: offer.diskGb, inetUpCostPerGb: offer.inetUpCostPerGb, inetDownCostPerGb: offer.inetDownCostPerGb, networkFree: offer.networkFree, maxNetworkUsd: facts.maxNetworkUsd, cardFacts: facts }
 }
 
 function endVastRental(record: VastEndRecord): string | null uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
