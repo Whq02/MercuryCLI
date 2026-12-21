@@ -27,6 +27,8 @@ const REGION = 0x40000
 const PARK = 0x800000
 const REGION_SIZE = 8
 const REGION_HIGH = 16
+const REGION_PARKED = 24
+const KEPT_REGIONS = 256
 const MANAGED = 2
 const COMPACT = 0x4000
 const SPANNED = 0x2000000000000000
@@ -295,26 +297,19 @@ function pending(h: block): int {
 
 function retire(h: block, first: number, last: block) {
   let chunk = first
-  let kept = 0
-  let tail = 0
   while (chunk != 0) {
     const next = chunk == last ? 0 : load(chunk + LINK)
     const size = load(chunk + REGION_SIZE)
-    if (size > REGION && rt_os.unreserve(chunk, size) == 0) {
+    const held = load(h + EMPTY_REGIONS)
+    const parked = held == 0 ? 0 : load(held + REGION_PARKED)
+    if ((size > REGION || parked >= KEPT_REGIONS) && rt_os.unreserve(chunk, size) == 0) {
       store(h + layout.HELD, load(h + layout.HELD) - size)
     } else {
-      if (tail == 0) {
-        kept = chunk
-      } else {
-        store(tail + LINK, chunk)
-      }
-      tail = chunk
+      store(chunk + LINK, held)
+      store(chunk + REGION_PARKED, parked + 1)
+      store(h + EMPTY_REGIONS, chunk)
     }
     chunk = next
-  }
-  if (tail != 0) {
-    store(tail + LINK, load(h + EMPTY_REGIONS))
-    store(h + EMPTY_REGIONS, kept)
   }
 }
 
