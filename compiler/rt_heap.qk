@@ -24,6 +24,7 @@ const SMALL_UNITS = 24
 const LARGE_UNITS = 56
 const UNIT_SHIFT = 14
 const REGION = 0x40000
+const PARK = 0x800000
 const REGION_SIZE = 8
 const REGION_HIGH = 16
 const MANAGED = 2
@@ -428,7 +429,11 @@ function file(h: block, ptr: block): int {
   store(h + layout.FREED, load(h + layout.FREED) + total)
   if (born == MAPPED) {
     const base = ptr - 8
-    if (total > REGION && load(h + rt_job.STATE) != 0) {
+    if (total > PARK && load(h + rt_job.STATE) != 0) {
+      let more = 1
+      while (more != 0 && load(h + HANDOFF) != 0) {
+        more = trimIdle(h)
+      }
       handoff(h, base, total)
       return 0
     }
