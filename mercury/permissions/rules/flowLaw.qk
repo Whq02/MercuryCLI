@@ -1443,10 +1443,11 @@ function flowShellAsk(command: string, cwd: string, powershell: bool, rules: per
 }
 
 function flowPathAsk(path: string, rules: permissions.ToolPermissionContext | null, verb: string, seat: string): flowAsk.FlowAsk | null uses files, shell, random {
-  if (isOwnGround(path, filesystem.getStartingCwd(), seat) || grantedByRule(path, rules)) {
+  const remote = target.isRemotePath(path)
+  if ((!remote && isOwnGround(path, filesystem.getStartingCwd(), seat)) || grantedByRule(path, rules)) {
     return null
   }
-  return { item: 4, subject: `${verb} ${tildePath(path)}`, why: "it is outside the project" }
+  return { item: 4, subject: `${verb} ${tildePath(path)}`, why: remote ? "it is on another machine" : "it is outside the project" }
 }
 
 function debuggerShellCommand(text: string | null): string | null {
