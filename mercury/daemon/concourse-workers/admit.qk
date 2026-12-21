@@ -267,6 +267,9 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
       admitWarm.rewarmAfterFirstLine(workspaceId, kit, req.bypassConsent, admission.spareDefault)
       return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId: claimed.short, sessionId: claimSessionId, workspaceId, modelId: modelKey, modelDisplayName: entry.displayName, effort: claimEffort, kitSource, pid: claimed.pid }
     }
+    if (claimed.recordRefused) {
+      return refused("record", claimed.reason)
+    }
     debugLog.logForDebugging(`[daemon] warm claim declined (${claimed.reason}) \u{2014} spawning cold`, "debug")
     admitWarm.rewarmAfterFirstLine(workspaceId, kit, req.bypassConsent, admission.spareDefault)
   }

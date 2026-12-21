@@ -41,6 +41,10 @@ function refused(message: string, kind: RefusalKind, extra: Map<string, json.Val
   return { code: RPC_REFUSED, message, data: { kind: "map", map: data } }
 }
 
+function refusalKindOf(error: RpcError): string {
+  return jsonvalue.textOf(jsonvalue.mapOf(error.data).get("kind")) ?? ""
+}
+
 function methodNotFound(method: string): RpcError {
   return { code: RPC_METHOD_NOT_FOUND, message: `unknown method ${method}`, data: { kind: "map", map: { method: { kind: "string", string: method } } } }
 }
