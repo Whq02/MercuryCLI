@@ -12,6 +12,11 @@ function pending(family: string) uses files, shell, network, clock, random, scre
   catalogueOnDemand.readCatalogueIfPending(family, false)
 }
 
+function admitted(lane: string, model: string): ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  const refusal = compatChatCallModel.modelRefusal(lane, model, clock.now())
+  return refusal == "" ? valid() : refused(refusal)
+}
+
 function emptyList(fetchedAtMs: int, models: int): bool {
   return catalogueBody.catalogueState(fetchedAtMs, models) == "empty"
 }

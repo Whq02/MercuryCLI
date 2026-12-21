@@ -14,10 +14,10 @@ function buildMeliousExtras(args: compatWire.LaneExtrasArgs): Map<string, json.V
   return extras
 }
 
-function meliousAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict {
+function meliousAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets {
   const lastError = snapshot?.lastError ?? ""
   if (snapshot != null && snapshot.fetchedAtMs > 0 && lastError == "" && compatRoadCatalogue.listedModel("melious", snapshot, asked) == null) {
-    return { refusal: `Melious AI model '${asked}' is not on the available chat list; /model refreshes it.`, kind: "bad_request", model: asked }
+    return { refusal: compatChatCallModel.notOffered("melious", asked, snapshot.models.map(row => row.id)), kind: "bad_request", model: asked }
   }
   return { refusal: "", kind: "", model: asked }
 }

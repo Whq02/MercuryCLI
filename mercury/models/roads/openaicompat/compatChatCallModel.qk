@@ -45,10 +45,9 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
     return { refusal: named.reason, kind: "bad_request", target }
   }
   const id = lane.wireId(target.model)
-  const own = lane.admit
-  const textModel = lane.textModel
-  if (own == null && textModel != null && !textModel(id)) {
-    return { refusal: `${label} requires a text model qualified as ${target.family}/<id>; /model lists the available text models.`, kind: "bad_request", target }
+  const shape = textRefusal(target.family, lane, label, id)
+  if (shape != "") {
+    return { refusal: shape, kind: "bad_request", target }
   }
   if (compatRoadAccounts.supportsKeyCommand(target.family) && !signin.preferred(target.family) && compatRoadAccounts.envKey(target.family) == null && !(target.family == "meta" && metaAccounts.wins())) {
     const key = providerKeyCommand.resolveProviderKeyCommand(target.family)
@@ -61,12 +60,7 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
   if (!credentialed(target.family)) {
     return { refusal: "", kind: "", target: { ...target, model: id, variant: flags(lane, id, request.model) } }
   }
-  const held = lane.readsHeld ?? false
-  if (!held) {
-    compatRoadCatalogue.readIfPending(target.family, now)
-  }
-  const snapshot = compatRoadCatalogue.held(target.family)
-  const verdict = own != null ? own(id, snapshot) : held ? { refusal: "", kind: "", model: compatRoadCatalogue.listedModel(target.family, snapshot, id)?.id ?? id } : pinned(target.family, label, id, snapshot, lane.pinsNote ?? false)
+  const verdict = listVerdict(target.family, lane, label, id, now)
   if (verdict.refusal != "") {
     return { refusal: verdict.refusal, kind: verdict.kind, target }
   }
@@ -88,22 +82,56 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
 
 type Verdict = { refusal: string, kind: string, model: string, path?: string, wire?: string, notes?: string[] }
 
+function textRefusal(family: string, lane: laneRoad.LaneRoad, label: string, id: string): string {
+  const textModel = lane.textModel
+  return lane.admit == null && textModel != null && !textModel(id) ? `${label} requires a text model qualified as ${family}/<id>; /model lists the available text models.` : ""
+}
+
+function listVerdict(family: string, lane: laneRoad.LaneRoad, label: string, id: string, now: int): Verdict uses files, shell, network, clock, secrets {
+  const own = lane.admit
+  const held = lane.readsHeld ?? false
+  if (!held) {
+    compatRoadCatalogue.readIfPending(family, now)
+  }
+  const judged = (snapshot: compatRoadCatalogue.Snapshot | null): Verdict => own != null ? own(id, snapshot) : held ? { refusal: "", kind: "", model: compatRoadCatalogue.listedModel(family, snapshot, id)?.id ?? id } : pinned(family, label, id, snapshot, lane.pinsNote ?? false)
+  const verdict = judged(compatRoadCatalogue.held(family))
+  return verdict.refusal == "" ? verdict : judged(compatRoadCatalogue.readForRefusal(family, now))
+}
+
+function modelRefusal(family: string, model: string, now: int): string uses files, shell, network, clock, secrets {
+  const line = route.lane(family)
+  const lane = road(family)
+  if (line == null || lane == null) {
+    return ""
+  }
+  const label = line.label ?? family
+  const id = lane.wireId(model)
+  const shape = textRefusal(family, lane, label, id)
+  return shape != "" ? shape : listVerdict(family, lane, label, id, now).refusal
+}
+
 function credentialed(lane: string): bool uses secrets, files, shell {
   const own = road(lane)?.signedIn
   return compatRoadAccounts.keyed(lane) || (own != null && own())
 }
 
-function pinned(family: string, label: string, id: string, snapshot: compatRoadCatalogue.Snapshot | null, noted: bool): Verdict {
+function pinned(family: string, label: string, id: string, snapshot: compatRoadCatalogue.Snapshot | null, noted: bool): Verdict uses secrets {
   const listed = compatRoadCatalogue.listedModel(family, snapshot, id)
   const lastError = snapshot?.lastError ?? ""
-  const refused = lastError.includes("refused the credential")
-  const pin = compatRoadCatalogue.pinOf(family, id)
-  const known = snapshot != null && snapshot.fetchedAtMs > 0 ? listed != null : pin != null
-  if (refused || !known) {
-    return { refusal: empty(snapshot) ? catalogueBody.EMPTY_CATALOGUE : refused ? `${lastError} \u{2014} /logins ${family} replaces the key.` : `${label} model '${id}' is not on the available text list; /model refreshes it.`, kind: refused ? "auth" : "bad_request", model: id }
+  if (lastError.includes("refused the credential")) {
+    return { refusal: `${lastError} \u{2014} /logins ${family} replaces the key.`, kind: "auth", model: id }
   }
-  const unlisted = noted && (snapshot == null || snapshot.models.length == 0)
-  return { refusal: "", kind: "", model: listed?.id ?? pin?.id ?? id, notes: unlisted ? [`${label} model list unavailable \u{2014} using the dated pins; the provider decides account access.`] : null }
+  if (empty(snapshot)) {
+    return { refusal: catalogueBody.EMPTY_CATALOGUE, kind: "bad_request", model: id }
+  }
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && listed == null) {
+    return { refusal: notOffered(family, id, snapshot.models.map(row => row.id)), kind: "bad_request", model: id }
+  }
+  const pin = compatRoadCatalogue.pinOf(family, id)
+  if (snapshot != null && snapshot.models.length > 0) {
+    return { refusal: "", kind: "", model: listed?.id ?? pin?.id ?? id }
+  }
+  return { refusal: "", kind: "", model: pin?.id ?? id, notes: pin != null && noted ? [`${label} model list unavailable \u{2014} using the dated pins; the provider decides account access.`] : namedNote(label, id, snapshot, true, "provider") }
 }
 
 function namedNote(label: string, model: string, snapshot: compatRoadCatalogue.Snapshot | null, byFetch: bool, decider: string): string[] | null {

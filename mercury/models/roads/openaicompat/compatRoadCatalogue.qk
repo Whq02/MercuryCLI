@@ -1,6 +1,6 @@
 const ROAD_FETCH_TIMEOUT_MS = 15000
 
-type Reading = { fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, tally: int }
+type Reading = { fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, tally: int, refused?: bool }
 
 type Body = { parsed: json.Value, status: int, error: string, said?: string }
 
@@ -87,7 +87,7 @@ door function attempted(lane: string, now: int) {
 door function failed(lane: string, error: string, status: int, now: int): bool {
   const cached = readings.get(lane)
   const refused = status == 401 || status == 403
-  readings.set(lane, { fetchedAtMs: refused ? 0 : (cached?.fetchedAtMs ?? 0), lastAttemptAtMs: now, lastError: error, tally: cached?.tally ?? 0 })
+  readings.set(lane, { fetchedAtMs: refused ? 0 : (cached?.fetchedAtMs ?? 0), lastAttemptAtMs: now, lastError: error, tally: cached?.tally ?? 0, refused })
   return refused
 }
 
@@ -221,6 +221,10 @@ function refresh(lane: string, force: bool, now: int): Refreshed uses clock, fil
   if (!compatChatCallModel.credentialed(lane) || !catalogueGate.catalogueTrafficVerdict(lane).allowed || !due(lane, force, now)) {
     return "idle"
   }
+  if (!force && taken(lane) && !stale(lane, now)) {
+    catalogueEpoch.bumpCatalogueEpoch()
+    return "changed"
+  }
   const before = reading(lane)
   const signedRoad = compatChatCallModel.road(lane)?.listRoad
   const listed = fetchLiveOn(lane, null, signedRoad == null ? null : signedRoad(now))
@@ -244,16 +248,44 @@ function refresh(lane: string, force: bool, now: int): Refreshed uses clock, fil
 
 function primed() uses files, shell {
   for (const each of laneList.LANES) {
-    const text = reading(each.lane) == null ? catalogueKeep.kept(each.lane) : null
-    if (text == null) {
-      continue
-    }
-    try {
-      const shot: Snapshot = json.parse(text)
-      mirror(each.lane, shot.models, { fetchedAtMs: shot.fetchedAtMs, tally: shot.tally })
-    } catch {
+    if (reading(each.lane) == null) {
+      taken(each.lane)
     }
   }
+}
+
+function taken(lane: string): bool uses files, shell {
+  const text = catalogueKeep.kept(lane)
+  if (text == null) {
+    return false
+  }
+  try {
+    const shot: Snapshot = json.parse(text)
+    if (shot.fetchedAtMs <= (reading(lane)?.fetchedAtMs ?? 0)) {
+      return false
+    }
+    mirror(lane, shot.models, { fetchedAtMs: shot.fetchedAtMs, tally: shot.tally })
+    return true
+  } catch {
+    return false
+  }
+}
+
+function stale(lane: string, now: int): bool {
+  const read = reading(lane)
+  return read == null || catalogueKeep.due(read.lastAttemptAtMs ?? read.fetchedAtMs, now)
+}
+
+function readForRefusal(lane: string, now: int): Snapshot | null uses clock, files, shell, network, secrets {
+  taken(lane)
+  if (stale(lane, now)) {
+    refresh(lane, true, now)
+  }
+  const read = reading(lane)
+  if (read == null || stale(lane, now) || (read.lastError != null && !(read.refused ?? false))) {
+    return null
+  }
+  return held(lane)
 }
 
 function readIfPending(lane: string, now: int) uses clock, files, shell, network, secrets {

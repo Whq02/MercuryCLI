@@ -6,18 +6,20 @@ function validateHuggingfaceModel(trimmed: string): validateModelResult.Validate
   if (!compatChatCallModel.credentialed("huggingface")) {
     return validateModelResult.refused("Hugging Face is unavailable \u{2014} no credential (/logins connects, or set HF_TOKEN).")
   }
-  compatRoadCatalogue.refresh("huggingface", false, clock.now())
-  const snapshot = compatRoadCatalogue.getCached("huggingface")
+  const now = clock.now()
+  compatRoadCatalogue.refresh("huggingface", false, now)
+  const id = routeLaw.qualifiedWireId(trimmed)
+  let snapshot = compatRoadCatalogue.getCached("huggingface")
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && huggingfaceCatalogue.huggingfaceLiveModel(id) == null) {
+    snapshot = compatRoadCatalogue.readForRefusal("huggingface", now)
+  }
   if (validateModelResult.laneEmpty(snapshot)) {
     return validateModelResult.refused(catalogueBody.EMPTY_CATALOGUE)
   }
-  if (snapshot == null || snapshot.fetchedAtMs == 0) {
+  if (snapshot == null || snapshot.fetchedAtMs == 0 || huggingfaceCatalogue.huggingfaceLiveModel(id) != null) {
     return validateModelResult.valid()
   }
-  if (huggingfaceCatalogue.huggingfaceLiveModel(routeLaw.qualifiedWireId(trimmed)) == null) {
-    return validateModelResult.refused(`Model "${trimmed}" is not listed by the Hugging Face router catalogue (${snapshot.models.length} live models; huggingface/<org>/<model>).`)
-  }
-  return validateModelResult.valid()
+  return validateModelResult.refused(`Model "${trimmed}" is not listed by the Hugging Face router catalogue (${snapshot.models.length} live models; huggingface/<org>/<model>).`)
 }
 
 function validateLocalModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
@@ -34,19 +36,21 @@ function validateNousModel(trimmed: string): validateModelResult.ValidateModelRe
   if (!compatChatCallModel.credentialed("nous")) {
     return validateModelResult.refused("Nous Portal is unavailable \u{2014} no API key (/logins nous stores one, or set NOUS_API_KEY).")
   }
-  compatRoadCatalogue.refresh("nous", false, clock.now())
-  const snapshot = compatRoadCatalogue.getCached("nous")
+  const now = clock.now()
+  compatRoadCatalogue.refresh("nous", false, now)
+  const slug = routeLaw.qualifiedWireId(trimmed).trim().toLowerCase()
+  let snapshot = compatRoadCatalogue.getCached("nous")
+  if (validateModelResult.credentialRefused(snapshot?.lastError) || (snapshot != null && snapshot.models.length > 0 && !validateModelResult.listedIn(snapshot, slug))) {
+    snapshot = compatRoadCatalogue.readForRefusal("nous", now)
+  }
   const lastError = snapshot?.lastError ?? ""
   if (validateModelResult.credentialRefused(lastError)) {
     return validateModelResult.refused(`${lastError} \u{2014} /logins nous stores another key.`)
   }
-  if (snapshot != null && snapshot.models.length > 0) {
-    const slug = routeLaw.qualifiedWireId(trimmed).trim().toLowerCase()
-    if (!validateModelResult.listedIn(snapshot, slug)) {
-      const healed = nousCatalogue.nousWireId(trimmed)
-      const hint = healed.toLowerCase() != slug ? ` Did you mean "nous/${healed}"?` : ""
-      return validateModelResult.refused(`Model "${trimmed}" is not listed by the live Nous Portal catalogue (${snapshot.models.length} models; nous/<vendor>/<model>).${hint}`)
-    }
+  if (snapshot != null && snapshot.models.length > 0 && !validateModelResult.listedIn(snapshot, slug)) {
+    const healed = nousCatalogue.nousWireId(trimmed)
+    const hint = healed.toLowerCase() != slug ? ` Did you mean "nous/${healed}"?` : ""
+    return validateModelResult.refused(`Model "${trimmed}" is not listed by the live Nous Portal catalogue (${snapshot.models.length} models; nous/<vendor>/<model>).${hint}`)
   }
   return validateModelResult.valid()
 }
@@ -72,9 +76,7 @@ function validateMoonshotModel(trimmed: string): validateModelResult.ValidateMod
   if (!compatChatCallModel.credentialed("moonshot")) {
     return validateModelResult.refused("Moonshot is unavailable \u{2014} no Kimi sign-in or API key (/logins moonshot, or set MOONSHOT_API_KEY).")
   }
-  compatRoadCatalogue.refresh("moonshot", false, clock.now())
-  const verdict = moonshotCallModel.moonshotAdmit(trimmed.toLowerCase(), compatRoadCatalogue.getCached("moonshot"))
-  return verdict.refusal != "" ? validateModelResult.refused(verdict.refusal) : validateModelResult.valid()
+  return validateModelResult.admitted("moonshot", trimmed)
 }
 
 function validateOpenaiModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
