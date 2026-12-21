@@ -30,7 +30,12 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
   const keys = signInRecord(paths.join(style, theirs, ".provider-secrets.json"))
   savedKeys(keys)
   compatibleKeys(keys, config, paths.join(style, theirs, "settings.json"), paths.join(style, ours, "settings.json"))
-  const claude = claudeSubscription(theirs)
+  const shared = theirStore.read(theirs)
+  if (shared != null) {
+    mcpOAuth.takenOver(shared.whole)
+    extensionOptions.takenOver(shared.whole.get("extensionSecrets"))
+  }
+  const claude = claudeSubscription(theirs, shared)
   chatgptSubscription(paths.join(style, theirs, ".openai-auth.json"))
   googleSignIn(paths.join(style, theirs, ".gemini-auth.json"))
   openrouterSignIn(paths.join(style, theirs, ".openrouter-auth.json"), clock.now())
@@ -268,8 +273,7 @@ function savedKeys(held: json.Value) uses files, shell, clock, random, screen, s
   }
 }
 
-function claudeSubscription(theirs: string): oauthShapesTypes.OAuthTokens | null uses files, shell, secrets {
-  const record = theirStore.read(theirs)
+function claudeSubscription(theirs: string, record: theirStore.Record | null): oauthShapesTypes.OAuthTokens | null uses files, shell, secrets {
   const kept = record == null ? null : theirStore.claude(record)
   const held = record == null ? null : theirStore.pairOf(record)
   if (kept == null || held == null) {
