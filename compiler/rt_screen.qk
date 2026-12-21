@@ -321,7 +321,7 @@ function send(h: block, ptr: block, size: number): int {
   while (done < size) {
     const out = state == 0 ? 0 : load(state + OUT)
     if (out == 0) {
-      return rt_stream.send(1, ptr + done, size - done)
+      return rt_stream.send(1, ptr + done, size - done) == 0 ? 0 : unsent(h, state)
     }
     const wrote = rt_os.offer(out - 1, ptr + done, size - done)
     if (wrote > 0) {
@@ -330,10 +330,21 @@ function send(h: block, ptr: block, size: number): int {
       rt_os.writable(h, out - 1, NOTICE_MS)
       noticed(h)
     } else {
-      return -1
+      return unsent(h, state)
     }
   }
   return 0
+}
+
+const HANGUP = 1
+
+function unsent(h: block, state: block): int {
+  if (state != 0 && load(state + 40) != 0 && terminal(h) == 0) {
+    stopped(h, state)
+    cooked(h)
+    rt_segment.exit(128 + HANGUP)
+  }
+  return -1
 }
 
 function leaving(h: block, state: block, ptr: block, size: number): bool {
