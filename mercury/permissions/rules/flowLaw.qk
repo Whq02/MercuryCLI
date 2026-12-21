@@ -113,6 +113,8 @@ const COPY_VALUED = ["-t", "--target-directory", "-S", "--suffix", "-e", "--rsh"
 const SED_VALUED = ["-e", "--expression", "-f", "--file", "-l", "--line-length"]
 const SCRIPT_VALUED = ["-e", "-E", "-M", "-m", "-I", "-x", "-F", "-l", "-0", "-C", "-r", "-W"]
 const TRUNCATE_VALUED = ["-s", "--size", "-r", "--reference"]
+const TOUCH_VALUED = ["-r", "--reference", "-t", "-d", "--date"]
+const MKDIR_VALUED = ["-m", "--mode"]
 const PATCH_VALUED = ["-d", "--directory", "-i", "--input", "-o", "--output", "-p", "-r", "--reject-file", "-D", "-F", "-V", "-B", "-b", "-Y", "-z"]
 const WATCH_VALUED = ["-n", "--interval", "-d", "--differences"]
 
@@ -701,6 +703,12 @@ function writeTargetsAsk(name: string, args: string[], scan: Scan, shown: string
   }
   if (TEE_VERBS.includes(name)) {
     return outsideAsk("it writes", operandsOf(args, []), scan, shown)
+  }
+  if (name == "touch") {
+    return outsideAsk("it writes", operandsOf(args, TOUCH_VALUED), scan, shown)
+  }
+  if (name == "mkdir") {
+    return outsideAsk("it creates", operandsOf(args, MKDIR_VALUED), scan, shown)
   }
   if (name == "truncate") {
     return outsideAsk("it truncates", operandsOf(args, TRUNCATE_VALUED), scan, shown)
