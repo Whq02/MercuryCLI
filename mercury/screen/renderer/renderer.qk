@@ -35,8 +35,8 @@ function present(draw: Draw, now: int) uses screen, clock {
   const composing: float = composed - began
   const diffing: float = diffed - composed
   const writing: float = written - diffed
-  const at: float = written
-  fpsTracker.record(total / 1000000.0, at / 1000000.0)
+  const at: float = written / 1000
+  fpsTracker.record(total / 1000000.0, at / 1000.0)
   frameTrace.recordFrameTrace({ durationMs: total / 1000000.0, phases: { renderer: composing / 1000000.0, diff: diffing / 1000000.0, optimize: 0.0, write: writing / 1000000.0, patches, yoga: 0.0, commit: 0.0 }, flickers: whole && changed != "" ? [draw.initial ? "clear" : "resize"] : [], wireBytes: changed.length }, now)
   if (draw.suffix != "") {
     screen.write(draw.suffix)
