@@ -53,6 +53,7 @@ function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses f
     return 1
   }
   concurrentSessions.registerSession("headless")
+  seatShelf.sweep()
   const mode = permissionDoor.toolPermissionContext().mode
   runnerPorts.chose(target, selector, effortWord, mode, mode == "sovereign" || mode == "dontAsk")
   if (commandLine.on(given, "confine")) {
