@@ -160,12 +160,13 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   }
   const seatFolder = lane == null ? folder : lane.worktreePath
   const name = named != "" ? named : crew.freeName(crew.brief(input.description))
+  const label = named != "" ? crew.brief(input.description) : name
   const first = boardStore.wave() == ""
   boardSeam.opened()
   boardStore.reserve(agentId, named != "" ? named : agentId, input.team ?? "", input.captain == true, boardStore.LEAD, crew.liveAgents())
   const foreground = input.run_in_background != true
   crew.configure(name, {})
-  let admitted: crew.Agent = { id: agentId, name, description: crew.brief(input.description), agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema, schemaMode: input.schema_mode ?? "", worktreePath: lane == null ? "" : lane.worktreePath, worktreeBranch: lane == null ? "" : lane.worktreeBranch ?? "", gitRoot: lane == null ? "" : lane.gitRoot ?? "", background: !foreground, toolUseId: callId, began: clock.now(), turnBegan: 0, team: input.team ?? "", captain: input.captain == true, foreground, status: "running", stopReason: "" }
+  let admitted: crew.Agent = { id: agentId, name, description: label, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema, schemaMode: input.schema_mode ?? "", worktreePath: lane == null ? "" : lane.worktreePath, worktreeBranch: lane == null ? "" : lane.worktreeBranch ?? "", gitRoot: lane == null ? "" : lane.gitRoot ?? "", background: !foreground, toolUseId: callId, began: clock.now(), turnBegan: 0, team: input.team ?? "", captain: input.captain == true, foreground, status: "running", stopReason: "" }
   if (input.leases != null) {
     admitted.leases = input.leases
   }
@@ -191,7 +192,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   crew.blank(name)
   crew.linkOutput(name)
   chat.talked(name, [])
-  chat.crewed(crew.enrol(name, shown, on.label, on.selector, crew.brief(input.description), crew.brief(input.prompt), clock.now()))
+  chat.crewed(crew.enrol(name, shown, on.label, on.selector, label, crew.brief(input.prompt), clock.now()))
   if (first) {
     boardSeam.notice(boardStore.LEAD, boardStore.LEAD, "launched", prompts.BOARD_SWARM_LAUNCHED, "", "")
   }
@@ -211,7 +212,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   if (foreground) {
     return { text: note, modelText: modelNote, failed: false, agentId, wait: true, prompt: input.prompt, output: null }
   }
-  const launched: crewmateResultBlock.Launched = { agentId, agentName: named, modelNote: note, modelEngine: modelNote, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "" }
+  const launched: crewmateResultBlock.Launched = { agentId, agentName: named != "" || name != crew.brief(input.description) ? name : "", modelNote: note, modelEngine: modelNote, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "" }
   return crewmateResultBlock.launched(launched, input.description, input.prompt)
 }
 
