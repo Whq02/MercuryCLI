@@ -1932,7 +1932,7 @@ function symlink(h: block, target: block, path: block): int {
     return -2
   }
   const marks = syscall(GET_FILE_ATTRIBUTES, aim, 0, 0, 0, 0, 0) & 0xffffffff
-  const made = answered(syscall(CREATE_SYMBOLIC_LINK, name, aim, marks != 0xffffffff && (marks & 0x10) != 0 ? 3 : 2, 0, 0, 0))
+  const made = answered(syscall(CREATE_SYMBOLIC_LINK, name, aim, marks != 0xffffffff && (marks & 0x10) != 0 ? 3 : 2, 0, 0, 0) & 0xff)
   return made == -183 || made == -80 ? -17 : made
 }
 
