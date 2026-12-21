@@ -113,6 +113,18 @@ function extend(path: string, start: int, end: int, mut fold: transcriptsFold.Fo
   return at - held
 }
 
+type Followable = { past: transcriptReader.Past, cursor: liveHistory.Cursor | null, rows: daemonTranscript.FactsState, end: int }
+
+function followable(path: string, identity: string, end: int): Followable | null uses files, clock {
+  let fold = transcriptsFold.freshFold()
+  let rows: daemonTranscript.FactsState | null = daemonTranscript.freshFacts()
+  const at = extend(path, 0, end, fold, rows) catch { return null }
+  if (at <= 0 || rows == null) return null
+  const seen = transcriptsFold.finished(fold) catch { return null }
+  const ready = liveHistory.projected(path, identity, fold, seen)
+  return { past: ready.past, cursor: ready.cursor, rows, end: at }
+}
+
 function read(path: string, restore: bool): View | null uses files, clock {
   const stat = files.stat(path) catch { return null }
   if (stat.size == 0) return null

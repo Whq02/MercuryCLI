@@ -1058,6 +1058,11 @@ function shownRows(id: string): daemonTranscript.Shown[] {
   return shown
 }
 
+function followedRecord(id: string, path: string): daemonTranscript.FollowedRecord | null {
+  const seat = seatOf(id)
+  return seat == null ? null : daemonTranscript.followedRecord(seat.transcript, path)
+}
+
 function sessionRows(id: string): dialog.Turn[] {
   return seatOf(id)?.transcript?.history ?? []
 }

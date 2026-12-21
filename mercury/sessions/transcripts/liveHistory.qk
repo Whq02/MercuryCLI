@@ -9,6 +9,8 @@ type Cursor = {
   past: transcriptReader.Past
 }
 
+const WHOLE = ["progress", "clear", "prune"]
+
 type Projection = { past: transcriptReader.Past, cursor: Cursor | null }
 
 function project(record: string, at: string, entries: Map<string, json.Value>[]): Projection uses clock fails json.BadJson | json.Mismatch {
@@ -47,8 +49,11 @@ function extended(prior: Cursor, at: string, entries: Map<string, json.Value>[])
       tip = next
       chain.push(entry)
       lastId = kind == "assistant" ? rowGraph.messageIdOf(entry) : ""
-    } else if (kind != "turn-part" && kind != "turn-start" && kind != "turn-end" && kind != "last-prompt" && kind != "custom-title" && kind != "queue-operation") {
+    } else if (WHOLE.includes(kind)) {
       return null
+    } else if (kind == "file-history-snapshot") {
+      transcriptsFold.snapshotTaken(state.past.fileHistorySnapshots, entry)
+      continue
     }
     transcriptsFold.step(state, entry)
   }

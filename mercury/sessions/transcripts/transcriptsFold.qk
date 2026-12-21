@@ -253,6 +253,20 @@ function recovery(text: string): dialog.Turn[] uses clock fails json.BadJson | j
   return at == 0 ? [] : transcriptMessages.turnsOfRows(settled.slice(at))
 }
 
+function snapshotTaken(mut out: json.Value[], entry: Map<string, json.Value>) {
+  const snapshot = entry.get("snapshot")
+  if (entryCodec.yes(entry.get("isSnapshotUpdate"))) {
+    const messageId = rowGraph.str(wirecore.at(snapshot, "messageId"))
+    for (let i = out.length - 1; i >= 0; i -= 1) {
+      if (rowGraph.str(wirecore.at(out[i], "messageId")) == messageId) {
+        out[i] = snapshot
+        return
+      }
+    }
+  }
+  out.push(snapshot)
+}
+
 function fileHistorySnapshotChain(snapshots: Map<string, Map<string, json.Value>>, conversation: Map<string, json.Value>[]): json.Value[] {
   let out: json.Value[] = []
   let indexByMessageId: Map<string, int> = new Map()

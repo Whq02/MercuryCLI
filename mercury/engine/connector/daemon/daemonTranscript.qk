@@ -34,6 +34,8 @@ type FactsState = { users: UserRow[], messages: Set<string>, texts: Map<string, 
 
 type Followed = { file: string, end: int, cursor: liveHistory.Cursor | null }
 
+type FollowedRecord = { history: dialog.Turn[], size: int, modified: int }
+
 type HeldAt = { from: int, generation: int }
 
 type Step = { reading: Reading, followed: Followed, facts: FactsState }
@@ -52,6 +54,14 @@ function fingerprint(path: string): string uses files {
     return ""
   }
   return `${stat.device}:${stat.inode}:${stat.size}:${stat.modified}:${stat.changed}`
+}
+
+function followedRecord(s: State, path: string): FollowedRecord | null {
+  const at = s.lastFingerprint.split(":")
+  if (!s.read || s.path != path || at.length != 5) {
+    return null
+  }
+  return { history: s.history, size: int(at[2]) ?? 0, modified: int(at[3]) ?? 0 }
 }
 
 function sizeOf(path: string): int uses files {
@@ -195,47 +205,45 @@ door function forget(path: string) {
 }
 
 door function readRecord(path: string): Reading | null uses files, clock {
-  const stat = files.stat(path) catch {
-    return null
-  }
-  const file = `${stat.device}:${stat.inode}`
-  const had = followed.get(path)
-  const prior = had == null || had.file != file ? null : had.cursor
-  if (prior == null) {
-    const view = resumeSnapshot.cached(path)
-    if (view != null && resumeSnapshot.current(view, stat)) {
-      const rows = view.rows
-      if (rows != null) {
-        facts.set(path, rows)
-        followed.set(path, { file, end: stat.size, cursor: view.cursor })
-        return { history: view.result.history, rows: rowFactsOf(rows), fold: view.result.fold }
-      }
-    }
-  }
-  const asked = had != null && prior != null ? had.end : 0
-  const got = files.notesFrom(path, asked) catch {
-    return null
-  }
-  const entries = transcriptDecode.decodeTranscriptBuffer(got.text).entries
-  let kept = facts.get(path) ?? freshFacts()
-  let step: Step | null = null
-  if (prior != null && got.from == asked) {
-    step = extendedStep(prior, file, entries, got.end, kept)
-  }
-  if (step == null && got.from == 0) {
-    step = projectedStep(path, file, entries, got.end)
-  } else if (step == null) {
-    const whole = files.notesFrom(path, 0) catch {
-      return null
-    }
-    step = projectedStep(path, file, transcriptDecode.decodeTranscriptBuffer(whole.text).entries, whole.end)
-  }
+  const step = nextStep(path, followed.get(path), facts.get(path) ?? freshFacts())
   if (step == null) {
     return null
   }
   facts.set(path, step.facts)
   followed.set(path, step.followed)
   return step.reading
+}
+
+function nextStep(path: string, had: Followed | null, known: FactsState): Step | null uses files, clock {
+  const stat = files.stat(path) catch {
+    return null
+  }
+  const file = `${stat.device}:${stat.inode}`
+  const prior = had == null || had.file != file ? null : had.cursor
+  if (had != null && prior != null) {
+    const got = files.notesFrom(path, had.end) catch {
+      return null
+    }
+    const entries = transcriptDecode.decodeTranscriptBuffer(got.text).entries
+    let kept = known
+    const step = got.from == had.end ? extendedStep(prior, file, entries, got.end, kept) : null
+    if (step != null) {
+      return step
+    }
+  }
+  const view = resumeSnapshot.cached(path)
+  const viewed = view == null || !resumeSnapshot.current(view, stat) ? null : view.rows
+  if (view != null && viewed != null) {
+    return { reading: { history: view.result.history, rows: rowFactsOf(viewed), fold: view.result.fold }, followed: { file, end: stat.size, cursor: view.cursor }, facts: viewed }
+  }
+  const read = resumeSnapshot.followable(path, file, stat.size)
+  if (read != null) {
+    return { reading: { history: read.past.history, rows: rowFactsOf(read.rows), fold: read.past.fold }, followed: { file, end: read.end, cursor: read.cursor }, facts: read.rows }
+  }
+  const whole = files.notesFrom(path, 0) catch {
+    return null
+  }
+  return projectedStep(path, file, transcriptDecode.decodeTranscriptBuffer(whole.text).entries, whole.end)
 }
 
 door function readHeld(path: string, text: string, from: int, end: int, generation: int): Reading | null uses clock {
