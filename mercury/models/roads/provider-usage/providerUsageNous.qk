@@ -45,7 +45,7 @@ function nousUsageView(): providerUsage.ActiveSourceUsage uses files, shell, sec
     }
     if (access != null && access.allowed == false) {
       const reason = access.reason
-      note = `the Portal reports no paid service access${reason != null ? ` (${reason})` : ""} \u{2014} top up or renew at portal.nousresearch.com`
+      note = `the Portal reports no paid service access${reason != null ? ` (${reason})` : ""} \u{2014} top up or renew at ${providerPages.NOUS_PORTAL}`
     }
   }
   return {

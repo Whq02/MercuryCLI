@@ -16,7 +16,7 @@ function storeOpenrouterApiKeyLogin(typed: string): compatRoadLogin.Stored uses 
   }
   const probe = openrouterUsageState.probeOpenrouterKey(key)
   if (probe.state == "refused") {
-    return { ok: false, stored: false, receipt: `OpenRouter refused this key (HTTP ${probe.status}: ${probe.message}) \u{2014} nothing stored; keys are made at openrouter.ai/settings/keys, paste again.` }
+    return { ok: false, stored: false, receipt: `OpenRouter refused this key (HTTP ${probe.status}: ${probe.message}) \u{2014} nothing stored; keys are made at ${providerPages.OPENROUTER_KEYS}, paste again.` }
   }
   const trouble = signin.kept("openrouter", key)
   if (trouble != "") {

@@ -1,5 +1,5 @@
 const CONSOLE = "console.aws.amazon.com"
-const API_KEYS_PAGE = "https://console.aws.amazon.com/bedrock"
+const API_KEYS_PAGE = `https://${providerPages.BEDROCK_CONSOLE}`
 const SERVICE = "bedrock-mantle"
 
 function regionOf(typed: string | null): string | null {

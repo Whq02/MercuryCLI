@@ -1,5 +1,5 @@
-const MISTRAL_ADMIN_KEY_HINT = "usage is read with an Admin API key (Enterprise plans, admin.mistral.ai) \u{2014} /logins mistral adds one; the session ledger counts this key\u{2019}s tokens; console.mistral.ai shows the plan\u{2019}s included monthly usage"
-const MISTRAL_ADMIN_KEY_PAGE = "Optional Admin API key from admin.mistral.ai (Enterprise plans) unlocks the organisation usage meter and spend limit."
+const MISTRAL_ADMIN_KEY_HINT = `usage is read with an Admin API key (Enterprise plans, ${providerPages.MISTRAL_ADMIN}) \u{2014} /logins mistral adds one; the session ledger counts this key\u{2019}s tokens; console.mistral.ai shows the plan\u{2019}s included monthly usage`
+const MISTRAL_ADMIN_KEY_PAGE = `Optional Admin API key from ${providerPages.MISTRAL_ADMIN} (Enterprise plans) unlocks the organisation usage meter and spend limit.`
 const MISTRAL_READ_TIMEOUT_MS = 10000
 
 type MistralIdentity = { id: string, email?: string, name?: string, organization?: string, workspace?: string }
@@ -90,7 +90,7 @@ function decodeMistralRateLimit(body: json.Value): float | null {
 function mistralUsageFailureWords(failure: MistralUsageFailure): string {
   const road = failure.endpoint == "admin" ? "Admin API key" : "API key identity read"
   if (failure.kind == "refused") {
-    return failure.endpoint == "admin" ? `Mistral refused the Admin API key (HTTP ${failure.status ?? 0}) \u{2014} an Admin API key comes from admin.mistral.ai and names one organisation; /logins mistral replaces it` : `Mistral refused the API key (HTTP ${failure.status ?? 0}) \u{2014} /logins mistral replaces it`
+    return failure.endpoint == "admin" ? `Mistral refused the Admin API key (HTTP ${failure.status ?? 0}) \u{2014} an Admin API key comes from ${providerPages.MISTRAL_ADMIN} and names one organisation; /logins mistral replaces it` : `Mistral refused the API key (HTTP ${failure.status ?? 0}) \u{2014} /logins mistral replaces it`
   }
   if (failure.kind == "invalid") {
     return `Mistral ${road} returned an unrecognised response \u{2014} no new usage recorded`

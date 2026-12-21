@@ -87,7 +87,7 @@ function showKeyLeg(mut l: Logins, leg: string) uses files, shell {
     l.flow = loginsFlowLines.keyFlow(leg, null, false, "opened")
   }
   if (leg == "anthropic-key") {
-    authCodeListener.openBrowser(`https://${AssistantTextMessage.ANTHROPIC_BILLING_PAGE}`)
+    authCodeListener.openBrowser(`https://${providerPages.CLAUDE_BILLING}`)
   }
 }
 

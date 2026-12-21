@@ -132,7 +132,7 @@ function applyLaneBilling(lane: ProviderUsability): ProviderUsability {
     return lane
   }
   if (lane.provider == "huggingface") {
-    return { ...lane, usable: false, blockers: [...lane.blockers, "Inference Providers credits exhausted (the wire refused with 402) \u{2014} top up at huggingface.co/settings/billing; a successful turn clears this"] }
+    return { ...lane, usable: false, blockers: [...lane.blockers, `Inference Providers credits exhausted (the wire refused with 402) \u{2014} top up at ${providerPages.HUGGINGFACE_BILLING}; a successful turn clears this`] }
   }
   return { ...lane, usable: false, blockers: [...lane.blockers, `the ${lane.provider} wire refused the last turn for billing (${billing.detail}) \u{2014} ${billing.remedy} A successful turn clears this.`] }
 }

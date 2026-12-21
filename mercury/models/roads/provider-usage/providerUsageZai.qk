@@ -1,4 +1,4 @@
-const ZAI_GENERAL_KEY_ABSENCE_NOTE = "No usage road for a general Z.AI key \u{2014} https://z.ai/manage-apikey/billing is the view"
+const ZAI_GENERAL_KEY_ABSENCE_NOTE = `No usage road for a general Z.AI key \u{2014} https://${providerPages.ZAI_BILLING} is the view`
 
 const ZAI_NO_PLAN_NOTE = "usage: not on a coding plan"
 

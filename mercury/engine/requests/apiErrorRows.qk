@@ -247,7 +247,7 @@ function composeRateLimitErrorMessage(fault: dialog.Fault, model: string, messag
     return { content: `${PREFIX}: Anthropic says "${LONG_CONTEXT_EXTRA_USAGE_PHRASE}". ${remedy}`, error: "rate_limit", errorDetails: message }
   }
   const detail = extractProviderDetail(429, message)
-  const content = detail == null ? `${PREFIX} (429, request rejected): Anthropic sent no detail; check https://status.anthropic.com.` : detail.providerSentence ? `${PREFIX} (429, request rejected): Anthropic says: ${detail.text}` : `${PREFIX} (429, request rejected): ${detail.text}`
+  const content = detail == null ? `${PREFIX} (429, request rejected): Anthropic sent no detail; check https://${providerPages.CLAUDE_STATUS}.` : detail.providerSentence ? `${PREFIX} (429, request rejected): Anthropic says: ${detail.text}` : `${PREFIX} (429, request rejected): ${detail.text}`
   return { content, error: "rate_limit", errorDetails: message }
 }
 

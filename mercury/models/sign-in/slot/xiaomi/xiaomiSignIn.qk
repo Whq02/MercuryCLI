@@ -1,5 +1,5 @@
 const PAY_AS_YOU_GO = "https://api.xiaomimimo.com/v1"
-const KEYS_PAGE = "https://platform.xiaomimimo.com/#/console/api-keys"
+const KEYS_PAGE = "https://mimo.mi.com/platform/console/api-keys"
 const CLUSTERS = ["sgp", "ams", "cn"]
 
 function clusterWords(cluster: string): string {
@@ -7,7 +7,7 @@ function clusterWords(cluster: string): string {
 }
 
 function hosts(_fields: Map<string, string>): string[] {
-  return ["platform.xiaomimimo.com", "api.xiaomimimo.com", "token-plan-sgp.xiaomimimo.com", "token-plan-ams.xiaomimimo.com", "token-plan-cn.xiaomimimo.com"]
+  return ["mimo.mi.com", "api.xiaomimimo.com", "token-plan-sgp.xiaomimimo.com", "token-plan-ams.xiaomimimo.com", "token-plan-cn.xiaomimimo.com"]
 }
 
 function tokenPlanKey(key: string): bool {

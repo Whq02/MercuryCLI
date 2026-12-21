@@ -139,7 +139,7 @@ function keyLegStoreLine(leg: string): string uses shell {
     "openrouter-key" => "Stored auth-scoped (mode 600), never logged; OPENROUTER_API_KEY wins over the store.",
     "gemini-key" => "Stored auth-scoped (mode 600), never logged; GOOGLE_API_KEY / GEMINI_API_KEY win over the store.",
     "mistral" => "Proven on the model list first; stored auth-scoped (mode 600); MISTRAL_API_KEY wins. An optional Admin API key follows for /usage.",
-    "mistral-admin" => "Stored auth-scoped (mode 600); MISTRAL_ADMIN_API_KEY wins. Enterprise plans issue it at admin.mistral.ai.",
+    "mistral-admin" => `Stored auth-scoped (mode 600); MISTRAL_ADMIN_API_KEY wins. Enterprise plans issue it at ${providerPages.MISTRAL_ADMIN}.`,
     "groq" => "Checked on the model list first; stored auth-scoped (mode 600); GROQ_API_KEY wins. Text models only.",
     "melious" => "MELIOUS_API_KEY wins over a stored key.",
     "orcarouter" => "Requests bill OrcaRouter credits. ORCAROUTER_API_KEY wins over the stored key.",

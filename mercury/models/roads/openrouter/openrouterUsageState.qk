@@ -33,7 +33,7 @@ function openrouterLowBalanceNote(usage: OpenrouterKeyUsage | null): string | nu
   if (usage == null || usage.limit == null || remaining == null || remaining >= 10.0) {
     return null
   }
-  return `remaining under the key cap is $${spendSpelling.fixed(remaining, 2)} \u{2014} below Mercury\u{2019}s $${OPENROUTER_LOW_BALANCE_FLOOR_USD} floor; check the key cap and credits at openrouter.ai/settings/credits`
+  return `remaining under the key cap is $${spendSpelling.fixed(remaining, 2)} \u{2014} below Mercury\u{2019}s $${OPENROUTER_LOW_BALANCE_FLOOR_USD} floor; check the key cap and credits at ${providerPages.OPENROUTER_CREDITS}`
 }
 
 function decodeBudget(row: json.Value): OpenrouterBudget | null {

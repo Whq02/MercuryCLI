@@ -10,7 +10,7 @@ const NOTHING_TURNED_ON = "Nothing was turned on."
 const STANDS_UNREACHED = "The phone\u{2019}s door is on, but your phone cannot reach it right now."
 const ABOUT_TAILSCALE = "Tailscale, the free app that links your phone and this computer privately,"
 const GET_TAILSCALE = "https://tailscale.com/download"
-const MAGIC_DNS = "https://login.tailscale.com/admin/dns"
+const MAGIC_DNS = "https://console.tailscale.com/admin/dns"
 function olderDaemon(): string { return `Mercury\u{2019}s daemon is still from the version before, which cannot let your phone reach Mercury: run ${product.binaryName()} daemon restart in a terminal, then use /phone on again.` }
 const KEPT_BY_THE_VERSION_BEFORE = "The phone\u{2019}s door is open on this computer, kept by a Mercury daemon of the version before: it moves to this version when that daemon restarts."
 function beforeTheFamilyWords(): string { return `This profile\u{2019}s Mercury daemon is from the version before: run ${product.binaryName()} daemon restart in a terminal, then use /phone on again.` }

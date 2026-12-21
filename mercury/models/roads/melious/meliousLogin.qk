@@ -5,7 +5,7 @@ function storeMeliousApiKeyLogin(typed: string): compatRoadLogin.Stored uses fil
   }
   const checked = compatRoadLogin.check({ lane: "melious", keyOf: "Melious AI", keyPage: "", receiptTail: "" }, key)
   if (checked.refused > 0) {
-    return { ok: false, stored: false, receipt: `Melious AI refused this key (HTTP ${checked.refused}) \u{2014} create a key with inference.models and inference.chat at melious.ai/account/api/keys and paste again.` }
+    return { ok: false, stored: false, receipt: `Melious AI refused this key (HTTP ${checked.refused}) \u{2014} create a key with inference.models and inference.chat at ${providerPages.MELIOUS_KEYS} and paste again.` }
   }
   const trouble = signin.kept("melious", key)
   if (trouble != "") {

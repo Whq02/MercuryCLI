@@ -13,7 +13,7 @@ function storeZaiApiKeyLogin(typed: string, chosen: string): compatRoadLogin.Sto
   const probe = zaiCatalogue.probeZaiKey(key, plan)
   if (probe.state == "refused") {
     const otherPlan = plan == "coding" ? "a general key is refused on the Coding Plan base" : "a GLM Coding Plan key is refused on the general base"
-    return { ok: false, stored: false, receipt: `Z.AI refused this key on ${host} (HTTP ${probe.status}${probe.said != null ? ` \u{2014} ${probe.said}` : ""}) \u{2014} nothing stored; ${otherPlan}, so pick the plan the key was minted under, or make a key at z.ai/manage-apikey and paste again.` }
+    return { ok: false, stored: false, receipt: `Z.AI refused this key on ${host} (HTTP ${probe.status}${probe.said != null ? ` \u{2014} ${probe.said}` : ""}) \u{2014} nothing stored; ${otherPlan}, so pick the plan the key was minted under, or make a key at ${providerPages.ZAI_KEYS} and paste again.` }
   }
   const trouble = signin.kept("zai", key)
   if (trouble != "") {

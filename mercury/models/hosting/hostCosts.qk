@@ -96,7 +96,7 @@ function perTokenVendor(model: string): string[] | null {
     return ["DeepSeek", "https://www.deepseek.com/"]
   }
   if (model.startsWith("XiaomiMiMo/MiMo-V2.6")) {
-    return ["Xiaomi MiMo", "https://platform.xiaomimimo.com"]
+    return ["Xiaomi MiMo", "https://mimo.mi.com/platform/"]
   }
   return null
 }

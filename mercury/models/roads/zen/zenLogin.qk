@@ -10,7 +10,7 @@ function storeZenApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, 
   switch (probe.state) {
     case "refused":
       if (probe.status == 401) {
-        return { ok: false, stored: false, receipt: `OpenCode Zen refused this key (HTTP 401${probe.detail != null ? `, ${probe.detail}` : ""}) \u{2014} nothing stored; create a key at opencode.ai/auth and paste again.` }
+        return { ok: false, stored: false, receipt: `OpenCode Zen refused this key (HTTP 401${probe.detail != null ? `, ${probe.detail}` : ""}) \u{2014} nothing stored; create a key at ${providerPages.OPENCODE_CONSOLE} and paste again.` }
       }
       note = `UNVERIFIED \u{2014} the usage read answered HTTP ${probe.status}; the first turn proves the key`
     case "no-plan":

@@ -170,13 +170,13 @@ function nousCreditsDisplay(account: NousObservedAccount): string | null {
 
 function nousAccountFailureWords(lost: NousAccountFailure): string {
   if (lost.kind == "unreachable") {
-    return `the Portal account endpoint did not answer (${lost.message}) \u{2014} usage shows at portal.nousresearch.com`
+    return `the Portal account endpoint did not answer (${lost.message}) \u{2014} usage shows at ${providerPages.NOUS_PORTAL}`
   }
   if (lost.status == 401 || lost.status == 403) {
     if (lost.source == "signin") {
-      return `${lost.message} \u{2014} the Portal did not accept the sign-in token; /logins nous signs in again, and usage shows at portal.nousresearch.com`
+      return `${lost.message} \u{2014} the Portal did not accept the sign-in token; /logins nous signs in again, and usage shows at ${providerPages.NOUS_PORTAL}`
     }
-    return `${lost.message} \u{2014} the Portal did not resolve this key to an account; a turn still proves the key, and usage shows at portal.nousresearch.com`
+    return `${lost.message} \u{2014} the Portal did not resolve this key to an account; a turn still proves the key, and usage shows at ${providerPages.NOUS_PORTAL}`
   }
-  return `${lost.message} \u{2014} usage shows at portal.nousresearch.com`
+  return `${lost.message} \u{2014} usage shows at ${providerPages.NOUS_PORTAL}`
 }

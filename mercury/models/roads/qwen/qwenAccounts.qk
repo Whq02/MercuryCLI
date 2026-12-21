@@ -148,12 +148,12 @@ function qwenConsoleWords(origin: string | null): string {
 
 function qwenConsolePage(origin: string | null): string {
   if (origin == "QwenCloud") {
-    return "qwencloud.com"
+    return providerPages.QWENCLOUD
   }
   if (origin == "Model Studio") {
-    return "modelstudio.console.alibabacloud.com (Usage & Billing)"
+    return `${providerPages.MODEL_STUDIO_CONSOLE} (Usage & Billing)`
   }
-  return "qwencloud.com or modelstudio.console.alibabacloud.com (Usage & Billing)"
+  return `${providerPages.QWENCLOUD} or ${providerPages.MODEL_STUDIO_CONSOLE} (Usage & Billing)`
 }
 
 function qwenEndpointWhere(baseUrl: string): string uses shell {

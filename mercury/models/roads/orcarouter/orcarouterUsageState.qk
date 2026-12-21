@@ -115,7 +115,7 @@ function orcarouterUsageView(): providerUsage.ActiveSourceUsage uses shell, secr
     spend: providerUsage.noSpend(),
     tier: "API billing",
     figures,
-    credits: display != null ? { state: "reported", display, compact: display, source: "endpoint", observedAtMs, freshForMs } : { state: "unreported", reason: unlimited ? "the key has no credit limit \u{2014} orcarouter.ai/console/billing shows the workspace wallet" : "not read \u{2014} /usage reads the billing endpoints", compact: unlimited ? "no key limit" : "not read" },
+    credits: display != null ? { state: "reported", display, compact: display, source: "endpoint", observedAtMs, freshForMs } : { state: "unreported", reason: unlimited ? `the key has no credit limit \u{2014} ${providerPages.ORCAROUTER_BILLING} shows the workspace wallet` : "not read \u{2014} /usage reads the billing endpoints", compact: unlimited ? "no key limit" : "not read" },
     readerNote: error != null && error != "" ? error : null,
     readerNoteCompact: error != null && error != "" ? error : null
   }

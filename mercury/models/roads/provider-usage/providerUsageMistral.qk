@@ -59,7 +59,7 @@ function mistralUsageView(): providerUsage.ActiveSourceUsage uses files, shell, 
       figures.push({ key: "rate-limit", label: "rate limit", value: `${rate} requests/s`, source: "endpoint", observedAtMs: limits.observedAtMs, freshForMs: stamp })
     }
     if (limits.lastPaymentFailure) {
-      figures.push({ key: "payment", label: "last payment", value: "failed \u{2014} check admin.mistral.ai", source: "endpoint", observedAtMs: limits.observedAtMs, freshForMs: stamp })
+      figures.push({ key: "payment", label: "last payment", value: `failed \u{2014} check ${providerPages.MISTRAL_ADMIN}`, source: "endpoint", observedAtMs: limits.observedAtMs, freshForMs: stamp })
     }
   }
   const adminNote = failure != null && failure.endpoint == "admin" ? mistralUsageState.mistralUsageFailureWords(failure) : null

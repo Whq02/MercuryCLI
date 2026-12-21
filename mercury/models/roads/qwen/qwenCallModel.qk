@@ -1,4 +1,4 @@
-const QWEN_KEY_PAGE = "qwencloud.com (API Keys) or modelstudio.alibabacloud.com (API-KEY)"
+const QWEN_KEY_PAGE = `${providerPages.QWENCLOUD} (API Keys) or ${providerPages.MODEL_STUDIO} (API-KEY)`
 
 function credentialHint(): string uses files, shell {
   const failure = providerKeyCommand.providerKeyCommandFailure("qwen")
