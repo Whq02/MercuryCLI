@@ -57,8 +57,8 @@ function backgroundShellKey(key: keys.Key, system: string): bool {
   if (key.name == "text" && key.text.length == 1 && key.text >= "A" && key.text <= "Z" && !key.ctrl && !key.alt) {
     asked = { ...key, shift: true }
   }
-  const found = keysResolver.resolveKeyWithChordState(asked, ["Chat"], KeybindingProviderSetup.bindings(system), [])
-  return found.type == "match" && found.action == "chat:backgroundShell"
+  const found = keysResolver.resolveKeyWithChordState(asked, ["Chat", "Task"], KeybindingProviderSetup.bindings(system), [])
+  return found.type == "match" && (found.action == "chat:backgroundShell" || found.action == "task:background")
 }
 
 function movedToBackgroundByOperator(result: json.Value | null): bool {
