@@ -24,9 +24,18 @@ function synced(c: useComposerState.Composer, session: PermissionRequest.Ask[], 
   const kept = c.asks.filter(held => held.source == source && session.some(ask => ask.id == held.id))
   const fresh = session.filter(ask => !waiting.includes(ask.id) && !c.asks.some(held => held.id == ask.id))
   if (fresh.length == 0 && local.length + kept.length == c.asks.length) {
-    return c
+    return named(c, session)
   }
   return head({ ...c, asks: [...c.asks.filter(held => local.some(ask => ask.id == held.id) || kept.some(ask => ask.id == held.id)), ...fresh] })
+}
+
+function named(c: useComposerState.Composer, session: PermissionRequest.Ask[]): useComposerState.Composer {
+  const asks = c.asks.map(held => ({ ...held, crewmate: session.find(ask => ask.id == held.id)?.crewmate ?? held.crewmate }))
+  const asking = c.permission
+  if (asking == null || !asks.some((ask, i) => ask.crewmate != c.asks[i].crewmate)) {
+    return c
+  }
+  return { ...c, asks, permission: { ...asking, ask: { ...asking.ask, crewmate: asks[0].crewmate } } }
 }
 
 function answeredWith(c: useComposerState.Composer, answer: PermissionRequest.Answer): useComposerState.Composer {
