@@ -22,5 +22,5 @@ function runSummarization(s: Summariser, messages: dialog.Turn[], asked: dialog.
   if (malformed != null) {
     fail foldLimits.Failed { message: malformed, cause: "history" }
   }
-  fail foldLimits.Failed { message: fault.kind == "cut_off" || fault.message == "" ? foldLimits.ERROR_MESSAGE_INCOMPLETE_RESPONSE : fault.message, cause: "error" }
+  fail foldLimits.Failed { message: fault.kind == "cut_off" || fault.message == "" ? foldLimits.ERROR_MESSAGE_INCOMPLETE_RESPONSE : fault.message, cause: "error", fault }
 }

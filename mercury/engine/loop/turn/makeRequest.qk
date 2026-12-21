@@ -275,6 +275,7 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
       const text = overflowRecovery.overflowRefusalText(forced, "fold-failed", refusal, nonInteractive, seated)
       const detail = pending?.detail
       const error = forced.source == "provider" && detail != null ? project.contextOverflow(detail) : project.outcomeError(text, "context_limit")
+      pausedByFold(seat, request.model, asked.refused, now)
       turnSettle.reportFailure(session.crew, text, error, true)
       return "end"
     }
@@ -339,8 +340,16 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
     return "go"
   }
   const text = overflowRecovery.overflowRefusalText(signal, decision.why, decision.detail, nonInteractive, seated)
+  pausedByFold(seat, request.model, asked.refused, now)
   turnSettle.reportFailure(session.crew, text, project.outcomeError(text, "context_limit"), true)
   return "end"
+}
+
+function pausedByFold(seat: string, model: string, refused: dialog.Fault | null, now: int) uses files, shell {
+  if (seat == "" || refused == null) {
+    return
+  }
+  crewmateLifecycle.remember(seat, crewmatePause.pauseOf(refused, model, now))
 }
 
 function overflowed(target: route.Target, request: dialog.Request, mut session: chat.Session, fault: dialog.Fault): Decision uses files, shell, screen, clock {

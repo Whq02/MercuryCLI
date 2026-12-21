@@ -1,4 +1,4 @@
-failure Failed { message: string, cause: "error" | "abort" | "history" }
+failure Failed { message: string, cause: "error" | "abort" | "history", fault?: dialog.Fault }
 
 const ERROR_MESSAGE_NOT_ENOUGH_MESSAGES = "Not enough messages to compact."
 const NO_MESSAGES_TO_FOLD = "No messages to compact."
