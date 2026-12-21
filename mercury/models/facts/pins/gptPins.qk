@@ -1,6 +1,7 @@
 const GPT_SERVED_WINDOW_SUFFIX = "[served]"
 const CONVENTION_WIRE_EFFORT = "high"
 const WIRE_EFFORT_WORDS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+const CODEX_MODES = ["ultra", "persistent"]
 
 const WIRE_EFFORT_RANK: Map<string, int> = { none: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5, max: 6 }
 
@@ -158,7 +159,7 @@ function nearestSupportedWireEffort(requested: string, supported: string[]): str
   if (requested != "" && supported.includes(requested)) {
     return requested
   }
-  const want = wireEffortRank(requested)
+  const want = CODEX_MODES.includes(requested) ? WIRE_EFFORT_WORDS.length : wireEffortRank(requested)
   if (want < 0) {
     return null
   }

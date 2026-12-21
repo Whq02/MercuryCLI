@@ -293,13 +293,8 @@ function rowAsWireServes(live: OpenaiLiveModel, sourceKind: OpenaiAccountSourceK
     }
   }
   const memory = qualificationStore.wireEffortVocabularyOf(row.id, sourceKind)
-  if (memory != null) {
-    const served = row.supportedReasoningEfforts.filter(level => memory.levels.includes(level))
-    if (served.length != row.supportedReasoningEfforts.length) {
-      row = { ...row, supportedReasoningEfforts: served }
-    }
-  }
-  return row
+  const served = row.supportedReasoningEfforts.filter(level => !gptPins.CODEX_MODES.includes(level) && (memory == null || memory.levels.includes(level)))
+  return served.length == row.supportedReasoningEfforts.length ? row : { ...row, supportedReasoningEfforts: served }
 }
 
 function evaluateGptCandidate(modelId: string, sourceKind: OpenaiAccountSourceKind): Evaluated {
