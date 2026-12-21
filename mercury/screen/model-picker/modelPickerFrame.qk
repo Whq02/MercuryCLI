@@ -73,10 +73,8 @@ function FramedPickerBody(frame: modelPickerChoice.PickerFrame, inner: int, filt
     rows.push("")
   }
   const note = frame.note
-  if (note != null) {
-    for (const line of BootHealthScreen.wrapPlain(note, inner)) {
-      rows.push(color.paint(line, mercuryPalette.FAINT))
-    }
+  if (note != null && note != "") {
+    rows.push(color.paint(fitClauses(note, inner), mercuryPalette.FAINT))
   }
   if (markersOn && win.above > 0) {
     rows.push(color.paint(`  \u{2191} ${win.above} more`, mercuryPalette.FAINT))

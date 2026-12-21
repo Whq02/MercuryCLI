@@ -151,7 +151,7 @@ function pickerGeometry(a: GeometryArgs): Geometry {
     pendingRows = painted(pendingLine.map(part => part.text).join(""), a.inner)
   }
   const chromeBase = a.framed
-    ? 1 + (a.compact ? 0 : 1) + (note != null && note != "" ? BootHealthScreen.wrapPlain(note, a.inner).length : 0)
+    ? 1 + (a.compact ? 0 : 1) + (note != null && note != "" ? 1 : 0)
     : 2 + 1 + (a.compact ? 0 : 2) + (a.shedMeters ? 0 : 1) + 2 + pendingRows + noticeLines.length + (a.localOffer ? 1 : 0)
   const effortPaint = !a.framed && a.hasEffort ? (a.compact ? 1 : painted(EffortStrip.effortStripText(a.efforts, a.effort), a.inner)) : 0
   const shedPageHint = a.framed || (a.compact && a.availRows - chromeBase - 1 - effortPaint < 4)

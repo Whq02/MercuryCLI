@@ -193,7 +193,8 @@ function checklistRows(state: ChecklistState, width: int, budget: int): Row[] {
     const compact = choices.length > 1 && choices.every(choice => choice.short != null)
     const head = isAsking && compact ? `${choices[state.cursor].words}${itemGap.GAP}\u{21b5} keeps it` : isAsking && ask != null ? ask.words : shown.words
     const lead = `${isAsking ? "\u{276f} ?" : `  ${mark(shown.state)}`} ${title}`
-    let rows = wrapped(lead, head, pad, width, tone, isAsking)
+    const one: Row = { text: `${lead}${modelPickerFrame.fitClauses(head, max(1, width - wrap.width(lead)))}`, tone, bold: isAsking }
+    let rows = isAsking ? wrapped(lead, head, pad, width, tone, isAsking) : [one]
     if (compact) {
       let shorts: string[] = []
       for (let index = 0; index < choices.length; index += 1) {
@@ -208,13 +209,13 @@ function checklistRows(state: ChecklistState, width: int, budget: int): Row[] {
         rows = rows.concat(wrapped(`${pad}${on ? "\u{276f} " : "  "}`, choices[index].words, `${pad}  `, width, on ? "primary" : "secondary", on))
       }
     }
-    lines.push({ asking: isAsking, rows, one: { text: truncate.truncateToWidth(lead + head, width), tone, bold: isAsking } })
+    lines.push({ asking: isAsking, rows, one })
   }
   const ask = state.ask
   const focused = ask != null && state.cursor < ask.choices.length ? ask.choices[state.cursor].note : null
   const note = focused ?? state.note
   const done = state.done
-  const doneRows = done != null && done.words != "" ? wrapped("", done.words, "", width, done.reason == "finished" ? "success" : "warning", true) : []
+  const doneRows = done != null && done.words != "" && !repeats(state) ? wrapped("", done.words, "", width, done.reason == "finished" ? "success" : "warning", true) : []
   let notes = note != null ? wrapped("", note, "", width, "muted", false) : []
   let gaps = true
   let shown: Row[][] = lines.map(line => line.rows)
@@ -276,9 +277,14 @@ function hintOf(state: ChecklistState): string {
   return CHECKLIST_RUNNING_KEYS
 }
 
+function repeats(state: ChecklistState): bool {
+  const words = state.done?.words ?? ""
+  return words != "" && ggufRoad.SETUP_LINES.some(at => state.lines.get(at)?.words == words)
+}
+
 function lineOf(state: ChecklistState): string {
   const done = state.done
-  return done != null && done.words != "" ? done.words : state.title
+  return done != null && done.words != "" && !repeats(state) ? done.words : state.title
 }
 
 function paint(row: Row, tokens: mercuryTokens.Tokens): string {
