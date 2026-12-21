@@ -1,3 +1,5 @@
+const RECORDED_CHARS = 50000
+
 type Chain = { parent: string, source: string, sessionId: string, cwd: string, model: string, now: int }
 
 function value(m: Map<string, json.Value>): json.Value {
@@ -451,7 +453,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       blocks = []
       let extra: Map<string, json.Value> = new Map()
       const shaped = part.toolUseResult
-      extra.set("toolUseResult", shaped == null ? part.text : recordedResult(shaped))
+      extra.set("toolUseResult", shaped == null ? part.text : recordedResult(shaped, part.text))
       if (chain.source != "") {
         extra.set("sourceToolAssistantUUID", chain.source)
       }
@@ -532,17 +534,55 @@ function usageOf(row: Map<string, json.Value>): dialog.Usage | null {
   return usage
 }
 
-function recordedResult(shaped: json.Value): json.Value {
-  if (shaped == null || shaped.kind != "map" || !shaped.map.has("originalFile")) {
+function recordedResult(shaped: json.Value, text: string): json.Value {
+  if (shaped == null || shaped.kind != "map") {
+    return shaped
+  }
+  const saved = text.startsWith(toolResultStorage.PERSISTED_OUTPUT_TAG)
+  if (!saved && !shaped.map.has("originalFile")) {
     return shaped
   }
   let kept: Map<string, json.Value> = new Map()
   for (const [key, value] of shaped.map) {
     if (key != "originalFile") {
-      kept.set(key, value)
+      kept.set(key, saved ? opening(value) : value)
     }
   }
   return { kind: "map", map: kept }
+}
+
+function recordedRow(row: Map<string, json.Value>): Map<string, json.Value> {
+  const shaped = row.get("toolUseResult")
+  if (shaped == null || shaped.kind != "map") {
+    return row
+  }
+  const content = rowGraph.messageOf(row).get("content")
+  if (content == null || content.kind != "list" || content.list.length == 0) {
+    return row
+  }
+  let out = row
+  out.set("toolUseResult", recordedResult(shaped, resultText(wirecore.at(content.list[0], "content"))))
+  return out
+}
+
+function opening(value: json.Value): json.Value {
+  if (value != null && value.kind == "string" && value.string.length > RECORDED_CHARS) {
+    const line = value.string.lastIndexOf("\n", RECORDED_CHARS)
+    return value.string.slice(0, line > 0 ? line : grapheme.previous(value.string, RECORDED_CHARS + 1))
+  }
+  if (value == null || value.kind != "list") {
+    return value
+  }
+  let room = RECORDED_CHARS
+  let kept: json.Value[] = []
+  for (const item of value.list) {
+    room -= item != null && item.kind == "string" ? item.string.length + 1 : json.stringify(item).length
+    if (room < 0) {
+      break
+    }
+    kept.push(item)
+  }
+  return { kind: "list", list: kept }
 }
 
 function listed(qk: Map<string, json.Value> | null, key: string, i: int): string {
@@ -817,7 +857,7 @@ function marked(parts: dialog.Part[], row: Map<string, json.Value>): dialog.Part
         each.attachment = kind
       }
     } else if (each.kind == "result" && shaped != null && shaped.kind != "string") {
-      each.toolUseResult = shaped
+      each.toolUseResult = recordedResult(shaped, each.text)
     }
     out.push(each)
   }

@@ -7,13 +7,14 @@ function renderToolUseMessage(input: json.Value): string {
 function renderToolResultMessage(theme: themeTheme.Theme, output: json.Value, revealed: bool, width: int): string[] {
   const limit = wirecore.at(output, "appliedLimit")
   const page = limit == null ? "" : `${wirecore.number(output, "appliedOffset") > 0 ? "one page" : "first page"}, more exist`
+  const saved = wirecore.text(output, "persistedOutputPath")
   switch (wirecore.text(output, "mode")) {
     case "content":
-      return SearchResultSummary.SearchResultSummary(theme, max(0, wirecore.number(output, "numLines")), "lines", 0, "", wirecore.text(output, "content"), revealed, page, width)
+      return SearchResultSummary.SearchResultSummary(theme, max(0, wirecore.number(output, "numLines")), "lines", 0, "", wirecore.text(output, "content"), revealed, page, saved, width)
     case "count":
-      return SearchResultSummary.SearchResultSummary(theme, max(0, wirecore.number(output, "numMatches")), "matches", max(0, wirecore.number(output, "numFiles")), "files", wirecore.text(output, "content"), revealed, page, width)
+      return SearchResultSummary.SearchResultSummary(theme, max(0, wirecore.number(output, "numMatches")), "matches", max(0, wirecore.number(output, "numFiles")), "files", wirecore.text(output, "content"), revealed, page, saved, width)
   }
-  return SearchResultSummary.SearchResultSummary(theme, max(0, wirecore.number(output, "numFiles")), "files", 0, "", filenames(output), revealed, page, width)
+  return SearchResultSummary.SearchResultSummary(theme, max(0, wirecore.number(output, "numFiles")), "files", 0, "", filenames(output), revealed, page, saved, width)
 }
 
 function filenames(output: json.Value): string {

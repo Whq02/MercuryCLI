@@ -71,10 +71,10 @@ function step(mut st: FoldState, entry: Map<string, json.Value>) fails json.BadJ
         return
       }
       const parent = rowGraph.parentOf(entry)
-      let row = entry
+      let row = transcriptMessages.recordedRow(entry)
       if (parent != "" && st.bridge.has(parent)) {
         const bridged = st.bridge.get(parent) ?? ""
-        row = rowGraph.withParent(entry, bridged)
+        row = rowGraph.withParent(row, bridged)
       }
       if (!st.rows.has(uuid) && !entryCodec.yes(entry.get("isSidechain"))) {
         const ended = st.turnEnd

@@ -195,6 +195,16 @@ function isStorageId(id: string): bool {
   return id != "" && id != "." && id != ".." && !id.includes("/") && !id.includes("\\") && !id.includes("\0")
 }
 
+function saved(part: dialog.Part, path: string): dialog.Part {
+  const shaped = part.kind == "result" ? part.toolUseResult ?? null : null
+  if (part.kind != "result" || shaped == null || shaped.kind != "map" || shaped.map.has("persistedOutputPath")) {
+    return part
+  }
+  let named = shaped.map
+  named.set("persistedOutputPath", path)
+  return { ...part, toolUseResult: { kind: "map", map: named } }
+}
+
 function replaced(part: dialog.Part, replacement: string): dialog.Part {
   if (part.kind != "result") {
     return part
@@ -255,7 +265,7 @@ function processToolResult(part: dialog.Part, toolName: string, maxResultSizeCha
   if (toolName == "Computer") {
     words.push("narrow with root or find")
   }
-  return replaced(part, buildLargeToolResultMessage(persisting.saved, words.join("; ")))
+  return saved(replaced(part, buildLargeToolResultMessage(persisting.saved, words.join("; "))), persisting.saved.filepath)
 }
 
 function createContentReplacementState(): ContentReplacementState {

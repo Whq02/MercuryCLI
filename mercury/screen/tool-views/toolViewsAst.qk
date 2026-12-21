@@ -9,7 +9,7 @@ function searchToolUseMessage(input: json.Value): string | null {
 
 function searchResultMessage(theme: themeTheme.Theme, output: json.Value, revealed: bool, width: int): string[] {
   const capped = wirecore.at(output, "capped")
-  return SearchResultSummary.SearchResultSummary(theme, wirecore.number(output, "matchCount"), "matches", wirecore.number(output, "fileCount"), "files", wirecore.text(output, "text"), revealed, capped != null && capped.kind == "bool" && capped.bool ? "bound reached" : "", width)
+  return SearchResultSummary.SearchResultSummary(theme, wirecore.number(output, "matchCount"), "matches", wirecore.number(output, "fileCount"), "files", wirecore.text(output, "text"), revealed, capped != null && capped.kind == "bool" && capped.bool ? "bound reached" : "", wirecore.text(output, "persistedOutputPath"), width)
 }
 
 function searchErrorMessage(tok: mercuryTokens.Tokens, result: string, verbose: bool, width: int): string[] {
