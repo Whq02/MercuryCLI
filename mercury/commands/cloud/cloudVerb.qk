@@ -21,7 +21,7 @@ function one(rest: string[], most: int = 1): string fails CloudRefused {
     fail CloudRefused { message: presentation.CLOUD_HELP_TEXT }
   }
   if (!regex.test(presentation.RUNNER_ID_RE, rest[0])) {
-    fail CloudRefused { message: "Give the runner id from cloud ls." }
+    fail CloudRefused { message: runnerLease.NO_RUNNER }
   }
   return rest[0]
 }

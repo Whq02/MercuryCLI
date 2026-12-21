@@ -378,9 +378,6 @@ function presentSharedError(action: string, target: string, id: string, vendor: 
 }
 
 function presentCommandUsage(action: string | null, text: string): string[] | null {
-  if (text == "Give the runner id from cloud ls.") {
-    return ["No runner has that id. mercury cloud ls lists them."]
-  }
   if (action != null && action != "" && action != "--help" && action != "-h" && (text == CLOUD_HELP_TEXT || text.startsWith("Usage: mercury cloud ci "))) {
     return [USAGE_LINES.get(action) ?? "Usage: mercury cloud <command>", "mercury cloud --help lists every command"]
   }
