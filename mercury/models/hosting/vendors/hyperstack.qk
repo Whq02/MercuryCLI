@@ -147,14 +147,16 @@ function rates(client: HsClient): Map<string, float> uses clock, network fails h
 }
 
 function priceOf(client: HsClient, flavor: HsFlavor, rates: Map<string, float>, ip: bool): float fails hostStore.HostFailed {
-  const gpu = flavor.gpu_count > 0 ? rates.get(flavor.gpu) : 0.0
-  const cpu = rates.get("vCPU")
-  const ram = rates.get("RAM")
-  if (gpu == null || cpu == null || ram == null) {
+  const alone = flavor.gpu_count == 0
+  const gpu = alone ? 0.0 : rates.get(flavor.gpu)
+  const cpu = rates.get(alone ? "vCPU (cpu-only-flavors)" : "vCPU")
+  const ram = rates.get(alone ? "RAM (cpu-only-flavors)" : "RAM")
+  const disk = alone ? rates.get("hypervisor-local-storage (cpu-only-flavors)") : 0.0
+  if (gpu == null || cpu == null || ram == null || disk == null) {
     fail hostStore.HostFailed { message: `Hyperstack has no readable price for ${hostHttp.redact(client.api, flavor.name)}; refresh prices before renting.` }
   }
   const count: float = flavor.gpu_count
-  return gpu * count + cpu * flavor.cpu + ram * flavor.ram + (ip ? PUBLIC_IP_HOURLY : 0.0)
+  return gpu * count + cpu * flavor.cpu + ram * flavor.ram + disk * (flavor.disk + (flavor.ephemeral ?? 0.0)) + (ip ? PUBLIC_IP_HOURLY : 0.0)
 }
 
 function pages(client: HsClient, path: string, field: string): json.Value[] uses clock, network fails hostVendors.VendorFailure {
