@@ -137,8 +137,7 @@ door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): boo
   secureStorage.set(REFRESH, tokens.refreshToken)
   secureStorage.remove(SHARED)
   noteGrant(tokens)
-  expiresAt = tokens.expiresAt
-  refreshedAt = 0
+  landed(tokens.expiresAt, 0)
   account = tokens.accountUuid
   return true
 }
@@ -150,8 +149,7 @@ door function takenOver(tokens: oauthShapesTypes.OAuthTokens): bool uses secrets
   secureStorage.set(ACCESS, tokens.accessToken)
   secureStorage.set(REFRESH, tokens.refreshToken)
   secureStorage.set(SHARED, tokens.refreshToken)
-  expiresAt = tokens.expiresAt
-  refreshedAt = 0
+  landed(tokens.expiresAt, 0)
   account = tokens.accountUuid
   return true
 }
@@ -167,8 +165,7 @@ door function forget() uses files, shell, clock, secrets fails secrets.Exposed |
     }
     return next
   }) catch { }
-  expiresAt = 0
-  refreshedAt = 0
+  landed(0, 0)
   account = ""
 }
 
@@ -256,6 +253,7 @@ door function settledAt(): int {
 door function landed(expires: int, now: int) {
   expiresAt = expires
   refreshedAt = now
+  refreshDead = false
 }
 
 door function refreshDied() {
@@ -303,7 +301,10 @@ door function shared(home: string, seen: string, token: string, access: string |
   try {
     const record = theirStore.read(home)
     if (record == null || theirStore.pairOf(record) == null || strangers(home)) {
-      secureStorage.remove(SHARED)
+      const mine = accountUuid()
+      if (record != null || mine == "" || theirStore.account(home) != mine) {
+        secureStorage.remove(SHARED)
+      }
       return exchanged(token, access, now)
     }
     let mine = token
