@@ -2,7 +2,6 @@ const VULKAN_GPU = regex.compile("^GPU\\d+:", "m")
 const DEVICE_NAME = regex.compile("deviceName\\s*=\\s*(.+)", "")
 const DISCRETE = regex.compile("deviceType\\s*=\\s*PHYSICAL_DEVICE_TYPE_DISCRETE_GPU", "")
 const DRIVER = regex.compile("^\\d+(\\.\\d+)+$", "")
-const GLIBC = regex.compile("^glibc (\\d+(?:\\.\\d+)+)\\s*$", "")
 
 function runForOutput(file: string, args: string[]): string | null uses files, shell {
   return availableMemory.runProbeOutput([file, ...args])
@@ -32,10 +31,4 @@ function readGraphicsDrivers(): localEngineIdentity.GraphicsDrivers uses files, 
     best = { driver, computeCap: cap }
   }
   return { nvidia: best, vulkanDevice: parseVulkanDevice(runForOutput("vulkaninfo", ["--summary"])) }
-}
-
-function readGlibcVersion(): string | null uses files, shell {
-  const said = runForOutput("getconf", ["GNU_LIBC_VERSION"]) ?? ""
-  const m = regex.find(GLIBC, said, 0)
-  return m == null ? null : regex.group(m, said, 1)
 }

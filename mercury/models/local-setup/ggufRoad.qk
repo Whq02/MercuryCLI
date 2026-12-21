@@ -77,11 +77,9 @@ function idleWords(): string {
   return `sleeps after ${ggufServer.GGUF_IDLE_SECONDS / 60} minutes idle`
 }
 
-function ownEngineWords(short: localEngineIdentity.LlamaGlibcShort | null): string {
+function ownEngineWords(): string {
   const build = localEngineIdentity.LLAMACPP_RELEASE.build
-  return short != null
-    ? `build llama.cpp ${build} or newer from github.com/ggml-org/llama.cpp (${localEngineLlama.llamaGlibcWords(short, "its release")}), then look again`
-    : `install llama.cpp ${build} or newer from github.com/ggml-org/llama.cpp (it publishes no build that Mercury fetches for this machine), then look again`
+  return `install llama.cpp ${build} or newer from github.com/ggml-org/llama.cpp (it publishes no build that Mercury fetches for this machine), then look again`
 }
 
 function windowChoiceWords(model: ggufModels.GgufModel, choice: ggufModels.GgufChoice): ChoiceWords {
@@ -184,6 +182,11 @@ function servedPick(run: ChecklistRun, root: string, server: compatWire.LocalSer
   pickedModel(run, ready, null)
 }
 
+function fetchedEngine(run: ChecklistRun, asset: localEngineIdentity.LlamaReleaseAsset): llamaEngine.LlamaFetched uses files, shell, network, clock, random, screen fails llamaEngine.LlamaEngineFailed {
+  run.emit(line("engine", "running", llamaEngine.llamaFetchWords(asset)))
+  return llamaEngine.fetchLlamaEngine(asset, said => run.emit(line("engine", "running", said)))
+}
+
 function engineFound(run: ChecklistRun, headers: ggufHeader.GgufHeader[], engines: llamaEngine.LlamaEngine[]): llamaEngine.LlamaEngine | null uses files, shell, network, clock, random, screen fails RoadFailed {
   let pool = engines
   let choice = llamaEngine.llamaEngineFor(pool, headers)
@@ -192,15 +195,14 @@ function engineFound(run: ChecklistRun, headers: ggufHeader.GgufHeader[], engine
   let engine = choice.known?.engine ?? null
   let verdict = choice.known?.verdict?.words ?? ""
   while (engine == null) {
-    const release = localEngineLlama.pickLlamaRelease()
-    const asset = release.asset
+    const asset = localEngineLlama.pickLlamaRelease()
     let judged: string[] = []
     for (const row of [...choice.refused, ...choice.unchecked]) {
       judged.push(`${row.verdict.words} (${row.engine.path})`)
     }
     const words = [said, ...judged].filter(part => part != "").join(itemGap.GAP)
     const pinLoads = llamaEngine.llamaPinLoads(headers)
-    const look: SetupChoice = { value: SETUP_LOOK_VALUE, words: asset == null && pinLoads ? ownEngineWords(release.short ?? null) : "look again" }
+    const look: SetupChoice = { value: SETUP_LOOK_VALUE, words: asset == null && pinLoads ? ownEngineWords() : "look again" }
     let choices: SetupChoice[] = []
     if (asset == null) {
       choices.push(look)
@@ -228,8 +230,7 @@ function engineFound(run: ChecklistRun, headers: ggufHeader.GgufHeader[], engine
     }
     try {
       if (answer.value == SETUP_FETCH_VALUE && asset != null) {
-        run.emit(line("engine", "running", llamaEngine.llamaFetchWords(asset)))
-        const fetched = llamaEngine.fetchLlamaEngine(asset, said => run.emit(line("engine", "running", said)))
+        const fetched = fetchedEngine(run, asset)
         pool = [fetched.engine, ...pool.filter(row => row.path != fetched.engine.path)]
         keptAs = fetched.kept ?? ""
       } else if (answer.value == SETUP_NAME_VALUE) {
@@ -251,7 +252,24 @@ function engineFound(run: ChecklistRun, headers: ggufHeader.GgufHeader[], engine
     return null
   }
   const known = choice.known?.engine
-  const engineWords = known != null && known.path == engine.path ? `${llamaEngine.llamaEngineWords(engine)}${itemGap.GAP}new enough for this model` : `${llamaEngine.llamaEngineWords(engine)}${itemGap.GAP}${verdict}`
+  const checked = known != null && known.path == engine.path
+  const forCard = llamaEngine.llamaPinLoads(headers) ? llamaEngine.llamaCardBuild(engine) : null
+  if (forCard != null) {
+    const fetching = llamaEngine.llamaFetchChoice(forCard)
+    const answer = choose(run, "engine", `${llamaEngine.llamaEngineName(engine)}${itemGap.GAP}${llamaEngine.llamaRunsWords(engine)}`, [{ value: SETUP_FETCH_VALUE, words: fetching.words, note: fetching.note }, { value: SETUP_KEEP_VALUE, words: "keep this one" }])
+    if (answer.kind == "stop") {
+      run.emit(stoppedEvent())
+      return null
+    }
+    if (answer.value == SETUP_FETCH_VALUE) {
+      const fetched = fetchedEngine(run, forCard) catch (e: llamaEngine.LlamaEngineFailed) {
+        fail RoadFailed { message: e.message }
+      }
+      engine = fetched.engine
+      keptAs = fetched.kept ?? ""
+    }
+  }
+  const engineWords = `${llamaEngine.llamaEngineWords(engine)}${itemGap.GAP}${checked ? llamaEngine.llamaRunsWords(engine) : verdict}`
   run.emit(line("engine", "done", keptAs == "" ? engineWords : `${engineWords}${itemGap.GAP}the one that was there is kept as ${keptAs}`))
   return engine
 }

@@ -1060,8 +1060,7 @@ function rememberChild(port: int, pid: int) uses files, shell {
 }
 
 function noLlamaHint(platform: string): string uses files, shell {
-  const pick = localEngineLlama.pickLlamaRelease()
-  return pick.asset != null ? "/model installs it" : localEngineLlama.llamaNoFetchWords(pick, platform, localEngineIdentity.nodeArch())
+  return localEngineLlama.pickLlamaRelease() != null ? "/model installs it" : localEngineLlama.llamaNoFetchWords(platform, localEngineIdentity.nodeArch())
 }
 
 function say(line: string) uses screen {

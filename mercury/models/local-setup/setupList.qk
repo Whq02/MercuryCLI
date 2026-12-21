@@ -89,7 +89,7 @@ function readSetupMachine(): SetupMachine uses files, shell, clock, random, scre
   const engines = llamaEngine.llamaEngineCandidates()
   const ollama = setupInstall.findOllamaInstall()
   const first = engines.find(engine => engine.unstartable == null)
-  const fetches = first == null && localEngineLlama.pickLlamaRelease().asset != null
+  const fetches = first == null && localEngineLlama.pickLlamaRelease() != null
   const engineWords = first == null ? "no llama.cpp" : llamaEngine.llamaEngineName(first)
   const device = llamaEngine.llamaDevice(machine, first) ?? machine
   const line = [place(), localServerMemory.gibWords(totalMemoryBytes), `${localServerMemory.gibWords(device.limitBytes)} for models`, `${localServerMemory.gibWords(available)} free now`, engineWords, ollama.found == "none" ? "Ollama not installed" : "Ollama installed"].join(itemGap.GAP)

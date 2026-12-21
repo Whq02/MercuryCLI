@@ -275,9 +275,26 @@ function llamaFetchWords(asset: localEngineIdentity.LlamaReleaseAsset): string u
   return `fetches ${llamaFetchNames(asset)} (${hostBank.bytesWords(llamaFetchBytes(asset))}) ${llamaFetchSource(asset, localEngineLlama.llamaRuntimeBin())}`
 }
 
+function llamaDeviceWords(device: localEngineIdentity.LlamaDevice | null): string {
+  return device == "cuda" ? " for the NVIDIA card" : device == "vulkan" ? " for the graphics card" : device == "cpu" ? " for the processor" : ""
+}
+
+function llamaRunsWords(engine: LlamaEngine): string uses files {
+  const card = engine.card
+  return card != null ? `on ${card.name}` : files.system() == "macos" ? "on Metal" : "on the processor"
+}
+
+function llamaCardBuild(engine: LlamaEngine): localEngineIdentity.LlamaReleaseAsset | null uses files, shell {
+  if (engine.card != null || engine.where == "named" || files.system() == "macos") {
+    return null
+  }
+  const asset = localEngineLlama.pickLlamaRelease()
+  return asset != null && asset.device != "cpu" ? asset : null
+}
+
 function llamaFetchChoice(asset: localEngineIdentity.LlamaReleaseAsset): LlamaFetchChoice uses files, shell {
   const kept = localEngineLlama.keptLlamaServer()
-  return { words: `fetch llama.cpp ${localEngineIdentity.LLAMACPP_RELEASE.build} (${hostBank.bytesWords(llamaFetchBytes(asset))}) to Mercury's own folder`, note: `${llamaFetchNames(asset)} ${llamaFetchSource(asset, localEngineLlama.llamaRuntimeBin())}${kept != null ? `${itemGap.GAP}the llama-server there is kept as ${paths.basename(filesPath.style(), kept.kept)}` : ""}` }
+  return { words: `fetch llama.cpp ${localEngineIdentity.LLAMACPP_RELEASE.build}${llamaDeviceWords(asset.device)} (${hostBank.bytesWords(llamaFetchBytes(asset))})`, note: `${llamaFetchNames(asset)} ${llamaFetchSource(asset, localEngineLlama.llamaRuntimeBin())}${kept != null ? `${itemGap.GAP}the llama-server there is kept as ${paths.basename(filesPath.style(), kept.kept)}` : ""}` }
 }
 
 function fetchLlamaEngine(asset: localEngineIdentity.LlamaReleaseAsset, say: LineSink): LlamaFetched uses files, shell, network, clock, random, screen fails LlamaEngineFailed {
@@ -286,6 +303,8 @@ function fetchLlamaEngine(asset: localEngineIdentity.LlamaReleaseAsset, say: Lin
     const file = step.file
     if (step.step == "bytes") {
       say(`downloading ${hostBank.bytesWords(step.got ?? 0)} of ${hostBank.bytesWords(step.of ?? 0)}`)
+    } else if (step.step == "libraries") {
+      say(localEngineLlama.LLAMA_LIBRARIES_WORDS)
     } else if (step.step == "verified" && file != null) {
       say(`sha256 verified${itemGap.GAP}${file.sha256.slice(0, 12)}\u{2026}`)
     }
