@@ -196,7 +196,7 @@ function reconcileWorkingDispatches(): int uses files, shell, clock fails storeL
 }
 
 function digestOf(words: string): string {
-  return numerals.hex(shash256.digest(words.bytes()))
+  return numerals.hex(hash.sha256Digest(words))
 }
 
 const PICTURE_NOT_KEPT = "a picture of this message is no longer kept on this computer, so the message was not delivered"

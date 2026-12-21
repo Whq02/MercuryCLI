@@ -29,7 +29,7 @@ door function switchSession(id: string) uses files, shell {
 }
 
 function sessionIdFor(transcript: string): string {
-  return oauthLifecycle.uuid(shash256.digest(transcript.bytes()))
+  return oauthLifecycle.uuid(hash.sha256Digest(transcript))
 }
 
 door function setRunInputClosed(closed: bool) {

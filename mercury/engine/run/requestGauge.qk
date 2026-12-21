@@ -22,7 +22,6 @@ type Anchored = { index: int, anchor: dialog.RequestGaugeAnchor }
 type Lead = { turns: int, mid: shash256.Mid, digest: string, weight: roughTokenEstimation.MessageWeight }
 
 const DIGESTS_HELD = 16
-const FEED_PIECE = 1048576
 
 let bindings: Map<string, Binding> = new Map()
 
@@ -37,7 +36,7 @@ function freshDensity(): dialog.RequestGaugeDensity {
 }
 
 function sha(textIn: string): string {
-  return hexOf(shash256.digest(textIn.bytes()))
+  return hexOf(hash.sha256Digest(textIn))
 }
 
 function hexOf(digest: int[]): string {
@@ -148,10 +147,7 @@ function measureLead(turns: dialog.Turn[], kept: bool = true): Lead {
   const start = lead == null ? 0 : lead.turns
   let mid = lead == null ? shash256.fresh() : lead.mid
   for (let at = start; at < turns.length; at += 1) {
-    const feed = turnFeed(turns[at])
-    for (let from = 0; from < feed.length; from += FEED_PIECE) {
-      mid = shash256.absorb(mid, feed.slice(from, from + FEED_PIECE).bytes())
-    }
+    mid = hash.sha256Absorb(mid, turnFeed(turns[at]))
   }
   const digest = hexOf(shash256.finish(mid))
   const head: Lead = { turns: turns.length, mid, digest, weight: roughTokenEstimation.extendedWeight(turns, start, lead?.weight ?? null) }

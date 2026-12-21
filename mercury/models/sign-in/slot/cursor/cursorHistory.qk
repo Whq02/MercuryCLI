@@ -20,7 +20,7 @@ type Parts = { text: string, images: Image[] }
 failure Refused { message: string }
 
 function digest(data: string): string {
-  return String.fromCharCode(...shash256.digest(data.bytes()))
+  return String.fromCharCode(...hash.sha256Digest(data))
 }
 
 function hexOf(data: string): string {

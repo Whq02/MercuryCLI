@@ -117,7 +117,7 @@ function settingsFilesDigest(workspaceId: string): string uses files, shell {
   for (const path of [`${home}/settings.json`, `${projectDir}/settings.json`, `${projectDir}/settings.local.json`]) {
     text += `${path}\u{0}${readOrEmpty(path)}\u{0}`
   }
-  const digest = shash256.digest(text.bytes())
+  const digest = hash.sha256Digest(text)
   const hex = "0123456789abcdef"
   let out = ""
   for (let i = 0; i < 8; i += 1) {

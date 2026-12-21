@@ -541,7 +541,7 @@ function contributionsHash(manifest: json.Value, root: string): string uses file
   whole.set("contributes", { kind: "map", map: contributes(manifest) })
   whole.set("needs", { kind: "map", map: needsOf(manifest) })
   whole.set("files", { kind: "map", map: files })
-  return `sha256:${loadSkillsDir.hex(shash256.digest(canonicalJson({ kind: "map", map: whole }).bytes()))}`
+  return `sha256:${loadSkillsDir.hex(hash.sha256Digest(canonicalJson({ kind: "map", map: whole })))}`
 }
 
 function shortHash(hash: string | null): string {
