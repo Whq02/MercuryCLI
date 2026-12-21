@@ -34,13 +34,14 @@ function fresh(epoch: int): ListState {
   return { epoch, open: false, reads: new Map(), machine: null, search: "", searchDue: 0, opened: { search: "", turn: 0 }, picker: null, props: null, pickerTurn: -1, legend: "", line: "", picked: null, closing: false, current: null, moveWords: "" }
 }
 
-function setupColumns(rowWidth: int): modelPickerGroups.PickerColumns {
+const STATE_LEAST = 26
+
+function setupColumns(rowWidth: int, longest: int): modelPickerGroups.PickerColumns {
   const wide = rowWidth >= 100
-  const share: float = rowWidth
-  const alias = min(36, max(20, Math.round(share * 0.3)))
   const id = 8
   const ctx = wide ? 11 : 0
   const tail = wide ? 12 : 0
+  const alias = max(20, min(longest + 2, rowWidth - id - ctx - tail - STATE_LEAST))
   return { alias, id, state: max(0, rowWidth - alias - id - ctx - tail), ctx, tail }
 }
 
@@ -205,6 +206,16 @@ function filtered(mut l: ListState, text: string, immediate: bool, now: int) {
   l.searchDue = immediate ? now : now + SEARCH_PAUSE_MS
 }
 
+function longestName(rows: setupList.SetupRow[]): int {
+  let longest = 0
+  for (const row of rows) {
+    if (row.action != true) {
+      longest = max(longest, cells.width(row.name))
+    }
+  }
+  return longest
+}
+
 function propsOf(state: ListState, geometry: settingsPopup.SettingsPopupGeometry): MercuryModelPicker.Props {
   const width = max(1, geometry.inner)
   const rows = rowsOf(state.reads)
@@ -214,7 +225,7 @@ function propsOf(state: ListState, geometry: settingsPopup.SettingsPopupGeometry
   }
   const current = state.current
   const landing = rows.find(row => current != null && (row.selects ?? []).includes(current))?.id ?? `heading:${setupList.SETUP_GROUPS[0]}`
-  const frame: modelPickerChoice.PickerFrame = { width, rows: max(1, geometry.rowBudget), words: SETUP_LIST_WORDS, columns: setupColumns(width - 4), groups: setupList.SETUP_GROUPS, folded: setupFoldedOnOpen(state.reads), landing, note: state.machine?.line ?? SETUP_MACHINE_READING }
+  const frame: modelPickerChoice.PickerFrame = { width, rows: max(1, geometry.rowBudget), words: SETUP_LIST_WORDS, columns: setupColumns(width - 4, longestName(rows)), groups: setupList.SETUP_GROUPS, folded: setupFoldedOnOpen(state.reads), landing, note: state.machine?.line ?? SETUP_MACHINE_READING }
   return { models: rows.map(row => setupChoiceOf(row)), current: "", ctxPct: null, efforts: [], effort: "", selects: true, notice: null, pendingNext: null, headings, topGroup: null, expand: null, initialFilter: state.opened.search, engine: null, recentAt: null, hint: null, frame, gpt: new Map(), no1m: false }
 }
 

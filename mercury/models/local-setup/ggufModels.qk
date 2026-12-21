@@ -1,6 +1,6 @@
 failure GgufFailed { message: string }
 
-type GgufModel = { recipe: recipes.HostRecipe, header?: ggufHeader.GgufHeader, headers?: ggufHeader.GgufHeader[], fit?: localWindowFit.LocalWindowFit, derived?: ggufFit.GgufFit, today?: ggufFit.GgufFitOption, folder?: string, words: string, error?: string }
+type GgufModel = { recipe: recipes.HostRecipe, kvBytesPerToken?: int, header?: ggufHeader.GgufHeader, headers?: ggufHeader.GgufHeader[], raws?: string[], fit?: localWindowFit.LocalWindowFit, derived?: ggufFit.GgufFit, today?: ggufFit.GgufFitOption, folder?: string, words: string, error?: string }
 
 type GgufPlan = { window: int, cache: string, fits: bool, needBytes: int, takesBytes: int }
 
@@ -14,6 +14,9 @@ type GgufListing = { models: GgufModel[], projectors: hfRecipes.HfFile[], revisi
 
 const GGUF_PROJECTOR = regex.compile("(^|/)mmproj[^/]*\\.gguf$", "i")
 const HUB_HEADER_READS = 6
+const GGUF_ESTIMATE_WINDOWS = [131072, 65536, 32768]
+const GGUF_ESTIMATE_WORKING_BYTES = 805306368
+const IMATRIX = regex.compile("(^|/)imatrix[^/]*$", "i")
 const FIRST_SHARD = regex.compile("-00001-of-(\\d{5})\\.gguf$", "i")
 const GGUF_TAIL = regex.compile("\\.gguf$", "i")
 const LOOSE_END = regex.compile("[-_.]+$", "")
@@ -91,9 +94,35 @@ function ggufSizeWords(recipe: recipes.HostRecipe): string {
   return hostBank.bytesWords(bytesOfGb(recipe.weightsGb))
 }
 
-function ggufTooLargeWords(recipe: recipes.HostRecipe, limitBytes: int): string | null {
+function ggufEstimatedWindow(model: GgufModel, limitBytes: int): int | null {
+  const geometry = model.header == null ? null : localServerMemory.kvGeometryOf(kvOf(model.header))
+  const perToken = model.kvBytesPerToken
+  if (geometry == null && perToken == null) {
+    return null
+  }
+  const trained = model.header == null ? null : ggufHeader.kvNumber(model.header, `${model.header.architecture ?? ""}.context_length`)
+  const weights = bytesOfGb(model.recipe.weightsGb)
+  for (const window of GGUF_ESTIMATE_WINDOWS) {
+    const cache = geometry != null ? localServerMemory.kvCacheBytes(geometry, window, 1, "q8_0") : (perToken ?? 0) * window * 17 / 32
+    if (weights + cache + GGUF_ESTIMATE_WORKING_BYTES <= limitBytes && (trained == null || trained >= window * 1.0)) {
+      return window
+    }
+  }
+  return 0
+}
+
+function ggufEstimateWords(model: GgufModel, limitBytes: int): string | null {
+  const window = ggufEstimatedWindow(model, limitBytes)
+  return window == null ? null : window == 0 ? `fits${itemGap.GAP}with little room for a conversation` : `fits${itemGap.GAP}about ${localServerMemory.tokensWords(window)} ctx`
+}
+
+function ggufTooLargeWords(recipe: recipes.HostRecipe, limitBytes: int, wholeBytes: int | null): string | null {
   const bytes = bytesOfGb(recipe.weightsGb)
-  return bytes > limitBytes ? `does not fit${itemGap.GAP}needs ${localServerMemory.gibWords(bytes)} of ${localServerMemory.gibWords(limitBytes)}` : null
+  if (bytes <= limitBytes) {
+    return null
+  }
+  const needs = `needs ${localServerMemory.gibWords(bytes)}`
+  return wholeBytes != null && bytes <= wholeBytes ? `${needs}${itemGap.GAP}${localServerMemory.gibWords(limitBytes)} of the card is free` : `does not fit${itemGap.GAP}${needs} of ${localServerMemory.gibWords(wholeBytes ?? limitBytes)}`
 }
 
 function ggufHubOptions(): HubOptions uses files, shell, secrets {
@@ -366,6 +395,7 @@ function hubGgufModel(repo: string, revision: string, recipe: recipes.HostRecipe
     return ggufModelRow(recipe, [], sizing, read.words)
   }
   let headers = [header]
+  let raws = [read.raw]
   const shards = ggufShardPaths(recipe.weightFile ?? "")
   for (let index = 1; index < shards.length; index += 1) {
     const next = ggufHeader.readGgufHeader(ggufHeader.hubFileUrl(base, repo, revision, shards[index]), options.token)
@@ -374,8 +404,15 @@ function hubGgufModel(repo: string, revision: string, recipe: recipes.HostRecipe
       return ggufModelRow(recipe, headers, sizing, `${shardWords(index, shards)} was not read: ${next.words}`)
     }
     headers.push(more)
+    raws.push(next.raw)
   }
-  return ggufModelRow(recipe, headers, sizing, null)
+  return { ...ggufModelRow(recipe, headers, sizing, null), raws }
+}
+
+function familyOf(group: hfRecipes.QuantGroup): string {
+  const name = baseName(group.files[0].path).toUpperCase()
+  const at = name.lastIndexOf(group.quant)
+  return at < 0 ? name : name.slice(0, at)
 }
 
 function listGgufModels(repo: string, options: HubOptions, sizing: GgufSizing): GgufListing uses network fails GgufFailed {
@@ -387,7 +424,7 @@ function listGgufModels(repo: string, options: HubOptions, sizing: GgufSizing): 
     fail GgufFailed { message: tree.words }
   }
   const projectors = tree.files.filter(file => regex.test(GGUF_PROJECTOR, file.path))
-  const groups = hfRecipes.ggufQuantGroups(tree.files, true)
+  const groups = hfRecipes.ggufQuantGroups(tree.files.filter(file => !regex.test(IMATRIX, file.path)), true)
   if (groups.length == 0) {
     fail GgufFailed { message: "This repository has no complete GGUF model. Choose a GGUF repository." }
   }
@@ -395,19 +432,29 @@ function listGgufModels(repo: string, options: HubOptions, sizing: GgufSizing): 
   if (revision == null) {
     fail GgufFailed { message: `Hugging Face did not say which revision of ${repo} it lists. Search for it again.` }
   }
-  const ordered = groups.sorted((a, b) => b.bytes - a.bytes)
-  let models: GgufModel[] = []
-  let at = 0
-  while (at < ordered.length) {
-    let batch: Job<GgufModel>[] = []
-    for (const group of ordered.slice(at, at + HUB_HEADER_READS)) {
-      const recipe = ggufLocalRecipe(repo, revision, group.quant, group.files, sizing.machineBytes)
-      batch.push(spawn hubGgufModel(repo, revision, projectors.length == 1 ? withProjector(recipe, projectors[0]) : recipe, options, sizing))
+  let smallest: Map<string, hfRecipes.QuantGroup> = new Map()
+  for (const group of groups) {
+    const held = smallest.get(familyOf(group))
+    if (held == null || group.bytes < held.bytes) {
+      smallest.set(familyOf(group), group)
     }
-    for (const job of batch) {
-      models.push(await job)
-    }
-    at += HUB_HEADER_READS
   }
+  const families = smallest.keys()
+  let reads: Map<string, GgufModel> = new Map()
+  for (let at = 0; at < families.length; at += HUB_HEADER_READS) {
+    let batch: Job<GgufModel>[] = []
+    for (const family of families.slice(at, at + HUB_HEADER_READS)) {
+      const group = smallest.get(family) ?? groups[0]
+      batch.push(spawn hubGgufModel(repo, revision, ggufLocalRecipe(repo, revision, group.quant, group.files, sizing.machineBytes), options, sizing))
+    }
+    for (let i = 0; i < batch.length; i += 1) {
+      reads.set(families[at + i], await batch[i])
+    }
+  }
+  const models = groups.map(group => {
+    const recipe = ggufLocalRecipe(repo, revision, group.quant, group.files, sizing.machineBytes)
+    const read = reads.get(familyOf(group))
+    return ggufModelRow(recipe, read?.headers ?? [], sizing, read?.error)
+  })
   return { models, projectors, revision }
 }

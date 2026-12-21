@@ -243,7 +243,7 @@ function llamaDevice(machine: ggufFit.GgufMachine, engine: LlamaEngine | null): 
     return null
   }
   const card = engine.card
-  return card == null ? machine : { limitBytes: card.usableBytes, source: `${card.name}'s memory` }
+  return card == null ? machine : { limitBytes: card.usableBytes, source: `${card.name}'s memory`, wholeBytes: card.totalBytes - localEngineProjection.llamaCardKeptBytes(card.totalBytes) }
 }
 
 function llamaSizeLimit(machine: ggufFit.GgufMachine, engine: LlamaEngine | null, headers: ggufHeader.GgufHeader[]): int | null {

@@ -8,6 +8,12 @@ function ollama(id: string, label: string, model: string, downloadGb: int, memor
   return { id, label, model, engine: "ollama", memoryGb, downloadGb, verified: { by: "documented", source: `https://ollama.com/library/${model}`, note: "Weights fit; context and working memory are verified when the engine loads." } }
 }
 
+function pinnedHash(gguf: hfCache.GgufSource): Map<string, string> {
+  let hashes: Map<string, string> = new Map()
+  hashes.set(gguf.file, gguf.sha256)
+  return hashes
+}
+
 function nvidia(name: string): bool {
   return name.toLowerCase().includes("nvidia")
 }

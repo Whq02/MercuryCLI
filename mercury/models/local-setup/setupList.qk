@@ -18,10 +18,13 @@ type SetupHeading = { group: SetupGroup, status: string, act?: HeadingAct }
 
 type SetupGroupRead = { heading: SetupHeading, rows: SetupRow[] }
 
-type SetupMachine = { line: string, machine: ggufFit.GgufMachine, freeBytes: int, engines: llamaEngine.LlamaEngine[], fetches: bool, ollama: bool }
+type SetupMachine = { line: string, machine: ggufFit.GgufMachine, limitBytes: int, wholeBytes: int, freeBytes: int, engines: llamaEngine.LlamaEngine[], fetches: bool, ollama: bool }
+
+type RankedRow = { row: SetupRow, window: int, bytes: float }
 
 type Suggestions = { models: ggufModels.GgufModel[], said: string | null }
 
+const CARD_BUSY_BYTES = 1073741824
 const SETUP_GROUPS: SetupGroup[] = ["running", "bank", "hub", "ollama", "address"]
 const SETUP_READING_WORDS = "reading\u{2026}"
 const SETUP_FOLDER_WORDS = "Another folder \u{2014} \u{21b5} chooses where the Bank lives"
@@ -89,11 +92,17 @@ function readSetupMachine(): SetupMachine uses files, shell, network, clock, ran
   const engines = llamaEngine.llamaEngineCandidates()
   const ollama = setupInstall.findOllamaInstall()
   const first = engines.find(engine => engine.unstartable == null)
-  const fetches = first == null && localEngineLlama.pickLlamaRelease() != null
+  const release = first == null ? localEngineLlama.pickLlamaRelease() : null
   const engineWords = first == null ? "no llama.cpp" : llamaEngine.llamaEngineName(first)
+  const onProcessor = machine.system == true && (first == null ? release?.device == "cpu" : first.card == null)
+  const card = onProcessor ? null : first?.card?.name ?? machine.card
   const device = llamaEngine.llamaDevice(machine, first) ?? machine
-  const line = [place(), localServerMemory.gibWords(totalMemoryBytes), `${localServerMemory.gibWords(device.limitBytes)} for models`, `${localServerMemory.gibWords(available)} free now`, engineWords, ollama.found == "none" ? "Ollama not installed" : "Ollama installed"].join(itemGap.GAP)
-  return { line, machine, freeBytes: available, engines, fetches, ollama: ollama.found != "none" }
+  const limitBytes = onProcessor ? totalMemoryBytes : device.limitBytes
+  const wholeBytes = onProcessor ? totalMemoryBytes : device.wholeBytes ?? limitBytes
+  const share = `${localServerMemory.gibWords(limitBytes)}${wholeBytes - limitBytes > CARD_BUSY_BYTES ? ` of ${localServerMemory.gibWords(wholeBytes)}` : ""} for models`
+  const memory = card != null ? [card, share] : [localServerMemory.gibWords(totalMemoryBytes), share, `${localServerMemory.gibWords(available)} free now`]
+  const line = [place(), ...memory, engineWords, ollama.found == "none" ? "Ollama not installed" : "Ollama installed"].join(itemGap.GAP)
+  return { line, machine, limitBytes, wholeBytes, freeBytes: available, engines, fetches: release != null, ollama: ollama.found != "none" }
 }
 
 function sizing(): ggufModels.GgufSizing uses files, shell {
@@ -107,9 +116,9 @@ function ggufRow(id: string, group: SetupGroup, model: ggufModels.GgufModel, act
   }
   const name = ggufModels.ggufRowName(model.recipe)
   const sized = ggufModels.ggufFitWords(model)
-  const limit = llamaEngine.llamaSizeLimit(setup.machine, llamaEngine.llamaEngineFor(setup.engines, headers).known?.engine ?? null, headers)
-  const tooLarge = sized == null && limit != null ? ggufModels.ggufTooLargeWords(model.recipe, limit) : null
-  const state = model.error ?? sized ?? tooLarge ?? (setup.fetches && llamaEngine.llamaPinLoads(headers) ? SETUP_NO_ENGINE_WORDS : SETUP_UNSIZED_WORDS)
+  const limit = setup.engines.length == 0 ? setup.limitBytes : llamaEngine.llamaSizeLimit(setup.machine, llamaEngine.llamaEngineFor(setup.engines, headers).known?.engine ?? null, headers)
+  const tooLarge = sized == null && limit != null ? ggufModels.ggufTooLargeWords(model.recipe, limit, setup.wholeBytes) : null
+  const state = model.error ?? sized ?? tooLarge ?? ggufModels.ggufEstimateWords(model, setup.limitBytes) ?? (setup.fetches && llamaEngine.llamaPinLoads(headers) ? SETUP_NO_ENGINE_WORDS : SETUP_UNSIZED_WORDS)
   const fits = model.error == null && tooLarge == null && (sized == null || ggufModels.ggufChoices(model).length > 0)
   const plan = sized != null && fits ? ggufModels.ggufPlanOf(model, null) : null
   return { id, group, name, size: ggufModels.ggufSizeWords(model.recipe), state, ctx: plan != null ? `${ggufFit.ggufWindowWords(plan.window)} ctx` : "", enter: fits ? enter : SETUP_WHY_WORDS, dim: !fits, tag: `${name}${itemGap.GAP}${model.words}`, act: fits ? act : { kind: "none", words: `${name}: ${state}` } }
@@ -161,7 +170,7 @@ function readSetupBank(setup: SetupMachine): SetupGroupRead uses files, shell, n
   const folderRow: SetupRow = { id: "bank:folder", group: "bank", name: SETUP_FOLDER_WORDS, size: "", state: "", ctx: "", enter: "choose", dim: false, tag: `${SETUP_FOLDER_WORDS}: the Bank /llmhost uses moves with it`, action: true, act: { kind: "folder" } }
   const folder = hostBank.bankFolder()
   if (folder == null) {
-    return { heading: { group: "bank", status: `no Bank folder${itemGap.GAP}${paths.join(filesPath.style(), hostBank.homeDirectory(), "mercury-model-bank")} is made on the first pull` }, rows: [folderRow] }
+    return { heading: { group: "bank", status: `no Bank folder${itemGap.GAP}${hostBank.shortFolder(paths.join(filesPath.style(), hostBank.homeDirectory(), "mercury-model-bank"))} is made on the first pull` }, rows: [folderRow] }
   }
   let rows: SetupRow[] = []
   let shown: recipes.HostRecipe[] = []
@@ -188,18 +197,29 @@ function readSetupBank(setup: SetupMachine): SetupGroupRead uses files, shell, n
 
 function pinnedSuggestions(setup: SetupMachine): Suggestions uses files, shell, network, secrets {
   const options = ggufModels.ggufHubOptions()
+  const machineBytes = availableMemory.totalmem()
   let models: ggufModels.GgufModel[] = []
+  let files: string[] = []
   let said: string | null = null
+  for (const point of localEngineModels.ENGINE_CHECKPOINTS) {
+    const gguf = point.gguf
+    if (!point.qualified || gguf.bytes >= setup.wholeBytes) {
+      continue
+    }
+    const recipe = ggufModels.ggufLocalRecipe(gguf.repo, gguf.revision, gguf.quant, [{ path: gguf.file, size: gguf.bytes, sha256: gguf.sha256 }], machineBytes)
+    files.push(`${gguf.repo}/${gguf.file}`)
+    models.push({ recipe, kvBytesPerToken: point.kvBytesPerToken, words: ggufModels.ggufSizeWords(recipe) })
+  }
   for (const recipe of recipes.HOST_RECIPES) {
     const manifest = recipe.weightManifest
-    if (recipe.engine != "llamacpp" || recipe.weightFile == null || manifest == null || !(recipe.weightsGb * 1000000000 < setup.machine.limitBytes)) {
+    if (recipe.engine != "llamacpp" || recipe.weightFile == null || manifest == null || !(recipe.weightsGb * 1000000000 < setup.wholeBytes)) {
       continue
     }
     models.push(ggufModels.hubGgufModel(recipe.model, manifest.revision, recipe, options, sizing()))
   }
   for (const pin of boxRecipes.BOX_RECIPES) {
     const pinned = pin.files
-    if (pin.engine != "llamacpp" || pinned == null || pin.downloadGb * 1000000000 >= setup.machine.limitBytes) {
+    if (pin.engine != "llamacpp" || pinned == null || pin.downloadGb * 1000000000 >= setup.wholeBytes || files.includes(`${pin.model}/${pinned[0]}`)) {
       continue
     }
     const tree = hfRecipes.fetchHuggingFaceRepo(pin.model, options.base, options.token)
@@ -208,10 +228,10 @@ function pinnedSuggestions(setup: SetupMachine): Suggestions uses files, shell, 
       said = said ?? (tree.ok ? `Hugging Face gave no revision for ${pin.model}` : tree.words)
       continue
     }
-    const listed = tree.files.filter(file => pinned.includes(file.path) && (pin.hashes?.get(file.path) == null || pin.hashes?.get(file.path) == file.sha256))
+    const listed = tree.files.filter(file => pinned.includes(file.path))
     if (listed.length == pinned.length) {
-      const words = pin.label.split(" ")
-      models.push(ggufModels.hubGgufModel(pin.model, revision, ggufModels.ggufLocalRecipe(pin.model, revision, words[words.length - 1], listed, availableMemory.totalmem()), options, sizing()))
+      const words = pin.label.split(itemGap.GAP)
+      models.push(ggufModels.hubGgufModel(pin.model, revision, ggufModels.ggufLocalRecipe(pin.model, revision, words[words.length - 1], listed, machineBytes), options, sizing()))
     }
   }
   for (const model of models) {
@@ -233,22 +253,23 @@ function setupHubReading(text: string): SetupGroupRead {
 }
 
 function hubRows(models: ggufModels.GgufModel[], repoOf: (model: ggufModels.GgufModel) => ggufRoad.GgufPick, setup: SetupMachine): SetupRow[] {
-  let rows: SetupRow[] = []
+  let ranked: RankedRow[] = []
   for (const model of models) {
     const row = ggufRow(`hub:${model.recipe.id}`, "hub", model, { kind: "gguf", pick: repoOf(model) }, "pull", setup)
     if (row == null) {
       continue
     }
-    rows.push(row)
+    ranked.push({ row, window: ggufModels.ggufTooLargeWords(model.recipe, setup.wholeBytes, null) != null ? -1 : ggufModels.ggufEstimatedWindow(model, setup.wholeBytes) ?? 0, bytes: model.recipe.weightsGb })
   }
-  return rows
+  return ranked.sorted((a, b) => a.window != b.window ? b.window - a.window : a.bytes < b.bytes ? 1 : a.bytes > b.bytes ? -1 : 0).map(one => one.row)
 }
 
 function readSetupHub(setup: SetupMachine): SetupGroupRead uses files, shell, network, secrets {
   const token = hfRecipes.huggingFaceTokenRead()
   const signedIn = token.state == "ok" ? "signed in" : token.state == "unread" ? hfRecipes.huggingFaceTokenUnreadWords(token.error) : "not signed in"
   const suggested = pinnedSuggestions(setup)
-  const rows = hubRows(suggested.models.filter(model => model.error == null), model => ({ kind: "hub", repo: model.recipe.model, revision: model.recipe.weightManifest?.revision ?? "", model, projectors: [] }), setup).filter(row => !row.dim)
+  const folder = hostBank.bankFolder()
+  const rows = hubRows(suggested.models.filter(model => model.error == null && (folder == null || !hostBank.bankState(model.recipe, folder).banked && ggufFound.ggufOnDisk(model.recipe, folder) == null)), model => ({ kind: "hub", repo: model.recipe.model, revision: model.recipe.weightManifest?.revision ?? "", model, projectors: [] }), setup)
   const said = suggested.said
   return { heading: { group: "hub", status: said != null && rows.length == 0 ? `${hubFailed(said)}${itemGap.GAP}type a repository id to try again` : `pull a GGUF${itemGap.GAP}${signedIn}` }, rows: [...rows, SEARCH_ROW] }
 }

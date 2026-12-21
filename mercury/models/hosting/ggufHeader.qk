@@ -29,6 +29,7 @@ failure BadGguf { reason: string }
 const GGUF_HEADER_CAP = 67108864
 const GGML_MAX_DIMS = 4
 const FIRST_CHUNK = 262144
+const NEXT_CHUNK_MOST = 8388608
 const READ_TIMEOUT_MS = 20000
 const SCALAR_ARRAY_KEEP = 1024
 const MAX_SAFE = 9007199254740991
@@ -571,7 +572,7 @@ function readGgufHeader(url: string, token: string | null): GgufHeaderRead uses 
     if (short) {
       return unreadHeader("the file ends inside its header", null, true)
     }
-    step = min(step * 4, cap)
+    step = min(step * 4, NEXT_CHUNK_MOST)
   }
   return unreadHeader(`the file header is larger than ${Math.round(cap / 1024 / 1024)} MB`, null, false)
 }

@@ -40,6 +40,8 @@ const SETUP_NAME_VALUE = "name"
 const SETUP_LOOK_VALUE = "look"
 const SETUP_KEEP_VALUE = "keep"
 const SETUP_REPLACE_VALUE = "replace"
+const SETUP_TEXT_VALUE = "text"
+const SETUP_PICTURES_VALUE = "pictures"
 const SETUP_STOP_VALUE = setupTypes.SETUP_STOP
 const SETUP_USE_VALUE = "use:"
 const DEFAULT_PORT = 8080
@@ -145,7 +147,7 @@ function pickedModel(run: ChecklistRun, ready: setupTypes.LocalSelection, window
 
 function tooLargeOn(run: ChecklistRun, machine: ggufFit.GgufMachine, serving: llamaEngine.LlamaEngine | null, headers: ggufHeader.GgufHeader[], recipe: recipes.HostRecipe): bool uses clock, screen {
   const limit = llamaEngine.llamaSizeLimit(machine, serving, headers)
-  const words = limit != null ? ggufModels.ggufTooLargeWords(recipe, limit) : null
+  const words = limit != null ? ggufModels.ggufTooLargeWords(recipe, limit, llamaEngine.llamaDevice(machine, serving)?.wholeBytes) : null
   if (words == null) {
     return false
   }
@@ -361,26 +363,30 @@ function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServe
     { kind: "server" } => pick.kind == "server" ? recipes.HOST_RECIPES[0] : recipes.HOST_RECIPES[0]
   }
   let headers: ggufHeader.GgufHeader[] = []
+  let picked: ggufModels.GgufModel | null = null
   if (pick.kind == "hub") {
-    if (pick.projectors.length > 1) {
-      const answer = choose(run, "model", "choose the vision projector", pick.projectors.map(file => ({ value: file.path, words: `${file.path}${itemGap.GAP}${hostBank.bytesWords(file.size)}` })))
+    if (pick.projectors.length > 0) {
+      const sight = pick.projectors.sorted((a, b) => a.size - b.size)[0]
+      const answer = choose(run, "model", "does it need to see pictures?", [{ value: SETUP_TEXT_VALUE, words: "no, text only" }, { value: SETUP_PICTURES_VALUE, words: `yes${itemGap.GAP}${hostBank.bytesWords(sight.size)} more to pull and to hold` }])
       if (answer.kind == "stop") {
         run.emit(stoppedEvent())
         return
       }
-      const file = pick.projectors.find(row => row.path == answer.value)
-      if (file == null) {
-        fail RoadFailed { message: "Choose a vision projector from the list." }
+      if (answer.value == SETUP_PICTURES_VALUE) {
+        recipe = ggufModels.withProjector(recipe, sight)
       }
-      recipe = ggufModels.withProjector(recipe, file)
     }
-    const error = pick.model.error
+    run.emit(line("model", "running", waiting("model")))
+    const read = ggufModels.hubGgufModel(pick.repo, pick.revision, recipe, ggufModels.ggufHubOptions(), { machineBytes: availableMemory.totalmem(), platform: localEngineIdentity.nodePlatform() })
+    checkStopped(run)
+    picked = read
+    const error = read.error
     if (error != null) {
       run.emit(line("model", "failed", error))
       run.emit({ type: "done", reason: "ended", words: error })
       return
     }
-    headers = pick.model.headers ?? []
+    headers = read.headers ?? []
   } else {
     const directory = pick.kind == "found" ? pick.found.directory : hostBank.bankModelPath(folder, recipe)
     headers = ggufModels.localGgufHeaders(directory, recipe.weightFile ?? "") catch (e: ggufModels.GgufFailed) {
@@ -407,9 +413,9 @@ function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServe
   const sleeps = engine.flags.includes(llamaEngine.LLAMA_SLEEP_FLAG)
   run.emit(line("start", "waiting", `${waiting("start")}${sleeps ? `, ${idleWords()}` : ""}`))
   held.current = "model"
-  if (pick.kind == "hub" && !hostBank.bankState(recipe, folder).banked && ggufFound.ggufOnDisk(recipe, folder) == null) {
-    const stub = ggufSizing.stubGgufModel({ ...pick.model, recipe }, pick.repo, pick.revision, ggufModels.ggufHubOptions())
-    let sized = pick.model
+  if (pick.kind == "hub" && picked != null && !hostBank.bankState(recipe, folder).banked && ggufFound.ggufOnDisk(recipe, folder) == null) {
+    const stub = ggufSizing.stubGgufModel(picked, pick.repo, pick.revision, ggufModels.ggufHubOptions())
+    let sized = picked
     if (stub != null) {
       sized = ggufSizing.sizeGgufModel(stub.model, folder, engine, device.limitBytes, false, null)
       ggufSizing.clearStub(stub.folder)
@@ -445,7 +451,7 @@ function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServe
     }
     return `It takes about ${localServerMemory.gibWords(takes)} of the ${localServerMemory.gibWords(device.limitBytes)} for models while it works${gives}.${room}`
   }
-  let picked = choices[0]
+  let chosen = choices[0]
   if (choices.length > 1) {
     const rows: SetupChoice[] = choices.map(row => {
       const said = windowChoiceWords(model, row)
@@ -456,12 +462,12 @@ function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServe
       run.emit(stoppedEvent())
       return
     }
-    picked = choices.find(row => choiceValue(row) == answer.value) ?? picked
+    chosen = choices.find(row => choiceValue(row) == answer.value) ?? chosen
   }
-  const plan = ggufModels.ggufPlanOf(model, picked)
-  const idles = sleeps && !(ggufModels.ggufLargestFirst(model) && picked.kind == "today")
-  run.emit(line("window", "done", windowChoiceWords(model, picked).words))
-  run.emit({ type: "note", words: noteOf(picked) })
+  const plan = ggufModels.ggufPlanOf(model, chosen)
+  const idles = sleeps && !(ggufModels.ggufLargestFirst(model) && chosen.kind == "today")
+  run.emit(line("window", "done", windowChoiceWords(model, chosen).words))
+  run.emit({ type: "note", words: noteOf(chosen) })
   held.current = "start"
   const serving = ggufServers.ggufServing()
   if (serving.length > 0) {
@@ -479,9 +485,9 @@ function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServe
     }
     const port = seam.port ?? engineServe.pickEnginePort(DEFAULT_PORT, []).port
     const serverSeam: ggufServer.GgufServerIo = { ...seam, engine, port }
-    const start = ggufServer.ggufServerPlan(model, folder, serverSeam, picked)
+    const start = ggufServer.ggufServerPlan(model, folder, serverSeam, chosen)
     run.emit(line("start", "running", `starting on 127.0.0.1:${port}${idles ? `, ${idleWords()}` : ""}`))
-    const started = ggufServer.startGgufServer(model, start, serverSeam, picked, run.stopped)
+    const started = ggufServer.startGgufServer(model, start, serverSeam, chosen, run.stopped)
     held.started = started
     run.emit(line("start", "done", `on ${started.root.replace("http://", "")}${idles ? `${itemGap.GAP}${idleWords()}` : ""}`))
     held.current = "pick"

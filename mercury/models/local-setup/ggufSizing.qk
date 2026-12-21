@@ -153,10 +153,12 @@ function stubGgufModel(model: ggufModels.GgufModel, repo: string, revision: stri
     if (mmproj != null && mmproj != "") {
       names.push(mmproj)
     }
-    for (const name of names) {
-      const read = ggufHeader.readGgufHeader(ggufHeader.hubFileUrl(options.base ?? "https://huggingface.co", repo, revision, name), options.token)
+    const raws = model.raws ?? []
+    for (let i = 0; i < names.length; i += 1) {
+      const name = names[i]
+      const raw = i < raws.length ? raws[i] : ggufHeader.readGgufHeader(ggufHeader.hubFileUrl(options.base ?? "https://huggingface.co", repo, revision, name), options.token).raw
       const bytes = model.recipe.weightManifest?.files?.find(row => row.path == name)?.size ?? null
-      if (!read.ok || bytes == null || !holed(paths.join(filesPath.style(), folder, name), read.raw, bytes)) {
+      if (raw == "" || bytes == null || !holed(paths.join(filesPath.style(), folder, name), raw, bytes)) {
         clearStub(folder)
         return null
       }
