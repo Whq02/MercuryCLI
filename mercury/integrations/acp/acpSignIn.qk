@@ -110,7 +110,7 @@ function acpAuthenticate(params: json.Value, facts: AcpClientAuthFacts) fails ac
   let data: Map<string, json.Value> = new Map()
   data.set("methodId", jsonvalue.text(methodId))
   if (methodId == ACP_TERMINAL_METHOD_ID && facts.terminalAuth) {
-    fail acpConnection.RequestError { code: -32602, message: `Invalid params: the terminal method is not called through authenticate — start \`mercury acp ${ACP_LOGIN_FLAG}\` in a terminal`, data: { kind: "map", map: data } }
+    fail acpConnection.RequestError { code: -32602, message: `Invalid params: the terminal method is not called through authenticate — start \`${product.binaryName()} acp ${ACP_LOGIN_FLAG}\` in a terminal`, data: { kind: "map", map: data } }
   }
   if (!ids.includes(methodId)) {
     fail acpConnection.RequestError { code: -32602, message: `Invalid params: unknown sign-in method '${methodId}' — methods: ${ids.join(", ")}`, data: { kind: "map", map: data } }

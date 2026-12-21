@@ -70,7 +70,7 @@ const ISSUE_FORMS: Record<IssueKind, IssueForm> = {
     fields: [
       { id: "family", label: "Provider family", source: "auto" },
       { id: "model", label: "The model row", source: "auto" },
-      { id: "where", label: "Where it happened", source: "ask", prompt: "The first-run walk, /logins or /accounts, /model, a chat turn, a mercury run command, /health, or somewhere else." },
+      { id: "where", label: "Where it happened", source: "ask", prompt: "The first-run walk, /logins or /accounts, /model, a chat turn, a headless run, /health, or somewhere else." },
       { id: "text", label: "The exact refusal or warning text", source: "ask", prompt: "Paste it verbatim; the wording names the door and the cause." },
       VERSION_FIELD,
       PLATFORM_FIELD,
