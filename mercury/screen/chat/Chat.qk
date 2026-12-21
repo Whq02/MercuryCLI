@@ -955,7 +955,7 @@ door function pullRequests(): int uses files, shell, screen, clock {
   return jobs.kept(spawn pacingPullRequests())
 }
 
-function headMoves(dir: string): int uses files, clock {
+function headMoves(dir: string): int uses files, shell, screen, clock {
   const watch = files.watch(dir, false) catch {
     return 0
   }
@@ -966,12 +966,15 @@ function headMoves(dir: string): int uses files, clock {
     if (changed.some(change => change.name == "" || change.name == "HEAD")) {
       chat.prDue()
     }
+    if (chat.branchSeen(branch())) {
+      chat.repaint(clock.now())
+    }
   }
   files.unwatch(watch) catch {}
   return 0
 }
 
-door function watchHead(cwd: string) uses files, shell, clock {
+door function watchHead(cwd: string) uses files, shell, screen, clock {
   const dir = gitFilesystem.resolveGitDir(cwd)
   if (dir != null) {
     jobs.kept(spawn headMoves(dir))

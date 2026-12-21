@@ -436,6 +436,14 @@ door function prSeen(status: ghPrStatus.PrStatus | null) {
   }
 }
 
+door function branchSeen(name: string): bool {
+  if (app == null || name == "" || app.state.branch == "" || app.state.branch == name) {
+    return false
+  }
+  app.state.branch = name
+  return true
+}
+
 door function prWanted(): bool {
   return app != null && app.state.prFooter && app.state.chrome.cockpit
 }
