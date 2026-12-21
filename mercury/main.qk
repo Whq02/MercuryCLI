@@ -232,7 +232,7 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
   }
   bootNotes.collectLauncherNotes()
   syncExit.registerSyncExit(_code => {
-    if (!screen.isTerminal("error")) {
+    if (!oasisBg.terminalTaken() || !screen.isTerminal("error")) {
       return
     }
     screen.writeError("\u{1b}[?25h")

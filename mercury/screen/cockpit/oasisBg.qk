@@ -7,6 +7,11 @@ let exactOriginal: string | null = null
 let paintedAtQuerySend: bool | null = null
 let terminalModes: string | null = null
 let armedGround = ""
+let taken = false
+
+door function terminalTaken(): bool {
+  return taken
+}
 
 door function armTerminal(modes: string, ground: string): bool uses screen {
   if (terminalModes == modes && armedGround == ground) {
@@ -17,6 +22,7 @@ door function armTerminal(modes: string, ground: string): bool uses screen {
   }
   terminalModes = modes
   armedGround = ground
+  taken = true
   return true
 }
 
