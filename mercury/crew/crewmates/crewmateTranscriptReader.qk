@@ -49,14 +49,23 @@ function row(turn: dialog.Turn): string {
   return out.join("")
 }
 
-function readCrewmateTranscriptFile(file: string): dialog.Turn[] uses files {
+function conversationIn(file: string): dialog.Turn[] uses files {
   if (processState.isSessionPersistenceDisabled()) {
-    return turnsOf(heldRecords.textOf(file))
+    return sinceLastFold(turnsOf(heldRecords.textOf(file)))
   }
   const kept = files.notes(file) catch {
     return []
   }
-  return turnsOf(kept ?? "")
+  return sinceLastFold(turnsOf(kept ?? ""))
+}
+
+function sinceLastFold(turns: dialog.Turn[]): dialog.Turn[] {
+  for (let i = turns.length - 1; i > 0; i -= 1) {
+    if (ladder.isFoldCapsule(turns[i])) {
+      return turns.slice(i)
+    }
+  }
+  return turns
 }
 
 function noteSeat(file: string, rows: string[]): bool uses files, clock {
@@ -65,17 +74,6 @@ function noteSeat(file: string, rows: string[]): bool uses files, clock {
     return true
   }
   diskFlush.note(file, rows.join("\n")) catch {
-    return false
-  }
-  return true
-}
-
-function writeSeat(file: string, rows: string[]): bool uses files {
-  if (processState.isSessionPersistenceDisabled()) {
-    heldRecords.replace(file, rows.map(row => `${row}\n`).join(""))
-    return true
-  }
-  files.write(file, rows.join("\n") + "\n") catch {
     return false
   }
   return true

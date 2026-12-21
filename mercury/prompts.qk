@@ -986,6 +986,8 @@ const PART_SUMMARY_MARKER = "[earlier turns folded into this summary for the com
 
 function turnAskNote(sender: "operator" | "lead"): string { return `The ${sender}'s message that started this turn follows, word for word.` }
 
+function crewmateTranscriptNote(file: string): string { return `Your complete transcript is in \`${file}\`. It keeps all of this conversation, also the parts before each summary. Read it when you need an exact text from an earlier part, for example an error text.` }
+
 function foldTranscriptNote(historyDir: string, transcript: string): string { return `When a precise artifact from before the turnover matters \u{2014} an exact snippet, an error text, something you wrote \u{2014} the complete transcript is on disk: the parts before each turnover in ${historyDir}, the live part at ${transcript}` }
 
 const FOLDED_WORK_HEADING = "## Folded work (deterministic \u{2014} from the fold's receipts, not summarized)"
