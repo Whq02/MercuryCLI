@@ -12,6 +12,8 @@ type WorkerModelEntryV1 = { modelId: string, displayName: string, session: Worke
 
 type WorkerModelRegistryV1 = { schema: int, entries: WorkerModelEntryV1[] }
 
+type ModelAsker = "agent" | "person" | "kept"
+
 type WorkerModelValidation = { ok: bool, entry?: WorkerModelEntryV1, keyless?: bool, spareDefault?: string, note?: string, reason?: string, detail?: string, action?: string }
 
 type SeatFamilyChoiceV1 = { family: string, setting: string, row: string }
@@ -410,7 +412,7 @@ function unseatedFamily(word: string): WorkerModelValidation | null uses files, 
   return { ok: false, reason: `no-credential:${word}`, detail: `the ${word} family holds no usable sign-in on this account`, action: noCredentialAction(word, endpoint) }
 }
 
-function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchArm, attended: bool): WorkerModelValidation uses files, shell, network, clock, random, screen, secrets {
+function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchArm, asker: ModelAsker): WorkerModelValidation uses files, shell, network, clock, random, screen, secrets {
   if (idOrKey != null && agyModel.isAgyModel(idOrKey)) {
     const crew: WorkerArmAvailabilityV1 = { availability: "refused", refusal: "not-runnable:agy-agent", detail: "Google's agy runs a session as its own agent; /crew attach antigravity makes it a crew seat" }
     if (arm == "session") {
@@ -468,7 +470,7 @@ function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchAr
         return { ok: true, entry: { ...entry, session: ready.session, crew: ready.crew }, spareDefault: spare }
       }
     }
-    if (attended && idOrKey != null && refusal.startsWith("no-credential:")) {
+    if ((asker == "kept" && idOrKey != null && refusal.startsWith("no-credential:")) || (asker != "agent" && refusal == "unreachable:local")) {
       return { ok: true, entry }
     }
     if (unnamed) {

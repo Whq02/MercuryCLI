@@ -172,6 +172,11 @@ function ggufServiceOf(root: string): GgufService | null uses files, shell, cloc
   return service
 }
 
+function servedAlias(spec: serviceContracts.ServiceSpec): string | null {
+  const at = spec.args.indexOf("--alias")
+  return at < 0 ? null : spec.args[at + 1]
+}
+
 function ggufServing(): GgufServing[] uses files, shell, clock, random, screen {
   let serving: GgufServing[] = []
   for (const row of rememberedServers()) {
@@ -183,9 +188,7 @@ function ggufServing(): GgufServing[] uses files, shell, clock, random, screen {
     if (record == null || !engineServe.LIVE_STATES.includes(record.state)) {
       continue
     }
-    const args = record.spec.args
-    const alias = args.indexOf("--alias")
-    serving.push({ root: row.root, model: alias < 0 ? row.root : args[alias + 1], service })
+    serving.push({ root: row.root, model: servedAlias(record.spec) ?? row.root, service })
   }
   return serving
 }

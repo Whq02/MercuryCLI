@@ -607,7 +607,7 @@ function execute(op: string, raw: Map<string, json.Value>, phone: keeperDispatch
     const model = protocol.text(raw, "model")
     let seatModel: string | null = null
     if (model.trim() != "") {
-      const validated = workerModels.validateWorkerModelChoice(model.trim(), "session", false)
+      const validated = workerModels.validateWorkerModelChoice(model.trim(), "session", "agent")
       const entry = validated.entry
       if (!validated.ok || entry == null) return protocol.refusal("EUNKNOWN", `${admit.modelRefusalWords(validated)} (got ${json.stringify(model)})`)
       seatModel = entry.modelId

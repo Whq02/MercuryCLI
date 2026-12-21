@@ -229,7 +229,7 @@ function ensureWarmRunnerFlight(workspaceId: string, carriedKit: sessionKit.Sess
   }
   let modelKey = spareDefault ?? ""
   if (modelKey == "") {
-    const validated = workerModels.validateWorkerModelChoice(null, "session", false)
+    const validated = workerModels.validateWorkerModelChoice(null, "session", "agent")
     const entry = validated.entry
     if (!validated.ok || entry == null) {
       return refusedWarm(`registry default unavailable (${validated.reason ?? ""}) \u{2014} the next dispatch spawns cold`)
