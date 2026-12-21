@@ -22,33 +22,61 @@ function sealedFile(file: string, end: int): string uses files {
   return paths.join(filesPath.style(), historyPartDir(file), `${end}.jsonl`)
 }
 
-function droppedCutFoldName(file: string): bool uses files {
+const CUT_FOLD_QUIET_MS = 5000
+
+function quietFor(file: string, now: int): int uses files {
+  const facts = files.lstat(file) catch {
+    return CUT_FOLD_QUIET_MS
+  }
+  return now - max(facts.modified, facts.changed) / 1000000
+}
+
+function cutFoldNames(file: string): string[] uses files {
   const live = files.lstat(file) catch {
-    return false
+    return []
   }
   if (live.kind != "file" || live.links < 2) {
-    return false
+    return []
   }
   const dir = historyPartDir(file)
   const names = files.list(dir) catch {
-    return false
+    return []
   }
-  let dropped = 0
+  let same: string[] = []
   for (const entry of names) {
     const part = paths.join(filesPath.style(), dir, entry.name)
     const facts = files.lstat(part) catch {
       continue
     }
-    if (facts.kind != "file" || facts.device != live.device || facts.inode != live.inode) {
-      continue
+    if (facts.kind == "file" && facts.device == live.device && facts.inode == live.inode) {
+      same.push(part)
     }
-    files.remove(part) catch {
-      continue
-    }
-    files.remove(`${part}.index`) catch {}
-    dropped += 1
   }
-  return dropped > 0 && live.links - dropped < 2
+  return same
+}
+
+function cutFoldWait(file: string, now: int): int uses files {
+  return cutFoldNames(file).length == 0 ? 0 : max(0, CUT_FOLD_QUIET_MS - quietFor(file, now))
+}
+
+function droppedCutFoldName(file: string, now: int): bool uses files {
+  if (cutFoldNames(file).length == 0 || quietFor(file, now) < CUT_FOLD_QUIET_MS) {
+    return false
+  }
+  return sessionWriter.tryRecoveryWriter(file, () => {
+    for (const part of cutFoldNames(file)) {
+      files.remove(part) catch {
+        continue
+      }
+      files.remove(`${part}.index`) catch {}
+    }
+    const live = files.lstat(file) catch {
+      return false
+    }
+    return live.links < 2
+  }) catch {
+    return false
+  }
 }
 
 function historyHead(file: string): HistoryExtent uses files {
