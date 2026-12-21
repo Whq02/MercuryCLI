@@ -14,13 +14,7 @@ door function toldFirst(session: string): bool {
 }
 
 function settleWritableHome() uses files, shell, random {
-  const held = settings.writesHome()
-  if (held != null) {
-    syncExit.registerSyncExit(_code => {
-      if (!ownerWatch.isProcessAlive(ownerOf(held))) {
-        folders.remove(held) catch {}
-      }
-    })
+  if (settings.writesHome() != null) {
     return
   }
   const named = settings.namedHome()
@@ -30,22 +24,25 @@ function settleWritableHome() uses files, shell, random {
   const style = filesPath.style()
   const temporary = paths.join(style, filesPath.tmpdir(), `${TEMPORARY_PREFIX}${shell.self()}-${durablePublish.hex8()}`)
   try {
-    folders.make(temporary)
+    files.mkdir(temporary)
     files.chmod(temporary, 0o700)
   } catch {
+    return
+  }
+  const made = files.lstat(temporary) catch {
     return
   }
   let left = [MIRROR_ENTRIES]
   mirror(named, temporary, true, left)
   shell.setenv(settings.WRITES_HOME, temporary)
   syncExit.registerSyncExit(_code => {
-    folders.remove(temporary) catch {}
+    const now = files.lstat(temporary) catch {
+      return
+    }
+    if (now.kind == "folder" && now.device == made.device && now.inode == made.inode) {
+      folders.remove(temporary) catch {}
+    }
   })
-}
-
-function ownerOf(temporary: string): int uses files {
-  const name = paths.basename(filesPath.style(), temporary)
-  return name.startsWith(TEMPORARY_PREFIX) ? int(name.slice(TEMPORARY_PREFIX.length).split("-")[0]) ?? 0 : 0
 }
 
 function writable(home: string): bool uses files, shell {
