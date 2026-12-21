@@ -231,17 +231,15 @@ const CLOUD_TARGET: resultText.Pair = { today: "Target {target} is not in cloudR
 
 const CLOUD_NO_BUDGET: resultText.Pair = { today: "This cloud seat has no remaining model budget, so nothing was started.", text: "No model budget left for this cloud seat. No start." }
 
-const CLOUD_NO_CALLS: resultText.Pair = { today: "This cloud seat has no remaining model calls, so nothing was started.", text: "No model calls left for this cloud seat. No start." }
-
-const CLOUD_BUDGET: resultText.Pair = { today: "Requested model budget ${asked} exceeds your cloudRunners.seat.modelBudgetUsd limit of ${limit}, so nothing was started.", text: "Requested model budget: ${asked}. Above your cloudRunners.seat.modelBudgetUsd limit of ${limit}. No start." }
-
-const CLOUD_CALLS: resultText.Pair = { today: "Requested max calls {asked} exceeds your cloudRunners.seat.maxCalls limit of {limit}, so nothing was started.", text: "Requested max calls: {asked}. Above your cloudRunners.seat.maxCalls limit of {limit}. No start." }
-
-const CLOUD_SECONDS: resultText.Pair = { today: "Requested max seconds {asked} exceeds your cloudRunners.seat.maxSeconds limit of {limit}, so nothing was started.", text: "Requested max seconds: {asked}. Above your cloudRunners.seat.maxSeconds limit of {limit}. No start." }
-
-const CLOUD_CAP: resultText.Pair = { today: "Requested compute cap ${asked} exceeds your cloudRunners.seat.capUsd limit of ${limit}, so nothing was started.", text: "Requested compute cap: ${asked}. Above your cloudRunners.seat.capUsd limit of ${limit}. No start." }
-
 const CLOUD_PRICE: resultText.Pair = { today: "Give max_calls for {model}: Mercury has no price for this model, so a dollar budget cannot limit it.", text: "Give max_calls for {model}. Mercury has no price for this model. A dollar budget cannot limit it." }
+
+const CLOUD_WHERE: resultText.Pair = { today: "Mercury rents no machine from {target}. It rents from {list}; box:NAME is a machine of your own.", text: "Mercury does not rent machines from {target}. Providers: {list}. For a machine of the user, use box:NAME." }
+
+const CLOUD_NO_COMMIT: resultText.Pair = { today: "A rented machine gets the committed work of a Git repository, and this folder has none. Commit first.", text: "A rented machine gets the committed work of a Git repository. This folder has no commit. Commit first." }
+
+const CLOUD_NO_KEY: resultText.Pair = { today: "No provider key is stored, so nothing was rented.", text: "No provider key is stored. Nothing was rented." }
+
+const CLOUD_NO_MACHINE: resultText.Pair = { today: "No provider lists a machine of that size now, so nothing was rented. Ask for fewer cores or less memory, or try again in a few minutes.", text: "No provider lists a machine of that size now. Nothing was rented. Ask for a smaller number of cores or a smaller memory, or try again after five minutes." }
 
 const CLOUD_NAME: resultText.Pair = { today: "A cloud seat needs a name.", text: "Give the cloud seat a name." }
 

@@ -1,4 +1,4 @@
-type RunnerSpec = { vendor: "box" | "modal" | "vast", maxMs: int, idleMs: int, name: string, image?: string, capUsd?: float, cacheVolume?: string, askId?: int, maxNetworkUsd?: float }
+type RunnerSpec = { vendor: "box" | "modal" | "vast", maxMs: int, idleMs: int, name: string, image?: string, capUsd?: float, cacheVolume?: string, askId?: int, maxNetworkUsd?: float, cores?: int, memoryGb?: int, startMs?: int }
 
 type RunnerOptions = { idleMs?: int, maxMs?: int, capUsd?: float, cacheVolume?: string, maxNetworkUsd?: float }
 

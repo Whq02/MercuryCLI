@@ -30,13 +30,14 @@ function refreshWork(mut s: State, facts: seatProjections.SessionFactsV1 | null,
   const mission = facts?.mission ?? []
   const missionCard = facts?.missionCard
   const samples = facts?.samples ?? []
+  const machines = facts?.machines
   const pauseGate = facts?.pauseGate
-  const stamp = json.stringify([json.stringify(reported), json.stringify(gone), json.stringify(rows), json.stringify(mission), json.stringify(missionCard), json.stringify(samples), json.stringify(pauseGate), json.stringify(facts?.swarm)])
+  const stamp = json.stringify([json.stringify(reported), json.stringify(gone), json.stringify(rows), json.stringify(mission), json.stringify(missionCard), json.stringify(samples), json.stringify(machines), json.stringify(pauseGate), json.stringify(facts?.swarm)])
   if (stamp == s.workStamp) {
     return false
   }
   s.workStamp = stamp
-  let next: connectorTypes.WorkRosterV1 = { rows, mission, missionCard, samples }
+  let next: connectorTypes.WorkRosterV1 = { rows, mission, missionCard, samples, machines }
   if (!reported) {
     next.reported = false
   }

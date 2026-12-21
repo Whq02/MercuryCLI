@@ -11,7 +11,7 @@ function streamIdleTimeoutMs(s: State): int | null {
 }
 
 function stripped(facts: seatProjections.SessionFactsV1): seatProjections.SessionFactsV1 {
-  return { ...facts, busy: false, work: [], mission: [], samples: [] }
+  return { ...facts, busy: false, work: [], mission: [], samples: [], machines: null }
 }
 
 function strip(mut s: State) {
@@ -30,7 +30,7 @@ function seedAgain(mut s: State, facts: seatProjections.SessionFactsV1 | null) {
 function dropRowsWithNoFile(mut s: State, fileThere: bool): bool {
   const facts = s.facts
   if (facts != null && ((facts.work ?? []).length > 0 || (facts.mission ?? []).length > 0 || (facts.samples ?? []).length > 0) && !fileThere) {
-    s.facts = { ...facts, work: [], mission: [], samples: [] }
+    s.facts = { ...facts, work: [], mission: [], samples: [], machines: null }
     return true
   }
   return false

@@ -1,6 +1,6 @@
-type ModalRentSpec = { vendor: "modal", image?: string, capUsd: float, maxMs: int, idleMs: int, cacheVolume?: string }
+type ModalRentSpec = { vendor: "modal", image?: string, capUsd: float, maxMs: int, idleMs: int, cacheVolume?: string, cores?: int, memoryGb?: int }
 
-type VastRentSpec = { vendor: "vast", askId?: int, maxMs: int, idleMs: int, diskGb?: float, maxHourlyUsd?: float, maxNetworkUsd?: float, image?: string }
+type VastRentSpec = { vendor: "vast", askId?: int, maxMs: int, idleMs: int, diskGb?: float, maxHourlyUsd?: float, maxNetworkUsd?: float, image?: string, startMs?: int }
 
 type ModalDefaultImageCardFacts = { buildsDefaultImage: bool, defaultImageBuildEstimateSeconds: int, defaultImageCountsAgainstLimit: bool, cachedImageId?: string }
 
@@ -80,6 +80,8 @@ const EXITED_3 = regex.compile("\\bexited 3\\b", "")
 const LINE_ENDS = regex.compile("[\\r\\n]+", "g")
 
 const GLANCE_MS = 200
+
+const START_MS = 600000
 
 failure Unproven
 
@@ -252,11 +254,13 @@ function vastClient(): vast.VastClient uses secrets, files, shell fails computeT
   }
 }
 
-function startVastNetworkWatch(client: vast.VastClient, instanceId: string, targetLabel: string, maxNetworkUsd: float, startedAtMs: int, stopped: () => bool, onWarning: (words: string) => void uses screen, files, shell, clock, onExceeded: (error: vastNetworkWatch.NetworkLimitError) => void) uses network, screen, files, shell, clock, random, secrets {
+function startVastNetworkWatch(client: vast.VastClient, instanceId: string, targetLabel: string, maxNetworkUsd: float, blindMs: int, startedAtMs: int, stopped: () => bool, onRead: (charges: vastNetworkWatch.VastNetworkCharges) => void uses files, shell, clock, random, onWarning: (words: string) => void uses screen, files, shell, clock, onExceeded: (error: vastNetworkWatch.NetworkLimitError) => void) uses network, screen, files, shell, clock, random, secrets {
   const since = startedAtMs / 1000
   vastNetworkWatch.watchVastNetworkCharges({
     targetLabel,
     maxNetworkUsd,
+    blindMs,
+    onRead,
     readCharges: timeoutMs => {
       return vast.instanceNetworkCharges(client, instanceId, since, timeoutMs) catch (e: hostVendors.VendorFailure) {
         fail vastNetworkWatch.ChargesUnread { message: e.message }
@@ -286,8 +290,10 @@ function prepareVastRental(spec: VastRentSpec, stopped: () => bool): Prepared us
   if (offers.length == 0) {
     fail failed(askId != null ? `Vast.ai offer ${askId} is gone, or is not one Mercury will rent (verified, on demand, reachable by SSH, its network free or at most $0.05 a GB). Nothing was rented. Leave the id off and Mercury picks one: --target vast` : "Vast.ai lists no machine Mercury will rent right now: verified, on demand, reachable by SSH, its network free or at most $0.05 a GB. Nothing was rented. Try again in a few minutes.")
   }
-  const offer = offers[0]
-  const free = offers.find(each => each.networkFree)
+  return pricedVast(client, offers[0], offers.find(each => each.networkFree), askId, limitSeconds, spec.maxNetworkUsd ?? vastNetworkWatch.VAST_DEFAULT_MAX_NETWORK_USD)
+}
+
+function pricedVast(client: vast.VastClient, offer: vast.VastComputeOffer, free: vast.VastComputeOffer | null, askId: int | null, limitSeconds: int, maxNetworkUsd: float): Prepared uses files, shell {
   const facts: VastRentalCardFacts = {
     vendor: "vast",
     target: askId != null ? `vast:${askId}` : "vast",
@@ -300,7 +306,7 @@ function prepareVastRental(spec: VastRentSpec, stopped: () => bool): Prepared us
     networkExtra: !offer.networkFree,
     inetUpCostPerGb: offer.inetUpCostPerGb,
     inetDownCostPerGb: offer.inetDownCostPerGb,
-    maxNetworkUsd: spec.maxNetworkUsd ?? vastNetworkWatch.VAST_DEFAULT_MAX_NETWORK_USD,
+    maxNetworkUsd,
     limitSeconds,
     estimatedComputeUsd: offer.dphTotal * limitSeconds / 3600.0,
     isEstimateNotCap: true,
@@ -334,21 +340,25 @@ function builtDefaultImage(api: modal.ModalClient, leftMs: int, stopped: () => b
   return { imageId, elapsedMs }
 }
 
+function modalRate(spec: ModalRentSpec): float {
+  return hostCosts.modalComputeRate(spec.cores ?? 2, spec.memoryGb ?? 4)
+}
+
 function openedSandbox(api: modal.ModalClient, spec: ModalRentSpec, id: string, imageId: string, publicKey: string, totalSeconds: int, leftMs: int, stopped: () => bool, beforeCreate: BeforeCreate): ModalOpened uses files, shell, network, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | hostHttp.HostVendorHttpError {
   const seconds = leftMs / 1000
   if (seconds < 1) {
     fail failed("Building Mercury\u{2019}s default image on Modal used the whole compute limit; no sandbox was started. The built image is kept on Modal, so the next run does not build it. Raise --cap-usd or --max-seconds and run again.")
   }
   halted(stopped)
-  beforeCreate(hostCosts.modalComputeRate(), totalSeconds, seconds)
-  const row = modal.sandboxOpen(api, id, imageId, publicKey, seconds, Math.min(seconds, (spec.idleMs + 999) / 1000), spec.cacheVolume ?? "") catch (e: hostHttp.HostVendorNetworkError | hostStore.HostFailed) {
+  beforeCreate(modalRate(spec), totalSeconds, seconds)
+  const row = modal.sandboxOpen(api, id, imageId, publicKey, seconds, Math.min(seconds, (spec.idleMs + 999) / 1000), spec.cacheVolume ?? "", spec.cores ?? 2, spec.memoryGb ?? 4) catch (e: hostHttp.HostVendorNetworkError | hostStore.HostFailed) {
     fail failed(e.message)
   }
   return { row, seconds }
 }
 
 function rentModal(spec: ModalRentSpec, id: string, stopped: () => bool, beforeCreate: BeforeCreate, onProgress: OnProgress | null): ModalRented uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | hostHttp.HostCreateError {
-  const rate = hostCosts.modalComputeRate()
+  const rate = modalRate(spec)
   const totalSeconds = secondsFor(spec.capUsd, rate, spec.maxMs)
   const startedMs = clock.now()
   const end = clock.mark() + totalSeconds * 1000
@@ -508,10 +518,10 @@ function launched(client: vast.VastClient, offer: vast.VastComputeOffer, publicK
   }
 }
 
-function readied(client: vast.VastClient, instance: string, id: string, rate: float, end: clock.Mark, keyPath: string, pinnedHostsFile: string, rentalSecret: string, stopped: () => bool, onProgress: OnProgress | null): runpod.HostSshDirect uses files, shell, network, clock, random, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | Unproven {
+function readied(client: vast.VastClient, instance: string, id: string, rate: float, end: clock.Mark, keyPath: string, pinnedHostsFile: string, rentalSecret: string, startMs: int, stopped: () => bool, onProgress: OnProgress | null): runpod.HostSshDirect uses files, shell, network, clock, random, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | Unproven {
   const waiting: CloudRentalProgress = { type: "vast-waiting-ssh", runner: id, instanceId: instance, ratePerHourUsd: rate }
   onProgress?.(waiting)
-  const direct = reachable(client, instance, Math.min(600000, Math.max(1000, end - clock.mark())), stopped, waiting, words => ({ type: "vast-not-answering", runner: id, instanceId: instance, ratePerHourUsd: rate, words }), onProgress)
+  const direct = reachable(client, instance, Math.min(startMs, Math.max(1000, end - clock.mark())), stopped, waiting, words => ({ type: "vast-not-answering", runner: id, instanceId: instance, ratePerHourUsd: rate, words }), onProgress)
   files.writeNew(pinnedHostsFile, "", 0o600) catch {
     fail failed(`Could not make ${pinnedHostsFile} for the runner's host key.`)
   }
@@ -560,7 +570,7 @@ function rentVast(spec: VastRentSpec, id: string, stopped: () => bool, beforeCre
     fail destroyed(end, pinnedHostsFile, `${lead}${itemGap.GAP}Mercury destroyed it before sending anything, and Vast.ai no longer lists it${itemGap.GAP}it bills the ${existed()} it existed${itemGap.GAP}nothing was run`, lead)
   }
   const lead = `${facts.target}${itemGap.GAP}the machine that answered could not prove it is the one Vast.ai rented to you, so nothing was sent to it`
-  const direct = readied(client, instance, id, rate, began + seconds * 1000, key.path, pinnedHostsFile, rentalSecret, stopped, options.onProgress) catch {
+  const direct = readied(client, instance, id, rate, began + seconds * 1000, key.path, pinnedHostsFile, rentalSecret, spec.startMs ?? START_MS, stopped, options.onProgress) catch {
     computeTransport.ComputeStopped => fail destroyed(end, pinnedHostsFile, `${interrupted}${itemGap.GAP}Mercury destroyed it, and Vast.ai no longer lists it${itemGap.GAP}it bills the ${existed()} it existed at ${rateText}`, interrupted)
     Unproven => fail destroyed(end, pinnedHostsFile, `${lead}${itemGap.GAP}Mercury destroyed the rental, and Vast.ai no longer lists it${itemGap.GAP}it bills the ${existed()} it existed at ${rateText}`, lead)
     e => fail destroyed(end, pinnedHostsFile, `${e.message} Mercury destroyed it and Vast.ai no longer lists it; it bills the ${existed()} it existed at ${rateText}.`, e.message)

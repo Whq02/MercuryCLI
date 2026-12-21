@@ -1,8 +1,4 @@
-type CloudSeatCardPlan = { title: string, subtitle: string, lines: string[], yesLabel: string, cancelLabel: string, legend: string }
-
-type CloudSeatResume = { lastRef?: string, leftUsd: float, lost?: bool }
-
-type CloudSeatCardInput = { seat: string, target: string, vendor: "box" | "modal" | "vast", model: string, task: string, modelBudgetUsd: float, maxCalls: int, maxSeconds: int, capUsd?: float, ratePerHourUsd?: float, estimatedComputeUsd?: float, resume?: CloudSeatResume }
+type CloudSeatCardPlan = { title: string, yesLabel: string, cancelLabel: string, vendors?: string[], busy?: string }
 
 type CloudSeatAskOutcome = { outcome: "approved" | "declined" | "no-screen", reason: string }
 
@@ -10,31 +6,25 @@ type CloudSeatAskDoor = (card: CloudSeatCardPlan, stopped: () => bool) => CloudS
 
 type LocalCloudSeatAsk = { id: string, sessionId: string, plan: CloudSeatCardPlan }
 
-const CLOUD_SEAT_NO_SCREEN_REFUSAL = "A cloud crewmate needs your yes on this computer\u{2019}s screen, and there is none here, so nothing was started."
+const CLOUD_SEAT_NO_SCREEN_REFUSAL = "A rented machine needs the operator\u{2019}s yes on this computer\u{2019}s screen, and no screen is open here. Nothing was rented."
 
-const CANCELLED = "Cloud crewmate launch was cancelled before confirmation."
+const CANCELLED = "The launch was stopped before the operator answered. Nothing was rented."
 
-const DECLINED = "You declined to start this cloud crewmate, so nothing was started."
+const DECLINED = "The operator said no. Nothing was rented."
 
 const ASK_POLL_MS = 100
 
 let runnerAskDoor: CloudSeatAskDoor[] = []
 
-let screens: Map<string, int> = new Map()
+let drawsHere = false
+
+let listening = 0
 
 let localAsks: LocalCloudSeatAsk[] = []
 
 let localAnswers: Map<string, bool> = new Map()
 
 let asked = 0
-
-function money(usd: float): string {
-  return `$${usd.toFixed(2)}`
-}
-
-function minutes(seconds: int): string {
-  return seconds % 60 == 0 ? `${seconds / 60} min` : textFormat.formatDuration(seconds * 1000, false)
-}
 
 function clipOneLine(text: string, maxChars: int): string {
   let flat = ""
@@ -76,49 +66,20 @@ function sanitizeCloudSeatCardPlan(raw: json.Value): CloudSeatCardPlan | null {
   if (!(raw is CloudSeatCardPlan)) {
     return null
   }
-  return { title: cardLine(raw.title, 240), subtitle: cardLine(raw.subtitle, 240), lines: raw.lines.slice(0, 16).map(line => cardLine(line, 400)), yesLabel: cardLine(raw.yesLabel, 200), cancelLabel: cardLine(raw.cancelLabel, 80), legend: cardLine(raw.legend, 200) }
-}
-
-function buildCloudSeatCard(input: CloudSeatCardInput): CloudSeatCardPlan fails hostCosts.Refused {
-  const taskLine = clipOneLine(input.task, 60)
-  const resume = input.resume
-  const budget = resume != null ? resume.leftUsd : input.modelBudgetUsd
-  const seenBy = input.vendor == "modal" ? `SEEN BY${itemGap.GAP}Modal runs the sandbox and can read what is sent, everything that runs there, and the board posts that name this seat` : input.vendor == "vast" ? `SEEN BY${itemGap.GAP}whoever hosts that Vast.ai machine can read what is sent, everything that runs there, and the board posts that name this seat` : `SEEN BY${itemGap.GAP}whoever runs ${input.target} can read what is sent, everything that runs there, and the board posts that name this seat`
-  let bills: string[] = []
-  const cap = input.capUsd
-  const rate = input.ratePerHourUsd
-  if (input.vendor == "modal" && cap != null) {
-    const life = hostCosts.runnerComputeSeconds(cap, hostCosts.modalComputeRate(), input.maxSeconds * 1000)
-    bills.push(`BILLS${itemGap.GAP}Modal bills your account for a sandbox${itemGap.GAP}${money(hostCosts.modalComputeRate())}/hr${itemGap.GAP}at most ${money(cap)} of compute: Modal stops it after ${minutes(life)}${itemGap.GAP}a volume and network are extra`)
-  } else if (input.vendor == "vast" && rate != null) {
-    const est = input.estimatedComputeUsd ?? rate * hostCosts.widened(input.maxSeconds) / 3600.0
-    bills.push(`BILLS${itemGap.GAP}Vast.ai bills your account for the machine${itemGap.GAP}${money(rate)}/hr${itemGap.GAP}~${money(est)} for ${minutes(input.maxSeconds)} (an estimate, not a cap)`)
-  }
-  bills.push(`BILLS${itemGap.GAP}model calls on your accounts${itemGap.GAP}no new call once they have cost ${money(budget)} or after ${input.maxCalls} calls`)
-  const lines = [`SENDS${itemGap.GAP}every file of this commit, secrets in them included, the task, and this build of Mercury${itemGap.GAP}not its history, nothing uncommitted, nothing from outside this repository`, seenBy, `RUNS${itemGap.GAP}without permission prompts, as the SSH user on that machine${itemGap.GAP}this computer makes its model calls, so no key or sign-in goes there`].concat(bills, [`WAKES${itemGap.GAP}its posts to the lead, its captain and its team can start turns of this session, on this session\u{2019}s model${itemGap.GAP}at most one waking a minute`, `ENDS${itemGap.GAP}when it finishes, when you stop it, or after ${minutes(input.maxSeconds)}${itemGap.GAP}stopping is done from this computer`])
-  let title = `Start a crewmate on ${input.target}`
-  let yesLabel = input.vendor == "modal" && cap != null ? `Rent a Modal sandbox (at most ${money(cap)}) and start it${itemGap.GAP}up to ${money(budget)} of model calls` : `Start it on ${input.target}${itemGap.GAP}up to ${money(budget)} of model calls`
-  if (resume != null) {
-    title = resume.lost == true ? `The machine of ${input.seat} is gone${itemGap.GAP}its last commit is at ${resume.lastRef ?? "none"}${itemGap.GAP}work it had not committed is lost` : `Resume ${input.seat} on ${input.target}`
-    yesLabel = `Start it again on ${input.target}${itemGap.GAP}${money(budget)} of its budget is left`
-  }
-  return { title, subtitle: `${input.seat}${itemGap.GAP}${input.model}${itemGap.GAP}${taskLine}`, lines, yesLabel, cancelLabel: "Cancel", legend: `\u{2191}\u{2193} choose${itemGap.GAP}\u{21b5} continue${itemGap.GAP}esc cancels${itemGap.GAP}nothing has left this computer` }
+  return { title: clipOneLine(raw.title, 800), yesLabel: clipOneLine(raw.yesLabel, 80), cancelLabel: clipOneLine(raw.cancelLabel, 80), vendors: raw.vendors, busy: raw.busy == null ? null : clipOneLine(raw.busy, 200) }
 }
 
 door function registerCloudSeatAskDoor(door: CloudSeatAskDoor) {
   runnerAskDoor = [door]
 }
 
-door function registerInProcessCloudSeatAskHandler(sessionId: string): int {
-  asked += 1
-  screens.set(sessionId, asked)
-  return asked
+door function drawsCards(on: bool) {
+  drawsHere = on
 }
 
-door function unregisterInProcessCloudSeatAskHandler(sessionId: string, token: int) {
-  if (screens.get(sessionId) == token) {
-    screens.delete(sessionId)
-  }
+door function listen(): int {
+  listening = jobs.signal()
+  return listening
 }
 
 door function pendingLocalCloudSeatAsks(sessionId: string): LocalCloudSeatAsk[] {
@@ -130,14 +91,18 @@ door function answerLocalCloudSeatAsk(id: string, approved: bool) {
   localAnswers.set(id, approved)
 }
 
-door function screenFor(sessionId: string): bool {
-  return screens.has(sessionId)
+door function cardsDrawnHere(): bool {
+  return drawsHere
 }
 
 door function postLocal(sessionId: string, plan: CloudSeatCardPlan): string {
   asked += 1
   const id = `local-${asked}`
   localAsks.push({ id, sessionId, plan })
+  if (listening != 0) {
+    jobs.wake(listening)
+    listening = 0
+  }
   return id
 }
 
@@ -153,6 +118,10 @@ door function takeLocal(id: string): int {
 door function dropLocal(id: string) {
   localAsks = localAsks.filter(ask => ask.id != id)
   localAnswers.delete(id)
+  if (listening != 0) {
+    jobs.wake(listening)
+    listening = 0
+  }
 }
 
 door function askDoor(): CloudSeatAskDoor[] {
@@ -178,17 +147,14 @@ function askOperatorForCloudSeat(sessionId: string, card: CloudSeatCardPlan, sto
   if (stopped()) {
     return { outcome: "declined", reason: CANCELLED }
   }
-  if (screenFor(sessionId)) {
-    if (operatorCaller.callerInsideMercury() != null) {
-      return { outcome: "no-screen", reason: CLOUD_SEAT_NO_SCREEN_REFUSAL }
-    }
+  if (cardsDrawnHere()) {
     const id = postLocal(sessionId, card)
     while (true) {
       const answer = takeLocal(id)
       if (answer >= 0) {
         return answer == 1 ? { outcome: "approved", reason: "" } : { outcome: "declined", reason: DECLINED }
       }
-      if (stopped() || !screenFor(sessionId)) {
+      if (stopped() || !cardsDrawnHere()) {
         dropLocal(id)
         return { outcome: "declined", reason: DECLINED }
       }

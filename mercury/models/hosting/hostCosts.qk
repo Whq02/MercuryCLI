@@ -8,8 +8,8 @@ type HostRentalUsage = { id: string, machine: string, price: float, elapsedMs: i
 
 failure Refused { message: string }
 
-function modalComputeRate(): float {
-  return 3600.0 * (2.0 * SANDBOX_CORE_SECOND_USD_20261208 + 4.0 * SANDBOX_GIB_SECOND_USD_20261208)
+function modalComputeRate(cores: int = 2, memoryGb: int = 4): float {
+  return 3600.0 * (widened(cores) * SANDBOX_CORE_SECOND_USD_20261208 + widened(memoryGb) * SANDBOX_GIB_SECOND_USD_20261208)
 }
 
 function heavyWeights(recipe: recipes.HostRecipe): bool {

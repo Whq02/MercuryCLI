@@ -101,3 +101,38 @@ function projectWorkRoster(): connectorTypes.WorkRowV1[] {
   }
   return rows.sorted((a, b) => a.startTime != b.startTime ? b.startTime - a.startTime : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 }
+
+function machineName(ask: sharedMachine.MachineAsk): string {
+  return ask.vendor == "box" ? ask.box : hostVendor.vendorInfo(ask.vendor).label
+}
+
+function machinesFact(): connectorTypes.MachinesFactV1 | null {
+  const running = sharedMachine.machinesHere().filter(machine => !machine.over)
+  if (running.length == 0) {
+    return null
+  }
+  let groups: string[] = []
+  let fact: connectorTypes.MachinesFactV1 = { name: running.length == 1 ? machineName(running[0].ask) : `${running.length} machines`, cores: 0, agents: 0, doing: "", rates: [], spentUsd: 0.0, limitUsd: 0.0 }
+  for (const machine of running) {
+    const ask = machine.ask
+    const record = machine.lease == "" ? null : runnerLease.live(machine.lease)?.record
+    fact.cores += ask.vendor == "box" ? 0 : record?.shared?.cores ?? ask.need.cores
+    fact.agents += machine.seats.size
+    fact.doing = fact.doing == "" ? machine.doing : fact.doing
+    fact.spentUsd += machine.replacedUsd + (record?.networkUsd ?? 0.0)
+    fact.limitUsd += ask.mostUsd
+    const rate = record?.pricePerHour
+    if (rate != null && rate > 0.0) {
+      fact.rates.push({ perHourUsd: rate, fromMs: runnerLease.live(machine.lease)?.startedMs ?? 0 })
+    }
+    for (const [group, usd] of machine.purses) {
+      if (groups.includes(group)) {
+        continue
+      }
+      groups.push(group)
+      fact.spentUsd += relayServer.purseSpentUsd(group)
+      fact.limitUsd += usd
+    }
+  }
+  return fact
+}

@@ -131,11 +131,14 @@ function launching(parts: dialog.Part[], crew: Crew) uses files, shell, screen, 
   let changed = false
   try {
     for (const part of parts) {
-      if (part.kind == "call" && part.name == crewmate.CREWMATE_TOOL_NAME) {
+      if (part.kind == "call" && part.name == crewmate.CREWMATE_TOOL_NAME && !crewmateCall.away(part)) {
         if (crewmateCall.prelaunch(part, crew.target, crew.allowed, batch)) {
           changed = true
         }
       }
+    }
+    if (crewmateCall.awayLaunched(parts.filter(part => crewmateCall.away(part)), crew.target, crew.allowed)) {
+      changed = true
     }
   } finally {
     messageStarts.enrolled(batch)

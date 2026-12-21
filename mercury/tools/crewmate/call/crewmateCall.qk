@@ -47,6 +47,44 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   return waited(use.id, done)
 }
 
+function away(part: dialog.Part): bool {
+  if (part.kind != "call" || part.name != crewmate.CREWMATE_TOOL_NAME) {
+    return false
+  }
+  const given = json.parse(part.text) catch {
+    return false
+  }
+  return wirecore.at(given, "cloud") != null
+}
+
+function awayLaunched(parts: dialog.Part[], target: route.Target, allowed: bool): bool uses files, shell, screen, network, clock, random, secrets {
+  let seats: cloudSeat.SeatLaunch[] = []
+  for (const part of parts) {
+    if (part.kind != "call") {
+      continue
+    }
+    const given = json.parse(part.text) catch {
+      continue
+    }
+    try {
+      seats.push(awayLaunch(part.id, prepared(given, target), allowed))
+    } catch (e: tools.Refused) {
+      if (addressIssue(given) == null) {
+        crew.launched(part.id, refusedLaunch(e))
+      }
+    }
+  }
+  const done = seats.length == 0 ? [] : cloudGroup.launchAll(seats)
+  for (const each of done) {
+    crew.launched(each.callId, each.done)
+  }
+  return done.some(each => !each.done.failed)
+}
+
+function refusedLaunch(e: tools.Refused): crew.Launch {
+  return { text: prompts.toolUseError(e.why), modelText: e.modelWhy == null ? null : prompts.toolUseError(e.modelWhy), failed: true, agentId: "", wait: false, prompt: "", output: null }
+}
+
 function prelaunch(part: dialog.Part, target: route.Target, allowed: bool, batch: int): bool uses files, shell, screen, network, clock, random, secrets {
   if (part.kind != "call") {
     return false
@@ -60,12 +98,19 @@ function prelaunch(part: dialog.Part, target: route.Target, allowed: bool, batch
     return !done.failed
   } catch (e: tools.Refused) {
     if (addressIssue(given) != null) return false
-    crew.launched(part.id, { text: prompts.toolUseError(e.why), modelText: e.modelWhy == null ? null : prompts.toolUseError(e.modelWhy), failed: true, agentId: "", wait: false, prompt: "", output: null })
+    crew.launched(part.id, refusedLaunch(e))
   }
   return false
 }
 
-function launch(callId: string, given: json.Value, target: route.Target, allowed: bool, batch?: int): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+type Prepared = { input: Input, prompt: string, outputSchema: string, folder: string, isolation: string, asked: engineDispatch.Dispatch, wanted: string, on: callModelRouter.Opened, cloud: json.Value }
+
+function awayLaunch(callId: string, p: Prepared, allowed: bool): cloudSeat.SeatLaunch uses files, shell, random {
+  const input = p.input
+  return { agentId: taskBase.generateTaskId("a"), callId, name: input.name, description: input.description, team: input.team, captain: input.captain == true, background: input.run_in_background != false, prompt: p.prompt, on: p.on, wanted: p.wanted, allowed, cwd: p.folder == "" ? filesCwd.getCwd("") : p.folder, cloud: p.cloud }
+}
+
+function prepared(given: json.Value, target: route.Target): Prepared uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const input = json.parse<Input>(json.stringify(given)) catch {
     fail crewResult.refusal(grepResultWords.FIELDS)
   }
@@ -81,7 +126,6 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
       fail crewResult.refusal(resultText.format(crewResultWords.OUTPUT_SCHEMA, [["error", compiled.error]]))
     }
   }
-  const named = input.name ?? ""
   const issue = addressIssue(given)
   if (issue != null) fail crewResult.refusal(issue)
   if (input.merge_back == true && (input.isolation != "worktree" || input.worktree_at != null)) {
@@ -101,6 +145,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
       fail crewResult.refusal(resultText.format(crewResultWords.PREFLIGHT, [["detail", capability.detail]]))
     }
   }
+  const cloud = wirecore.at(given, "cloud")
   const leadModel = crew.leadSelector()
   const typedModel = input.model ?? ""
   let asked: engineDispatch.Dispatch = { model: "" }
@@ -114,11 +159,17 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   const on = callModelRouter.open(asked.model != "" ? asked.model : own != crewmateModel.INHERIT ? crewmateModel.getCrewmateModel(own, leadModel, "", null) : target.family == "local" ? localfamily.name(target) : leadModel, wanted) catch (e: callModelRouter.Refused) {
     fail tools.Refused { why: callModelRouter.words(e) }
   }
-  const agentId = taskBase.generateTaskId("a")
-  const cloud = cloudSeat.cloudRunnersMode() == "off" ? null : wirecore.at(given, "cloud")
-  if (cloud != null) {
-    return cloudSeat.launchCloudCrewmate({ agentId, callId, name: input.name, description: input.description, team: input.team, captain: input.captain == true, background: input.run_in_background != false, prompt, on, wanted, allowed, cwd: folder == "" ? filesCwd.getCwd("") : folder }, cloud)
+  return { input, prompt, outputSchema, folder, isolation, asked, wanted, on, cloud }
+}
+
+function launch(callId: string, given: json.Value, target: route.Target, allowed: bool, batch?: int): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const plan = prepared(given, target)
+  if (plan.cloud != null) {
+    return cloudGroup.launchAll([awayLaunch(callId, plan, allowed)])[0].done
   }
+  const { input, prompt, outputSchema, folder, isolation, asked, wanted, on } = plan
+  const named = input.name ?? ""
+  const agentId = taskBase.generateTaskId("a")
   const first = boardStore.wave() == ""
   boardSeam.opened()
   boardStore.reserve(agentId, named != "" ? named : agentId, input.team ?? "", input.captain == true, boardStore.LEAD, crew.liveAgents())

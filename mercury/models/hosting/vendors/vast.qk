@@ -52,9 +52,9 @@ const LOG_FILE = regex.compile("\\.(log|txt|gz|json)$", "i")
 
 type VastClient = { id: int, api: hostHttp.VendorApi }
 
-type VastComputeOffer = { id: int, machineId?: int, gpuName: string, numGpus: int, dphTotal: float, dphBase?: float, diskGb: float, inetUpCostPerGb: float, inetDownCostPerGb: float, networkFree: bool, reliability: float, hostingType: "datacenter" | "community host" | "host", geolocation?: string }
+type VastComputeOffer = { id: int, machineId?: int, gpuName: string, numGpus: int, cores: int, memoryGb: int, dphTotal: float, dphBase?: float, diskGb: float, inetUpCostPerGb: float, inetDownCostPerGb: float, networkFree: bool, reliability: float, hostingType: "datacenter" | "community host" | "host", geolocation?: string }
 
-type VastComputeAsk = { diskGb?: float, askId?: int, maxHourlyUsd?: float, maxNetworkUsdPerGb?: float }
+type VastComputeAsk = { diskGb?: float, askId?: int, maxHourlyUsd?: float, maxNetworkUsdPerGb?: float, cores?: int, memoryGb?: int }
 
 type VastComputeCreate = { image?: string, rentalProof?: string, beforeCreate?: () => void uses files, shell, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped }
 
@@ -70,7 +70,7 @@ type VastOfferGone = { message: string, replacement: runpod.HostOffer | null }
 
 type VastRental = { pod: runpod.HostPod, offer: runpod.HostOffer }
 
-type Hardware = { id: int, gpu_name: string, gpu_ram: float, num_gpus: int, dph_total: float, dph_base?: float, storage_cost?: float, inet_up_cost?: float, inet_down_cost?: float, is_bid?: bool, verification: string, reliability2?: float, reliability?: float, direct_port_count: float, rentable: bool, rented: bool, cuda_max_good: float, disk_space: float, geolocation?: string, datacenter?: bool, machine_id?: int }
+type Hardware = { id: int, gpu_name: string, gpu_ram: float, num_gpus: int, dph_total: float, dph_base?: float, storage_cost?: float, inet_up_cost?: float, inet_down_cost?: float, is_bid?: bool, verification: string, reliability2?: float, reliability?: float, direct_port_count: float, rentable: bool, rented: bool, cuda_max_good: float, disk_space: float, geolocation?: string, datacenter?: bool, machine_id?: int, cpu_cores_effective?: float, cpu_ram?: float }
 
 type Bundles = { offers: Hardware[] }
 
@@ -323,9 +323,18 @@ function computeOffers(client: VastClient, ask: VastComputeAsk): VastComputeOffe
   const maxNet = ask.maxNetworkUsdPerGb ?? VAST_MAX_NETWORK_USD_PER_GB
   const askId = ask.askId
   const maxHourly = ask.maxHourlyUsd
+  const cores = ask.cores ?? 0
+  const memoryGb = ask.memoryGb ?? 0
   let body: Map<string, json.Value> = { verified: { eq: true }, rentable: { eq: true }, rented: { eq: false }, reliability: { gte: number(0.99) }, direct_port_count: { gte: 1 }, disk_space: { gte: number(diskGb) }, allocated_storage: number(diskGb), inet_up_cost: { lte: number(maxNet) }, inet_down_cost: { lte: number(maxNet) }, type: "ondemand", order: [["dph_total", "asc"]] }
   if (askId != null) {
     body.set("ask_contract_id", { eq: askId })
+  }
+  if (cores > 0 || memoryGb > 0) {
+    body.set("cpu_cores_effective", { gte: cores })
+    body.set("cpu_ram", { gte: memoryGb * 1000 })
+  }
+  if (maxHourly != null) {
+    body.set("dph_total", { lte: number(maxHourly) })
   }
   let offers: VastComputeOffer[] = []
   for (const hardware of searchPage(client, body)) {
@@ -342,12 +351,19 @@ function computeOffers(client: VastClient, ask: VastComputeAsk): VastComputeOffe
     if (up == null || down == null || !priced(up, maxNet) || !priced(down, maxNet) || (askId != null && hardware.id != askId) || (maxHourly != null && hardware.dph_total > maxHourly)) {
       continue
     }
+    const has = Math.floor(hardware.cpu_cores_effective ?? 0.0)
+    const memory = Math.floor((hardware.cpu_ram ?? 0.0) / 1000.0)
+    if (has < cores || memory < memoryGb) {
+      continue
+    }
     const geolocation = hardware.geolocation
     const offer: VastComputeOffer = {
       id: hardware.id,
       machineId: hardware.machine_id,
       gpuName: plainGpu(client, spaced(hardware.gpu_name), "GPU"),
       numGpus: hardware.num_gpus,
+      cores: has,
+      memoryGb: memory,
       dphTotal: hardware.dph_total,
       dphBase: base,
       diskGb,

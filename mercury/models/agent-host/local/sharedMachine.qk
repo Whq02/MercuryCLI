@@ -1,0 +1,470 @@
+type Checkout = { repo: string, branch: string, commit: string }
+
+type Room = { cores: int, memoryGb: int }
+
+type MachineAsk = { vendor: "box" | "modal" | "vast", label: string, box: string, need: machineOffers.MachineNeed, offers: machineOffers.MachineOffer[], rateUsd: float, mostUsd: float, networkUsd: float, modelUsd: float, maxMs: int, session: string, group: string, checkout: Checkout, onBranch: (seats: string[], branch: string, commits: string[]) => void uses clock, random }
+
+type Up = { lease: runnerLease.RunnerLease, hub: runnerSync.Hub, program: string }
+
+type Machine = { id: string, ask: MachineAsk, seats: Map<string, Room>, homes: Map<string, string>, purses: Map<string, float>, doing: string, up: Up | null, over: bool, why: string, sent: string[], replacedUsd: float, lease: string }
+
+type Spent = { usd: float, words: string }
+
+const START_MS = 300000
+
+const TRIES = 4
+
+const MOST_MS = 86400000
+
+const STARTING_AT_ONCE = 4
+
+const GLANCE_MS = 200
+
+const BRANCH_EVERY_MS = 10000
+
+const HOUR_MS = 3600000.0
+
+const NEWS_COMMITS = 6
+
+const LAST_MS = 30000
+
+const THE_MACHINE_STARTS = "the machine starts"
+
+let machines: Map<string, Machine> = new Map()
+
+let opened = 0
+
+let starting = 0
+
+door function machineOf(id: string): Machine | null {
+  return machines.get(id)
+}
+
+door function machinesHere(): Machine[] {
+  return machines.values()
+}
+
+door function keepNew(ask: MachineAsk, seats: Map<string, Room>): string {
+  opened += 1
+  const id = `machine-${opened}`
+  machines.set(id, { id, ask, seats, homes: new Map(), purses: { [ask.group]: ask.modelUsd }, doing: THE_MACHINE_STARTS, up: null, over: false, why: "", sent: [ask.checkout.commit], replacedUsd: 0.0, lease: "" })
+  return id
+}
+
+door function doing(id: string, words: string) {
+  let machine = machines.get(id)
+  if (machine == null) {
+    return
+  }
+  machine.doing = words
+  machines.set(id, machine)
+  runnerRows.factsMoved()
+}
+
+door function leased(id: string, lease: string) {
+  let machine = machines.get(id)
+  if (machine == null) {
+    return
+  }
+  machine.lease = lease
+  machines.set(id, machine)
+  runnerRows.factsMoved()
+}
+
+door function replaced(id: string, usd: float) {
+  let machine = machines.get(id)
+  if (machine == null) {
+    return
+  }
+  machine.replacedUsd += usd
+  machines.set(id, machine)
+  runnerRows.factsMoved()
+}
+
+door function ready(id: string, up: Up) {
+  let machine = machines.get(id)
+  if (machine == null) {
+    return
+  }
+  machine.up = up
+  machine.doing = ""
+  machines.set(id, machine)
+  runnerRows.factsMoved()
+}
+
+door function over(id: string, why: string) {
+  let machine = machines.get(id)
+  if (machine == null || machine.over) {
+    return
+  }
+  machine.over = true
+  machine.why = why
+  machines.set(id, machine)
+  runnerRows.factsMoved()
+}
+
+door function isOver(id: string): bool {
+  return machines.get(id)?.over ?? true
+}
+
+door function sentHeads(id: string): string[] {
+  return machines.get(id)?.sent ?? []
+}
+
+door function sentTo(id: string, commit: string) {
+  let machine = machines.get(id)
+  if (machine == null) {
+    return
+  }
+  machine.sent.push(commit)
+  machines.set(id, machine)
+}
+
+door function joined(id: string, agent: string, room: Room) {
+  let machine = machines.get(id)
+  if (machine == null) {
+    return
+  }
+  machine.seats.set(agent, room)
+  machines.set(id, machine)
+  runnerRows.factsMoved()
+}
+
+door function housed(id: string, agent: string, workdir: string) {
+  let machine = machines.get(id)
+  if (machine == null) {
+    return
+  }
+  machine.homes.set(agent, workdir)
+  machines.set(id, machine)
+}
+
+door function pursed(id: string, group: string, usd: float) {
+  let machine = machines.get(id)
+  if (machine == null || machine.purses.has(group)) {
+    return
+  }
+  machine.purses.set(group, usd)
+  machines.set(id, machine)
+  runnerRows.factsMoved()
+}
+
+door function gone(id: string, agent: string): bool {
+  let machine = machines.get(id)
+  if (machine == null || !machine.seats.has(agent)) {
+    return false
+  }
+  machine.seats.delete(agent)
+  machine.homes.delete(agent)
+  machines.set(id, machine)
+  runnerRows.factsMoved()
+  return machine.seats.size == 0
+}
+
+door function forget(id: string) {
+  machines.delete(id)
+  runnerRows.factsMoved()
+}
+
+door function takeStart(): bool {
+  if (starting >= STARTING_AT_ONCE) {
+    return false
+  }
+  starting += 1
+  return true
+}
+
+door function startTaken() {
+  starting = Math.max(0, starting - 1)
+}
+
+door function broughtUp(id: string): int uses files, shell, network, clock, random, secrets, screen {
+  return jobs.kept(spawn bringUp(id))
+}
+
+function failed(message: string): computeTransport.ComputeFailed {
+  return { message }
+}
+
+function open(ask: MachineAsk, seats: Map<string, Room>): string uses files, shell, network, clock, random, secrets, screen {
+  const id = keepNew(ask, seats)
+  broughtUp(id)
+  return id
+}
+
+function lifetimeMs(mostUsd: float, rateUsd: float, maxMs: int): int {
+  return rateUsd <= 0.0 ? maxMs : Math.min(maxMs, Math.floor(mostUsd / rateUsd * HOUR_MS))
+}
+
+function factsOf(ask: MachineAsk, seats: int, cores: int, memoryGb: int): runnerLease.MachineFacts {
+  return { limitUsd: ask.mostUsd, cores, memoryGb, agents: seats, session: ask.session }
+}
+
+function rented(id: string, ask: MachineAsk, seats: int, cancelled: () => bool): runnerLease.RunnerLease uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  let offers = ask.offers
+  let tried: string[] = []
+  let why = ""
+  for (let turn = 0; turn < TRIES; turn += 1) {
+    let offer = offers.find(each => !tried.includes(each.place))
+    if (offer == null) {
+      offers = machineOffers.offers(ask.vendor == "modal" ? "modal" : "vast", ask.need).filter(each => each.perHourUsd <= ask.rateUsd && !tried.includes(each.place))
+      offer = offers.at(0)
+    }
+    if (offer == null) {
+      break
+    }
+    if (offer.vendor != "modal") {
+      tried.push(offer.place)
+    }
+    const spent = machineOf(id)?.replacedUsd ?? 0.0
+    const networkUsd = offer.networkFree ? 0.0 : ask.networkUsd
+    const maxMs = lifetimeMs(ask.mostUsd - spent - networkUsd, offer.perHourUsd, ask.maxMs)
+    const began = clock.mark()
+    let run = ""
+    let unkept = ""
+    const vastOffer = offer.vast
+    const client = offer.client
+    const prepared = vastOffer == null || client == null ? null : rental.pricedVast(client, vastOffer, null, null, maxMs / 1000, Math.max(networkUsd, 0.01))
+    const spec: computeAdmission.RunnerSpec = { vendor: ask.vendor, maxMs, idleMs: maxMs, name: "", capUsd: offer.vendor == "modal" ? ask.mostUsd - spent : null, maxNetworkUsd: prepared == null ? null : prepared.facts.maxNetworkUsd, cores: offer.vendor == "modal" ? machineOffers.modalCores(ask.need) : offer.cores, memoryGb: offer.memoryGb, startMs: START_MS }
+    try {
+      const opened = runnerLease.openRunnerLease(spec, cancelled, {
+        prepared,
+        targetLabel: ask.label,
+        kind: "machine",
+        shared: factsOf(ask, seats, offer.cores, offer.memoryGb),
+        onSaved: lease => {
+          run = lease
+          leased(id, lease)
+          unkept = machineKeeper.watch(lease)
+        }
+      })
+      if (unkept != "") {
+        debugLog.logForDebugging(`${ask.label} ${opened.id}: ${unkept}`, "error")
+      }
+      return opened
+    } catch (e: computeTransport.ComputeFailed) {
+      why = e.message
+    } catch (e: vastNetworkWatch.NetworkLimitError) {
+      fail failed(e.message)
+    }
+    if (run == "") {
+      continue
+    }
+    if (rental.listUnconfirmedVastRentals().some(each => each.runnerId == run)) {
+      fail failed(why)
+    }
+    replaced(id, offer.perHourUsd * (clock.mark() - began) / HOUR_MS)
+    doing(id, `another machine starts, the first did not (${tried.length} tried)`)
+  }
+  fail failed(why == "" ? "No machine of that size is free at the price you agreed to. Nothing is rented." : why)
+}
+
+function own(ask: MachineAsk, seats: int, cancelled: () => bool): runnerLease.RunnerLease uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  return runnerLease.openRunnerLease({ vendor: "box", maxMs: ask.maxMs, idleMs: ask.maxMs, name: ask.box }, cancelled, { targetLabel: ask.label, kind: "machine", shared: factsOf(ask, seats, ask.need.cores, ask.need.memoryGb) }) catch (e: vastNetworkWatch.NetworkLimitError) {
+    fail failed(e.message)
+  }
+}
+
+function bringUp(id: string): int uses files, shell, network, clock, random, secrets, screen {
+  const machine = machineOf(id)
+  if (machine == null) {
+    return 1
+  }
+  const ask = machine.ask
+  const seats = machine.seats.size
+  const cancelled = () => isOver(id)
+  let why = ""
+  try {
+    const lease = ask.vendor == "box" ? own(ask, seats, cancelled) : rented(id, ask, seats, cancelled)
+    leased(id, lease.id)
+    const stopped = () => isOver(id) || runnerLease.stopped(lease.id)
+    doing(id, "your commits go to the machine")
+    const hub = runnerSync.syncHub(lease.target, lease.workdir, ask.checkout.repo, ask.checkout.commit, ask.checkout.branch, stopped)
+    doing(id, "Mercury goes to the machine")
+    const staged = payload.stageRunnerPayload(lease.target, null, stopped)
+    ready(id, { lease, hub, program: staged.program })
+  } catch (e: computeTransport.ComputeFailed) {
+    why = e.message
+  } catch (e: computeTransport.ComputeStopped) {
+    why = e.reason
+  }
+  if (machineOf(id)?.up == null) {
+    end(id, why)
+    return 1
+  }
+  watching(id)
+  return 0
+}
+
+function watching(id: string) uses files, shell, network, clock, random, secrets, screen {
+  let lookAt = clock.awake() + BRANCH_EVERY_MS
+  while (!isOver(id)) {
+    const up = machineOf(id)?.up
+    if (up == null) {
+      return
+    }
+    if (runnerLease.stopped(up.lease.id)) {
+      const machine = machineOf(id)
+      if (machine != null) {
+        over(id, limitWords(machine.ask, runnerLease.stopReason(up.lease.id) ?? ""))
+      }
+      return
+    }
+    if (clock.awake() >= lookAt) {
+      branchSent(id, up)
+      lookAt = clock.awake() + BRANCH_EVERY_MS
+    }
+    clock.sleep(GLANCE_MS)
+  }
+}
+
+function limitOf(ask: MachineAsk): string {
+  return lifetimeMs(ask.mostUsd, ask.rateUsd, ask.maxMs) < ask.maxMs ? `the cost limit of ${ask.mostUsd.toFixed(2)} USD for the machine is reached` : `the time limit of ${textFormat.formatDuration(ask.maxMs, false)} for the machine is reached`
+}
+
+function limitWords(ask: MachineAsk, reason: string): string {
+  return reason == "operator" ? "the user ended the machine" : reason == "deadline" ? limitOf(ask) : reason
+}
+
+function endedBy(id: string): string uses clock {
+  const machine = machineOf(id)
+  if (machine == null || machine.over) {
+    return machine?.why ?? ""
+  }
+  const up = machine.up
+  return up != null && leftMs(up.lease) <= LAST_MS ? limitOf(machine.ask) : ""
+}
+
+function headOf(repo: string, branch: string, stopped: () => bool): string uses files, shell {
+  return computeTransport.checked("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `refs/heads/${branch}^{commit}`], { cwd: repo, inputFile: null, outputFile: null }, stopped) catch {
+    return ""
+  }
+}
+
+function branchSent(id: string, up: Up) uses files, shell, clock, random {
+  const ask = machineOf(id)?.ask
+  if (ask == null) {
+    return
+  }
+  const stopped = () => isOver(id)
+  const repo = ask.checkout.repo
+  const sent = sentHeads(id)
+  const head = headOf(repo, up.hub.branch, stopped)
+  if (head == "" || sent.includes(head)) {
+    return
+  }
+  try {
+    if (computeTransport.execute("git", ["merge-base", "--is-ancestor", up.hub.commit, head], { cwd: repo, inputFile: null, outputFile: null }, stopped).code != 0) {
+      return
+    }
+    const news = computeTransport.checked("git", ["log", "--reverse", `--max-count=${NEWS_COMMITS}`, "--format=%h %s", "--end-of-options", head, ...sent.map(each => `^${each}`)], { cwd: repo, inputFile: null, outputFile: null }, stopped)
+    runnerSync.syncMore(up.lease.target, up.hub, repo, head, sent, `refs/heads/${up.hub.branch}`, stopped)
+    sentTo(id, head)
+    const homes = machineOf(id)?.homes ?? new Map()
+    if (homes.size == 0) {
+      return
+    }
+    computeTransport.remote(up.lease.target, homes.values().map(home => `git -C ${boxExecution.shQuote(`${home}/repo`)} fetch -q origin || :`).join("\n"), { cwd: null, inputFile: null, outputFile: null }, stopped)
+    ask.onBranch(homes.keys(), up.hub.branch, news.split("\n").filter(line => line != ""))
+  } catch (e: computeTransport.ComputeFailed) {
+  } catch (e: computeTransport.ComputeStopped) {
+  }
+}
+
+function carried(id: string, up: Up, repo: string, commit: string, seat: string) uses files, shell, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const sent = sentHeads(id)
+  if (sent.includes(commit)) {
+    return
+  }
+  runnerSync.syncMore(up.lease.target, up.hub, repo, commit, sent, `refs/mercury/${seat}`, () => isOver(id))
+}
+
+function waitUp(id: string, stopped: () => bool, told: (words: string) => void uses clock, screen, files, shell, random): Up uses clock, screen, files, shell, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  let said = ""
+  while (true) {
+    const machine = machineOf(id)
+    if (stopped()) {
+      fail computeTransport.ComputeStopped { reason: "stopped" }
+    }
+    if (machine == null || machine.over) {
+      fail failed(machine?.why ?? "The machine is gone.")
+    }
+    const up = machine.up
+    if (up != null && takeStart()) {
+      return up
+    }
+    if (machine.doing != said) {
+      said = machine.doing
+      told(said)
+    }
+    clock.sleep(GLANCE_MS)
+  }
+  fail failed("The machine is gone.")
+}
+
+function leftMs(lease: runnerLease.RunnerLease): int uses clock {
+  try {
+    return lease.began + (dates.parse(lease.expiresAt) - dates.parse(lease.startedAt)) - clock.mark()
+  } catch (e: dates.BadDate) {
+    return 0
+  }
+}
+
+function spentUsd(machine: Machine): float uses clock {
+  const held = machine.lease == "" ? null : runnerLease.live(machine.lease)
+  const rate = held?.record?.pricePerHour
+  if (held == null || rate == null) {
+    return machine.replacedUsd
+  }
+  return machine.replacedUsd + rate * (clock.mark() - held.chargeStart) / HOUR_MS + (held.record.networkUsd ?? 0.0)
+}
+
+function end(id: string, why: string): string uses files, shell, network, clock, random, secrets {
+  over(id, why)
+  const machine = machineOf(id)
+  if (machine == null || machine.lease == "") {
+    forget(id)
+    return ""
+  }
+  const usd = spentUsd(machine)
+  let said = machine.ask.vendor == "box" ? "" : `${itemGap.GAP}the machine cost ${usd < 0.01 ? "less than 0.01" : usd.toFixed(2)} USD and is destroyed`
+  runnerLease.release(machine.lease, "completed") catch (e: computeTransport.ComputeFailed) {
+    said = `${itemGap.GAP}${e.message}`
+  }
+  for (const group of machine.purses.keys()) {
+    if (!machinesHere().some(other => other.id != id && other.purses.has(group))) {
+      relayServer.closePurse(group)
+    }
+  }
+  forget(id)
+  return said
+}
+
+function leave(id: string, agent: string): string uses files, shell, network, clock, random, secrets {
+  return gone(id, agent) ? end(id, "") : ""
+}
+
+function roomFor(session: string, repo: string, needs: Room[]): Machine | null uses files, shell {
+  let cores = 0
+  let memoryGb = 0
+  for (const need of needs) {
+    cores += need.cores
+    memoryGb += need.memoryGb
+  }
+  for (const machine of machinesHere()) {
+    const facts = machine.lease == "" ? null : runnerLease.live(machine.lease)?.record?.shared
+    if (machine.over || facts == null || machine.ask.session != session || machine.ask.checkout.repo != repo) {
+      continue
+    }
+    let takenCores = 0
+    let takenGb = 0
+    for (const room of machine.seats.values()) {
+      takenCores += room.cores
+      takenGb += room.memoryGb
+    }
+    if (takenCores + cores <= facts.cores && takenGb + memoryGb <= facts.memoryGb) {
+      return machine
+    }
+  }
+  return null
+}

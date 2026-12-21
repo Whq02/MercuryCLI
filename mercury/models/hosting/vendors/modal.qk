@@ -97,8 +97,8 @@ function ensureImage(client: ModalClient, limitMs: int, stopped: () => bool): st
   return built.id
 }
 
-function sandboxOpen(client: ModalClient, name: string, image: string, publicKey: string, seconds: int, idle: int, volume: string, limitMs: int = 120000): SandboxOpened uses files, shell, clock, network, random fails modalCli.ModalFailure {
-  const output = modalCli.sandbox(client, ["open", name, image, publicKey, String(seconds), String(idle), volume], limitMs)
+function sandboxOpen(client: ModalClient, name: string, image: string, publicKey: string, seconds: int, idle: int, volume: string, cores: int = 2, memoryGb: int = 4, limitMs: int = 120000): SandboxOpened uses files, shell, clock, network, random fails modalCli.ModalFailure {
+  const output = modalCli.sandbox(client, ["open", name, image, publicKey, String(seconds), String(idle), volume, String(cores), String(memoryGb * 1024)], limitMs)
   const row: SandboxOpened = json.parse(modalCli.jsonOf(output)) catch {
     fail failed("Modal did not return the sandbox and its SSH address.")
   }

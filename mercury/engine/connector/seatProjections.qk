@@ -44,6 +44,7 @@ type SessionFactsV1 = {
   mission?: connectorTypes.MissionRowV1[],
   missionCard?: connectorTypes.MissionCardFactV1 | null,
   samples?: connectorTypes.SampleRowV1[],
+  machines?: connectorTypes.MachinesFactV1,
   notices?: connectorTypes.NoticeRowV1[],
   kit?: json.Value,
   pendingScheduleEdits?: json.Value[],
@@ -102,7 +103,7 @@ type SessionAskProjectionV1 = {
   virtual?: bool
 }
 
-type CloudSeatCardV1 = { title: string, subtitle: string, lines: string[], yesLabel: string, cancelLabel: string, legend: string }
+type CloudSeatCardV1 = { title: string, yesLabel: string, cancelLabel: string, vendors?: string[], busy?: string }
 
 type SessionCloudSeatAskProjectionV1 = { requestId: string, askedAt: int, card: CloudSeatCardV1 }
 

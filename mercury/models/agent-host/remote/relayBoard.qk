@@ -1,4 +1,4 @@
-type RemoteCloudSeatInfo = { name: string, team: string | null, captain: string | null }
+type RemoteCloudSeatInfo = { name: string, team: string | null, captain: string | null, branch?: string }
 
 type BoardPacket = { text: string, eventIds: string[], named: bool, lead: bool, from: string[] }
 
@@ -275,8 +275,9 @@ function remoteCloudSeatBrief(info: RemoteCloudSeatInfo): string {
     `You are ${info.name}${team != null ? `, team ${team},` : ""} on this session's live crew board as a cloud seat, with the lead (main)${captain != null ? ` and captain ${captain}` : ""}.`,
     "Use CrewBoard to read posts delivered to you and post replies or results.",
     "You may post to main, your captain, your team, or the author of a post sent to you; address recipients in mentions (never @all).",
-    "Plain output reaches no other seat: your words reach a seat only as a CrewBoard post or in your final result."
-  ].join(" ")
+    "Plain output reaches no other seat: your words reach a seat only as a CrewBoard post or in your final result.",
+    info.branch == null ? "" : `Your commits go back to main as you make them. New commits of ${info.branch} arrive at origin while you work: take them with \`git pull --rebase\` before each commit.`
+  ].filter(line => line != "").join(" ")
 }
 
 function remoteCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {

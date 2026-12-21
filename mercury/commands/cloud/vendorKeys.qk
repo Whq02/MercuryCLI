@@ -44,6 +44,13 @@ function checkVendorKey(vendor: hostVendors.HostVendorId, key: string): Checked 
   }
   const listed = catch hostVendors.pods(client.value)
   if (!listed.ok) {
+    const status = hostVendors.failureStatus(() => {
+      fail listed.failure
+    })
+    if (status == 401 || status == 403) {
+      const info = hostVendor.vendorInfo(vendor)
+      return { refusal: `${info.label} does not take this ${info.keyWord}.` }
+    }
     return { refusal: hostVendors.failureWords(() => {
       fail listed.failure
     }).split(key).join("[redacted]") }
@@ -51,12 +58,43 @@ function checkVendorKey(vendor: hostVendors.HostVendorId, key: string): Checked 
   return { client: client.value }
 }
 
+type Pasted = { entered?: Entered, half: string, words: string }
+
+function pasted(vendor: hostVendors.HostVendorId, typed: string, half: string): Pasted uses files, shell, clock, network, secrets, random {
+  let key = typed
+  const joined = hostVendor.joinKey(vendor, typed, half == "" ? null : half)
+  if (joined != null) {
+    if (joined.key == "") {
+      return { half: joined.kept, words: joined.words }
+    }
+    key = joined.key
+  }
+  const checked = checkVendorKey(vendor, key)
+  const client = checked.client
+  return client == null ? { half: "", words: checked.refusal ?? "" } : { entered: { key, client }, half: "", words: "" }
+}
+
+function keepVendorKey(vendor: hostVendors.HostVendorId, typed: string, half: string): Pasted uses files, shell, clock, network, secrets, random, screen {
+  try {
+    if (vendor == "modal" && !modalCli.installed()) {
+      modalCli.install(modalCli.python(), _event => {})
+    }
+    const read = pasted(vendor, typed, half)
+    if (read.entered != null) {
+      hostVendors.saveVendorKey(vendor, read.entered.key)
+    }
+    return read
+  } catch (e: hostStore.HostFailed) {
+    return { half: "", words: e.message }
+  }
+}
+
 function askVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, replaces: bool, refused: string | null): Entered | null uses files, shell, clock, network, screen, secrets, random {
   const info = hostVendor.vendorInfo(vendor)
   const title = cloudWords.keyTitle(hostVendors.vendorLabel(vendor), info.keyWord, replaces)
   const unsaved = replaces ? cloudWords.KEY_KEPT : cloudWords.KEY_UNSAVED
   let found = refused == null ? info.keyHelp : refused + cloudWords.KEY_UNSAVED
-  let kept: string | null = null
+  let half = ""
   while (true) {
     const entered = ask({ step: `${vendor}-key`, title, found, willRun: replaces ? cloudWords.KEY_REPLACES : cloudWords.KEY_GOES, secret: true })
     if (entered == null || (entered.trim() == "" && found == info.keyHelp)) {
@@ -65,23 +103,12 @@ function askVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk,
     if (entered.trim() == "") {
       continue
     }
-    let key = entered.trim()
-    const joined = hostVendor.joinKey(vendor, key, kept)
-    if (joined != null) {
-      if (joined.key == "") {
-        kept = joined.kept
-        found = joined.words
-        continue
-      }
-      key = joined.key
+    const read = pasted(vendor, entered.trim(), half)
+    if (read.entered != null) {
+      return read.entered
     }
-    kept = null
-    const checked = checkVendorKey(vendor, key)
-    const client = checked.client
-    if (client != null) {
-      return { key, client }
-    }
-    found = (checked.refusal ?? "") + unsaved
+    half = read.half
+    found = half == "" ? read.words + unsaved : read.words
   }
   return null
 }

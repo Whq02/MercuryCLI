@@ -255,6 +255,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
       }
     }
     chat.sessionAsks(asks.map(ask => useChatAsks.ofSession(ask)))
+    useChatCloudSeatAsk.follow(id, daemonConnector.cloudAsks(id), now)
     for (const done of chat.answersOf("session")) {
       const effect = done.answer.effect
       if (effect != null) {
