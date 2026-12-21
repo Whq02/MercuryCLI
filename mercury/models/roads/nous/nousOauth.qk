@@ -133,16 +133,37 @@ door function preferStoredKey(): bool uses secrets, files, shell {
   return true
 }
 
-door function keep(tokens: NousTokens): string uses files, shell, secrets {
+function takenOver(record: json.Value) uses files, shell, secrets {
+  const held = wirecore.at(record, "tokens")
+  if (held == null) {
+    return
+  }
+  const tokens: NousTokens = json.parse(json.stringify(held)) catch {
+    return
+  }
+  if (tokens.accessToken.trim() == "") {
+    return
+  }
+  const refused = catch json.parse<NousSigninRefusal>(json.stringify(wirecore.at(record, "refused")))
+  if (keep(tokens, refused.ok ? refused.value : null) == "" && wirecore.text(record, "preferredSource") == "api-key") {
+    preferStoredKey()
+  }
+}
+
+door function keep(tokens: NousTokens, refused?: NousSigninRefusal): string uses files, shell, secrets {
   try {
     secureStorage.set(ACCESS, tokens.accessToken)
-    secureStorage.set(REFRESH, tokens.refreshToken)
+    if (tokens.refreshToken != "") {
+      secureStorage.set(REFRESH, tokens.refreshToken)
+    } else if (secureStorage.marked(REFRESH)) {
+      secureStorage.remove(REFRESH)
+    }
   } catch (e: secrets.Exposed) {
     return "the sign-in store is not private"
   } catch (e: secrets.Denied) {
     return "the sign-in store cannot be updated"
   }
-  return writeAuth({ version: 1, expiresAtMs: tokens.expiresAtMs, scope: tokens.scope, inferenceBase: tokens.inferenceBase, accountId: tokens.accountId, fingerprint: credentialIdentity.credentialFingerprint(tokens.accessToken) }) ? "" : "the Nous auth file could not be written"
+  return writeAuth({ version: 1, expiresAtMs: tokens.expiresAtMs, scope: tokens.scope, inferenceBase: tokens.inferenceBase, accountId: tokens.accountId, fingerprint: credentialIdentity.credentialFingerprint(tokens.accessToken), refused }) ? "" : "the Nous auth file could not be written"
 }
 
 door function writeNousTokens(tokens: NousTokens): string uses files, shell, secrets {

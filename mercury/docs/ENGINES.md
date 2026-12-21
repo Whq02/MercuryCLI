@@ -1600,7 +1600,7 @@ Run `/accounts` to see every connected account and API key across all providers:
   win independently. `/logins xai` adds the management key after the
   inference key, and its own `/accounts` row removes only that
   key while keeping the inference key. A management key alone cannot run Grok;
-- **meta**: a Muse Code subscription sign-in (`.meta-auth.json`, mode 600, holding the account token, the minted key, the e-mail, the tier and the usage windows) or an API key (`MODEL_API_KEY`, `META_API_KEY` or stored key), the latest sign-in action active;
+- **meta**: a Muse Code subscription sign-in (the account token and minted key go into the secure store; `.meta-auth.json` keeps the e-mail, tier and usage windows) or an API key (`MODEL_API_KEY`, `META_API_KEY` or stored key), the latest sign-in action active;
 - **zai, deepseek, zen, local, compat, minimax, together, cohere, groq, melious, orcarouter, cerebras, fireworks, qwen, bedrock**: env pins and stored keys.
 - **huggingface**: `/logins huggingface` signs in by device code or takes a stored Hub
   token (`HF_TOKEN` takes precedence). Sign-in requests `openid profile inference-api

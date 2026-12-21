@@ -80,6 +80,16 @@ door function storedDevinKey(): string | null uses secrets, files, shell {
   }
 }
 
+function takenOver(record: json.Value) uses files, shell, secrets {
+  const signIn = wirecore.at(record, "signIn")
+  const token = wirecore.text(signIn, "token").trim()
+  if (token == "" || keepSignInToken(token) != "") {
+    return
+  }
+  const ended = wirecore.text(signIn, "expiredMessage")
+  writeAuthFile({ signedInAtMs: wirecore.number(signIn, "signedInAtMs"), expiredMessage: ended == "" ? null : ended })
+}
+
 function readDevinSignIn(): DevinSignIn | null uses files, shell, secrets {
   const token = signInToken()
   const facts = readAuthFile().signIn

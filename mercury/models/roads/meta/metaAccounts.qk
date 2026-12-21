@@ -212,6 +212,19 @@ function metaMuseCodeFacts(): MetaMuseCodeFacts | null uses files, shell, secret
   return connected() ? readAuthFile().museCode ?? { observedAtMs: 0 } : null
 }
 
+function takenOver(record: json.Value) uses files, shell, secrets {
+  const grant = wirecore.at(record, "museCode")
+  const access = word(grant, "accessToken")
+  const key = word(grant, "apiKey")
+  if (access == null || key == null) {
+    return
+  }
+  const facts: MetaMuseCodeFacts = { userId: word(grant, "userId"), email: word(grant, "email"), tierId: word(grant, "tierId"), tierName: word(grant, "tierName"), usage: decodeMetaSubsUsage(wirecore.at(grant, "usage")), observedAtMs: wirecore.number(grant, "observedAtMs") }
+  if (writeMetaMuseCodeGrant(access, key, facts) == "" && wirecore.text(record, "preferredSource") == "api-key") {
+    writePreferredMetaSource("api-key")
+  }
+}
+
 door function writeMetaMuseCodeGrant(accessToken: string | null, apiKey: string | null, facts: MetaMuseCodeFacts): string uses files, shell, secrets {
   try {
     if (accessToken != null) {

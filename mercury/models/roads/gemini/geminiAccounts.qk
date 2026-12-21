@@ -198,7 +198,18 @@ function takenOver(text: string): bool uses files, shell, secrets {
     }
     file.plan = stored
   }
-  if (file.tokens == null && file.plan == null) {
+  const ai = wirecore.at(whole, "aiPlan")
+  const aiTokens = theirTokens(wirecore.at(ai, "tokens"))
+  const key = geminiAiPlanDpop.geminiAiPlanDpopKeyOf(wirecore.at(ai, "dpopKey"))
+  const subject = wirecore.text(ai, "subject")
+  const aiClient = wirecore.text(ai, "clientId")
+  if (aiTokens != null && key != null && subject != "" && aiClient != "" && keepAiPlanKey(key) == "" && keepPair(AI_PLAN_ACCESS, AI_PLAN_REFRESH, aiTokens) == "") {
+    const email = wirecore.text(ai, "email")
+    const nonce = wirecore.text(ai, "dpopNonce")
+    const refreshed = wirecore.number(ai, "lastRefreshMs")
+    file.aiPlan = { subject, clientId: aiClient, email: email == "" ? null : email, dpopNonce: nonce == "" ? null : nonce, lastRefreshMs: refreshed > 0 ? refreshed : null, accessTokenExpiresAtMs: aiTokens.accessTokenExpiresAtMs, scope: aiTokens.scope }
+  }
+  if (file.tokens == null && file.plan == null && file.aiPlan == null) {
     return false
   }
   const refreshed = wirecore.number(whole, "lastRefreshMs")
