@@ -783,9 +783,9 @@ function paintCompact(mut b: Board, rows: contracts.ConcourseRowV1[], cols: int,
   return CompactConcourse.CompactConcourse(view, t)
 }
 
-function showImage(image: string) uses screen {
+function showImage(image: string) uses screen, clock {
   if (image != "") {
-    screen.write(image)
+    drawPace.write(image)
   }
 }
 
@@ -2542,7 +2542,7 @@ function warm(chatPresent: bool) uses files, shell, clock, random, screen, secre
   prepare(processState.getSessionId(), chatPresent)
 }
 
-function motionOnly(mut b: Board, events: keys.Key[]): bool uses screen {
+function motionOnly(mut b: Board, events: keys.Key[]): bool uses screen, clock {
   const previous = b.previous
   if (events.length == 0 || b.plain.length == 0 || previous == null || previous.frame.width != screen.columns() || previous.frame.height != screen.rows()) {
     return false
@@ -2647,7 +2647,11 @@ function ConcourseScreen(chatPresent: bool, refused: string = ""): Landing uses 
     const moved = storeMoveWait(now)
     const wait = moved < 0 ? settled : min(settled, moved)
     ownedDaemon.pokeChanges()
-    const bytes = boardKeys(wait)
+    const heard = drawPace.heard(boardKeys(drawPace.listening(wait)))
+    if (heard.own) {
+      continue
+    }
+    const bytes = heard.bytes
     if (bytes == null) {
       b.landing = { kind: "quit", record: "", dir: "" }
       break

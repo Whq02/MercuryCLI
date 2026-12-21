@@ -368,7 +368,12 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
       pace.beat(NAP, "the window is held by a hop")
       continue
     }
-    const input = screen.keys(max(0, wait - (clock.now() - frameAt)))
+    const read = screen.keys(drawPace.listening(max(0, wait - (clock.now() - frameAt))))
+    const heard = drawPace.heard(read)
+    if (heard.own) {
+      continue
+    }
+    const input = heard.bytes
     if (input != null && input != "") clock.budget(16)
     frameAt = clock.now()
     wait = chat.pass(input, frameAt)
