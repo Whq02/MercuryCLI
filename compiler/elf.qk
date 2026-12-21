@@ -24,7 +24,7 @@ function dynamic(mut a: schema.Code, mut out: int[], target: schema.Target, size
   const strings = start + data.length
   data.push(0)
   let names: int[] = []
-  for (const name of ["libdl.so.2", "libc.so.6", "dlopen", "dlsym"]) {
+  for (const name of ["libdl.so.2", "libpthread.so.0", "libc.so.6", "dlopen", "dlsym"]) {
     names.push(start + data.length - strings)
     bytebuf.text(data, name)
     data.push(0)
@@ -34,7 +34,7 @@ function dynamic(mut a: schema.Code, mut out: int[], target: schema.Target, size
   const symbols = start + data.length
   bytebuf.pad(data, data.length + 24)
   for (let i = 0; i < 2; i += 1) {
-    bytebuf.u32(data, names[i + 2])
+    bytebuf.u32(data, names[i + 3])
     bytebuf.u32(data, 0x12)
     bytebuf.u64(data, 0)
     bytebuf.u64(data, 0)
@@ -48,7 +48,7 @@ function dynamic(mut a: schema.Code, mut out: int[], target: schema.Target, size
     bytebuf.u64(data, 0)
   }
   const table = start + data.length
-  for (const value of [1, names[0], 1, names[1], 4, buckets, 5, strings, 10, length, 6, symbols, 11, 24, 7, relocations, 8, 48, 9, 24, 21, 0, 0, 0]) {
+  for (const value of [1, names[0], 1, names[1], 1, names[2], 4, buckets, 5, strings, 10, length, 6, symbols, 11, 24, 7, relocations, 8, 48, 9, 24, 21, 0, 0, 0]) {
     bytebuf.u64(data, value)
   }
   segment(out, 6, 4, 64, target.start - 64, target.start - 64, 8)
