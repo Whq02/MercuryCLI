@@ -325,7 +325,7 @@ function warm(record: localDiscovery.LocalModelRecord, model: string) uses files
     log(`warm of ${record.id} failed: ${callModelRouter.words(e)}`)
     return
   }
-  const request: dialog.Request = { ...useChatSession.briefed(opened.selector, ""), history: [{ role: "user", parts: [dialog.text(LOCAL_WARM_USER_SEED)] }], maxOutput: LOCAL_WARM_NUM_PREDICT, effort: state.effort, querySource: "warm" }
+  const request: dialog.Request = { ...useChatSession.briefed(opened.selector, null), history: [{ role: "user", parts: [dialog.text(LOCAL_WARM_USER_SEED)] }], maxOutput: LOCAL_WARM_NUM_PREDICT, effort: state.effort, querySource: "warm" }
   log(`warming ${record.id}: ${request.tools.length} tools, num_predict=${LOCAL_WARM_NUM_PREDICT}`)
   const token = spawnWarm(key, record, opened.target, request, startedAt)
   const ceiling = spawnCeiling(token)
