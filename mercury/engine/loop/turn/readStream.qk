@@ -34,7 +34,7 @@ function credentialRefusal(target: route.Target, problem: modelaccess.Unsigned):
 
 door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   const hosted = show && runnerRows.isArmed()
-  let signals = sourceRows.start(request.model, tries, clock.now())
+  let signals = sourceRows.start(request.model, tries)
   if (hosted) {
     const promptTokens = streamIdleBudget.estimateRequestTokens(request)
     const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
@@ -114,7 +114,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
     if (batch.length > 0) {
       crewmateWatch.produced(crewmate)
     }
-    if (hosted) sourceRows.observe(signals, stream, batch.length, clock.now())
+    if (hosted) sourceRows.observe(signals, stream, batch.length)
     if (stream.head || stream.done) {
       if (!headed) {
         headed = true
@@ -164,7 +164,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   closeStream(stream)
   const tapped = stream.dump
   if (dumpDir != null && tapped != null) {
-    dumpPrompts.recordWireRequest(dumpDir, tapped, stream.fault, clock.now())
+    dumpPrompts.recordWireRequest(dumpDir, tapped, stream.fault)
   }
   if (newline) {
     screen.print("")

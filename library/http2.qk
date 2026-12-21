@@ -53,7 +53,7 @@ function connect(host: string, port: int, limitMs: int): Conn uses clock, networ
 
 function plain(host: string, port: int, limitMs: int): Conn uses clock, network {
   let c = fresh(host, limitMs)
-  const until = clock.now() + c.wait
+  const until = clock.mark() + c.wait
   try {
     c.fd = network.open(host, port, c.wait)
   } catch (e: network.TimedOut) {
@@ -78,7 +78,7 @@ function send(mut c: Conn, headers: string[][], body: int[], end: bool): int use
     literal(block, pair[0].toLowerCase())
     literal(block, pair.length > 1 ? pair[1] : "")
   }
-  const until = clock.now() + c.wait
+  const until = clock.mark() + c.wait
   const closing = end && body.length == 0
   let at = 0
   let kind = 1
@@ -96,7 +96,7 @@ function send(mut c: Conn, headers: string[][], body: int[], end: bool): int use
 }
 
 function data(mut c: Conn, stream: int, body: int[], end: bool) uses clock, network {
-  const until = clock.now() + c.wait
+  const until = clock.mark() + c.wait
   let at = 0
   let sent = false
   while (!c.done && !sent) {
@@ -108,7 +108,7 @@ function data(mut c: Conn, stream: int, body: int[], end: bool) uses clock, netw
     const room = s.window < c.window ? s.window : c.window
     const size = left < c.frame ? left < room ? left : room : c.frame < room ? c.frame : room
     if (left > 0 && size <= 0) {
-      if (clock.now() >= until) {
+      if (clock.mark() >= until) {
         halt(c, `${c.host} gave no room to send within ${c.wait} ms`)
       } else {
         advance(c, until)
@@ -127,7 +127,7 @@ function data(mut c: Conn, stream: int, body: int[], end: bool) uses clock, netw
 }
 
 function read(mut c: Conn, stream: int, limitMs: int): Event uses clock, network {
-  const until = clock.now() + limitMs
+  const until = clock.mark() + limitMs
   while (true) {
     const s = c.streams.get(stream)
     if (s == null) {
@@ -141,11 +141,11 @@ function read(mut c: Conn, stream: int, limitMs: int): Event uses clock, network
       c.owed += e.bytes.length
       const live = e.kind != "end" && e.kind != "reset"
       if (live && kept.owed >= WINDOW / 2 && !c.done) {
-        write(c, frame(8, 0, stream, word(kept.owed)), clock.now() + c.wait)
+        write(c, frame(8, 0, stream, word(kept.owed)), clock.mark() + c.wait)
         kept.owed = 0
       }
       if (c.owed >= SPACE / 2 && !c.done) {
-        write(c, frame(8, 0, 0, word(c.owed)), clock.now() + c.wait)
+        write(c, frame(8, 0, 0, word(c.owed)), clock.mark() + c.wait)
         c.owed = 0
       }
       if (live) {
@@ -158,7 +158,7 @@ function read(mut c: Conn, stream: int, limitMs: int): Event uses clock, network
     if (c.done) {
       return happened("reset", -1)
     }
-    if (clock.now() >= until) {
+    if (clock.mark() >= until) {
       return happened("waiting", 0)
     }
     advance(c, until)
@@ -168,14 +168,14 @@ function read(mut c: Conn, stream: int, limitMs: int): Event uses clock, network
 
 function reset(mut c: Conn, stream: int) uses clock, network {
   if (c.streams.has(stream) && !c.done) {
-    write(c, frame(3, 0, stream, word(8)), clock.now() + c.wait)
+    write(c, frame(3, 0, stream, word(8)), clock.mark() + c.wait)
   }
   c.streams.delete(stream)
 }
 
 function close(mut c: Conn) uses clock, network {
   if (!c.done) {
-    write(c, frame(7, 0, 0, [...word(0), ...word(0)]), clock.now() + (c.wait < 2000 ? c.wait : 2000))
+    write(c, frame(7, 0, 0, [...word(0), ...word(0)]), clock.mark() + (c.wait < 2000 ? c.wait : 2000))
   }
   halt(c, c.error)
 }
@@ -237,9 +237,9 @@ function halt(mut c: Conn, error: string) uses network {
   c.error = error
 }
 
-function write(mut c: Conn, bytes: int[], until: int) uses clock, network {
+function write(mut c: Conn, bytes: int[], until: clock.Mark) uses clock, network {
   const t = c.tls
-  const left = until - clock.now()
+  const left = until - clock.mark()
   if (c.done) {
     return
   }
@@ -265,11 +265,11 @@ function write(mut c: Conn, bytes: int[], until: int) uses clock, network {
   }
 }
 
-function advance(mut c: Conn, until: int) uses clock, network {
+function advance(mut c: Conn, until: clock.Mark) uses clock, network {
   if (framed(c)) {
     return
   }
-  const wait = until - clock.now()
+  const wait = until - clock.mark()
   const t = c.tls
   if (wait <= 0 || c.done) {
     return
@@ -293,7 +293,7 @@ function advance(mut c: Conn, until: int) uses clock, network {
   let s = t
   const wire = secureio.take(s)
   if (wire.length == 0) {
-    secureio.pull(s, clock.now() + wait + 1000, wait)
+    secureio.pull(s, clock.mark() + wait + 1000, wait)
   } else {
     const content = secureio.unwrap(s, wire)
     if (content != null && content.kind == 21) {
@@ -333,7 +333,7 @@ function framed(mut c: Conn): bool uses clock, network {
 }
 
 function taken(mut c: Conn, kind: int, flags: int, stream: int, payload: int[]) uses clock, network {
-  const until = clock.now() + c.wait
+  const until = clock.mark() + c.wait
   if (c.open != 0 && (kind != 9 || stream != c.open)) {
     halt(c, `${c.host} broke off a header block`)
   } else if (kind == 0) {

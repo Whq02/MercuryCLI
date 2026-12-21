@@ -90,7 +90,7 @@ function begin(host: string, randomBytes: int[], entropy: int[], protocol: strin
   }
 }
 
-function receive(mut s: State, wire: int[], nowMs: int, deadlineMs: int): int[] uses network {
+function receive(mut s: State, wire: int[], nowMs: int, deadline: clock.Mark): int[] uses network {
   if (s.error != "") {
     return []
   }
@@ -114,7 +114,7 @@ function receive(mut s: State, wire: int[], nowMs: int, deadlineMs: int): int[] 
       return refuse(s, wire)
     }
     s.read = keys
-    return accept(s, opened.kind, opened.data, nowMs, deadlineMs)
+    return accept(s, opened.kind, opened.data, nowMs, deadline)
   }
   const plain = tlsrecord.unplain(wire)
   if (plain == null) {
@@ -135,10 +135,10 @@ function receive(mut s: State, wire: int[], nowMs: int, deadlineMs: int): int[] 
   if (plain.kind == 22 && (s.expect == 0 || (s.expect != 2 && s.legacy == null))) {
     return abort(s, 10, "unencrypted handshake record after ServerHello")
   }
-  return accept(s, plain.kind, plain.data, nowMs, deadlineMs)
+  return accept(s, plain.kind, plain.data, nowMs, deadline)
 }
 
-function accept(mut s: State, kind: int, data: int[], nowMs: int, deadlineMs: int): int[] uses network {
+function accept(mut s: State, kind: int, data: int[], nowMs: int, deadline: clock.Mark): int[] uses network {
   if (kind == 21) {
     const reason = tlsalerts.reason(data)
     if (reason != "close_notify" && data[1] != 90) {
@@ -170,7 +170,7 @@ function accept(mut s: State, kind: int, data: int[], nowMs: int, deadlineMs: in
     const message = front.length == size ? front : front.length > size ? front.slice(0, size) : gather(s.pending, size)
     s.buffered -= size
     s.pending = s.buffered == 0 ? [] : consume(s.pending, size)
-    const out = handle(s, message, nowMs, deadlineMs)
+    const out = handle(s, message, nowMs, deadline)
     if (s.error != "" || out.length > 0) {
       return out
     }
@@ -178,12 +178,12 @@ function accept(mut s: State, kind: int, data: int[], nowMs: int, deadlineMs: in
   return []
 }
 
-function handle(mut s: State, message: int[], nowMs: int, deadlineMs: int): int[] uses network {
+function handle(mut s: State, message: int[], nowMs: int, deadline: clock.Mark): int[] uses network {
   const legacy = s.legacy
   if (legacy != null) {
     switch (message[0]) {
-      case 11: return certificate12(s, message, nowMs, deadlineMs)
-      case 12: return exchange12(s, legacy, message, deadlineMs)
+      case 11: return certificate12(s, message, nowMs, deadline)
+      case 12: return exchange12(s, legacy, message, deadline)
       case 13: return request12(s, message)
       case 14: return flight12(s, legacy, message)
       case 20: return finish12(s, legacy, message)
@@ -196,11 +196,11 @@ function handle(mut s: State, message: int[], nowMs: int, deadlineMs: int): int[
     case 8:
       return encrypted(s, message)
     case 11:
-      return certificate(s, message, nowMs, deadlineMs)
+      return certificate(s, message, nowMs, deadline)
     case 13:
       return requested(s, message)
     case 15:
-      return verify(s, message, deadlineMs)
+      return verify(s, message, deadline)
   }
   return finish(s, message)
 }
@@ -358,7 +358,7 @@ function encrypted(mut s: State, message: int[]): int[] {
   return []
 }
 
-function certificate(mut s: State, message: int[], nowMs: int, deadlineMs: int): int[] uses network {
+function certificate(mut s: State, message: int[], nowMs: int, deadline: clock.Mark): int[] uses network {
   const end = message.length
   if (end < 8) {
     return abort(s, 50, "malformed Certificate")
@@ -387,15 +387,15 @@ function certificate(mut s: State, message: int[], nowMs: int, deadlineMs: int):
     }
     at += 2
   }
-  return trustedCertificate(s, message, chain, nowMs, deadlineMs)
+  return trustedCertificate(s, message, chain, nowMs, deadline)
 }
 
-function trustedCertificate(mut s: State, message: int[], mut chain: int[][], nowMs: int, deadlineMs: int): int[] uses network {
+function trustedCertificate(mut s: State, message: int[], mut chain: int[][], nowMs: int, deadline: clock.Mark): int[] uses network {
   if (chain.length == 0) {
     return abort(s, 50, "empty server Certificate")
   }
   const anchors = sysroots.candidates(chain)
-  const result = certchain.check(s.host, chain, anchors, nowMs, deadlineMs)
+  const result = certchain.check(s.host, chain, anchors, nowMs, deadline)
   const leaf = result.leaf
   if (leaf == null || result.error != "") {
     return abort(s, result.error == certchain.TIMEOUT ? 80 : 42, result.error == "" ? "certificate rejected" : result.error)
@@ -406,7 +406,7 @@ function trustedCertificate(mut s: State, message: int[], mut chain: int[][], no
   return []
 }
 
-function verify(mut s: State, message: int[], deadlineMs: int): int[] uses network {
+function verify(mut s: State, message: int[], deadline: clock.Mark): int[] uses network {
   const leaf = s.leaf
   if (leaf == null || message.length < 8 || ((message[6] << 8) | message[7]) != message.length - 8) {
     return abort(s, 50, "malformed CertificateVerify")
@@ -423,7 +423,7 @@ function verify(mut s: State, message: int[], deadlineMs: int): int[] uses netwo
   if (!certchain.proof(leaf, scheme, content(shmac.digest(bits, s.transcript), "server"), message.slice(8, message.length))) {
     return abort(s, 51, "invalid CertificateVerify signature")
   }
-  if (network.now() >= deadlineMs) {
+  if (network.mark() >= deadline) {
     return abort(s, 80, certchain.TIMEOUT)
   }
   append(s, message)
@@ -573,7 +573,7 @@ function hello12(mut s: State, message: int[], server: tlshello.Server12): int[]
   return []
 }
 
-function certificate12(mut s: State, message: int[], nowMs: int, deadlineMs: int): int[] uses network {
+function certificate12(mut s: State, message: int[], nowMs: int, deadline: clock.Mark): int[] uses network {
   const end = message.length
   if (end < 7 || tlshello.number(message, 4, 3) != end - 7) {
     return abort(s, 50, "malformed Certificate")
@@ -592,7 +592,7 @@ function certificate12(mut s: State, message: int[], nowMs: int, deadlineMs: int
     chain.push(message.slice(at, at + size))
     at += size
   }
-  return trustedCertificate(s, message, chain, nowMs, deadlineMs)
+  return trustedCertificate(s, message, chain, nowMs, deadline)
 }
 
 function signed12(leaf: x509.Certificate, scheme: int, text: int[], signature: int[]): bool {
@@ -603,7 +603,7 @@ function signed12(leaf: x509.Certificate, scheme: int, text: int[], signature: i
   return tlshello.member(tlshello.signatures(), scheme) && certchain.proof(leaf, scheme, text, signature)
 }
 
-function exchange12(mut s: State, server: tlshello.Server12, message: int[], deadlineMs: int): int[] uses network {
+function exchange12(mut s: State, server: tlshello.Server12, message: int[], deadline: clock.Mark): int[] uses network {
   const leaf = s.leaf
   if (leaf == null || message.length < 12 || message[4] != 3) {
     return abort(s, 50, "malformed ServerKeyExchange")
@@ -621,7 +621,7 @@ function exchange12(mut s: State, server: tlshello.Server12, message: int[], dea
   if (tlshello.rsa12(server.suite) != (leaf.key == "rsa") || !signed12(leaf, scheme, content, message.slice(end + 4))) {
     return abort(s, 51, "invalid ServerKeyExchange signature")
   }
-  if (network.now() >= deadlineMs) {
+  if (network.mark() >= deadline) {
     return abort(s, 80, certchain.TIMEOUT)
   }
   const agreement = exchange(s, group, message.slice(8, end))

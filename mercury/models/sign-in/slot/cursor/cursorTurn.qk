@@ -23,7 +23,7 @@ type Turn = {
   next: int,
   queue: Append[],
   flying: int[],
-  beatAt: int,
+  beatAt: clock.Mark | null,
   closed: bool,
   fault: cursorFrames.Fault | null,
   finished: bool,
@@ -112,7 +112,7 @@ function opened(request: dialog.Request, chat: json.Value, given: Map<string, st
   headers.set("x-request-id", requestId)
   headers.set("x-cursor-streaming", "true")
   headers.set("x-cursor-agent-allowed-tools", ALLOWED_TOOLS)
-  let turn: Turn = { key, kept, built, reader: cursorDispatch.serverReader(built.context, built.blobs), frames: cursorFrames.frameReader(), headers, owner: cursorProto.join([cursorProto.message(2, cursorProto.text(1, requestId))]), next: 0, queue: [], flying: [], beatAt: 0, closed: false, fault: null, finished: false, text: [], thinking: [] }
+  let turn: Turn = { key, kept, built, reader: cursorDispatch.serverReader(built.context, built.blobs), frames: cursorFrames.frameReader(), headers, owner: cursorProto.join([cursorProto.message(2, cursorProto.text(1, requestId))]), next: 0, queue: [], flying: [], beatAt: null, closed: false, fault: null, finished: false, text: [], thinking: [] }
   write(turn, built.request)
   return { turn, payload: cursorFrames.framed(cursorProto.text(1, requestId)), headers, fault: null }
 }
@@ -125,10 +125,11 @@ function write(mut t: Turn, data: string) {
   t.next += 1
 }
 
-function pump(mut t: Turn, now: int) uses network {
-  if (t.beatAt == 0) {
+function pump(mut t: Turn, now: clock.Mark) uses network {
+  const beatAt = t.beatAt
+  if (beatAt == null) {
     t.beatAt = now
-  } else if (now - t.beatAt >= HEARTBEAT_MS) {
+  } else if (now - beatAt >= HEARTBEAT_MS) {
     t.beatAt = now
     write(t, cursorProto.message(7, ""))
   }
@@ -154,7 +155,7 @@ function pump(mut t: Turn, now: int) uses network {
   }
 }
 
-function read(mut t: Turn, chunk: string, now: int): dialog.Event[] uses network, random {
+function read(mut t: Turn, chunk: string, now: clock.Mark): dialog.Event[] uses network, random {
   let out: dialog.Event[] = []
   if (t.finished) {
     return out

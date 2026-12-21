@@ -8,7 +8,7 @@ const CAP = 30000
 const STEP = 16384
 
 function open(host: string, port: int, path: string, headers: Map<string, string>, limitMs: int, local: bool, compression?: bool): Socket uses clock, network, secrets {
-  const began = clock.now()
+  const began = clock.mark()
   const name = certnames.host(host)
   let s: Socket = { tls: null, fd: -1, maxPayloadMiB: SIGN_IN_MAX_MIB, wait: limitMs == 0 ? 300000 : limitMs, host: local ? LOOPBACK : name == null ? "" : name, done: false, error: "", status: 0, headers: new Map(), input: [], message: [], opcode: 0, deflate: compression ?? false, compressed: false, takeover: true, history: "", receiveWindow: 32768, sendWindow: 32768, pongs: [], sent: false, fault: 0, code: 1006 }
   const budget = s.wait < CAP ? s.wait : CAP
@@ -33,7 +33,7 @@ function open(host: string, port: int, path: string, headers: Map<string, string
 }
 
 function dial(secure: bool, host: string, port: int, path: string, headers: Map<string, string>, protocol: string, limitMs: int, maxPayloadMiB?: int, compression?: bool): Socket uses clock, network, secrets {
-  const began = clock.now()
+  const began = clock.mark()
   const name = certnames.host(host)
   let s: Socket = { tls: null, fd: -1, maxPayloadMiB: maxPayloadMiB ?? SIGN_IN_MAX_MIB, wait: limitMs == 0 ? 300000 : limitMs, host: secure && name != null ? name : host, done: false, error: "", status: 0, headers: new Map(), input: [], message: [], opcode: 0, deflate: compression ?? false, compressed: false, takeover: true, history: "", receiveWindow: 32768, sendWindow: 32768, pongs: [], sent: false, fault: 0, code: 1006 }
   const budget = s.wait < CAP ? s.wait : CAP
@@ -58,7 +58,7 @@ function dial(secure: bool, host: string, port: int, path: string, headers: Map<
   return s
 }
 
-function settle(mut s: Socket, began: int, key: string, protocol: string) uses clock, network {
+function settle(mut s: Socket, began: clock.Mark, key: string, protocol: string) uses clock, network {
   let head = ""
   while (!s.done && head.indexOf("\r\n\r\n") < 0 && s.input.length <= httpwire.LIMIT) {
     for (const b of pull(s, began + s.wait)) s.input.push(b)
@@ -187,9 +187,9 @@ function listed(value: string, word: string): bool {
   return found
 }
 
-function pull(mut s: Socket, until: int): int[] uses clock, network {
+function pull(mut s: Socket, until: clock.Mark): int[] uses clock, network {
   const t = s.tls
-  const wait = until - clock.now()
+  const wait = until - clock.mark()
   if (t == null && wait <= 0) {
     halt(s, `${s.host} timed out before the WebSocket closed`)
     return []
@@ -223,13 +223,13 @@ function pull(mut s: Socket, until: int): int[] uses clock, network {
   return data
 }
 
-function due(s: Socket): int uses clock {
-  return clock.now() + (s.wait < CAP ? s.wait : CAP)
+function due(s: Socket): clock.Mark uses clock {
+  return clock.mark() + (s.wait < CAP ? s.wait : CAP)
 }
 
-function write(mut s: Socket, until: int, data: int[]) uses clock, network {
+function write(mut s: Socket, until: clock.Mark, data: int[]) uses clock, network {
   const t = s.tls
-  const left = until - clock.now()
+  const left = until - clock.mark()
   if (s.done) return
   if (left <= 0) {
     expire(s)
@@ -285,7 +285,7 @@ function next(mut s: Socket): string[] uses clock, network, random {
   while (!s.done && found.length == 0) {
     found = step(s)
     if (found.length == 0 && !s.done) {
-      for (const b of pull(s, clock.now() + s.wait)) s.input.push(b)
+      for (const b of pull(s, clock.mark() + s.wait)) s.input.push(b)
     }
   }
   return found
@@ -335,7 +335,7 @@ function glimpse(mut s: Socket, glance: int): int[] uses clock, network {
   let data: int[] = []
   const wire = secureio.take(c)
   if (wire.length == 0) {
-    secureio.pull(c, clock.now() + s.wait, glance)
+    secureio.pull(c, clock.mark() + s.wait, glance)
   } else {
     const content = secureio.unwrap(c, wire)
     if (content != null && content.kind == 21) {
@@ -367,14 +367,14 @@ function close(mut s: Socket) uses clock, network, random {
   while (!s.done) next(s)
 }
 
-function masked(text: string, mask: int[], until: int, compressed: bool): int[][] | null uses clock {
+function masked(text: string, mask: int[], until: clock.Mark, compressed: bool): int[][] | null uses clock {
   let parts: int[][] = []
   let part = head(compressed ? 65 : 1, text.length, mask)
   for (let i = 0; i < text.length; i += 1) {
     if (part.length == STEP) {
       parts.push(part)
       part = []
-      if (clock.now() >= until) return null
+      if (clock.mark() >= until) return null
     }
     part.push(text.charCodeAt(i) ^ mask[i % 4])
   }

@@ -5,13 +5,13 @@ function open(host: string, port: int, limitMs: int, addresses?: string[], direc
   if (addresses == null) {
     return reach(host, port, limitMs, via)
   }
-  const until = network.now() + limitMs
+  const until = network.mark() + limitMs
   for (let i = 0; i < addresses.length; i += 1) {
     const address = addresses[i]
     if (httpwire.address(address.includes(":") ? `[${address}]` : address) != 1) {
       fail Unreachable { host, code: "EINVAL" }
     }
-    const left = until - network.now()
+    const left = until - network.mark()
     if (left <= 0) {
       fail TimedOut { ms: limitMs }
     }
@@ -38,15 +38,15 @@ function reach(host: string, port: int, limitMs: int, via: Way | null): int uses
   if (via.secure || via.host == "") {
     fail Unreachable { host: via.host, code: "EPROTONOSUPPORT" }
   }
-  const until = network.now() + limitMs
+  const until = network.mark() + limitMs
   const fd = network.open(via.host, via.port, limitMs)
   const target = host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`
   const credit = via.auth == "" ? "" : `Proxy-Authorization: Basic ${via.auth}\r\n`
   let reply: int[] = []
   try {
-    network.send(fd, `CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n${credit}\r\n`.bytes(), until - network.now())
+    network.send(fd, `CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n${credit}\r\n`.bytes(), until - network.mark())
     while (!ended(reply) && reply.length <= 16384) {
-      const got = network.receive(fd, 4096, until - network.now())
+      const got = network.receive(fd, 4096, until - network.mark())
       if (got.length == 0) {
         break
       }
