@@ -1,4 +1,4 @@
-type Pending = { ticket: int, id: string, started: int, kind: string, name: string }
+type Pending = { ticket: int, id: string, nested: string, started: int, kind: string, name: string }
 
 type Cell = {
   exit: int, status: EvalTool.Status, stopped: string, escalated: bool, called: bool, id: string, limit: int,
@@ -9,8 +9,9 @@ type Cell = {
 
 door function request(use: tool.Use, cwd: string, id: string, kind: string, payload: json.Value): Pending uses files, shell, screen, network, clock, random, secrets {
   const name = kind == "tool" ? wirecore.text(payload, "name") : kind
-  const ticket = jobs.kept(spawn evalBridge.serveAlone(use, cwd, kind, payload))
-  return { ticket, id, started: (clock.ticks() / 1000000), kind, name }
+  const nested = evalBridge.callId()
+  const ticket = jobs.kept(spawn evalBridge.serveAlone(use, cwd, kind, payload, nested))
+  return { ticket, id, nested, started: (clock.ticks() / 1000000), kind, name }
 }
 
 door function ready(ticket: int): bool {
@@ -183,6 +184,7 @@ function run(kernel: procKernel.Kernel, input: evalCall.Input, use: tool.Use, cw
   }
   for (const item of pending) {
     cancel(item.ticket)
+    toolExecution.observeCut(use.seat, item.nested)
     if (item.kind == "read_file") {
       cell.bridge.reads += 1
     } else if (item.kind != "width") {

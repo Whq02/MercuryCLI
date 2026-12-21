@@ -134,7 +134,6 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
     const message = unknownToolWords(part.name, offered, history, seat)
     return dialog.result(part.id, prompts.toolUseError(message.today), true, prompts.toolUseError(message.text))
   }
-  const owner = resolveOwner.processOwnerForLane(seat)
   const started = clock.now()
   let result = dialog.result(part.id, prompts.interrupted(part.name), true)
   const showing = showsSourceRows(named.name)
@@ -164,10 +163,20 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
       seenLines.shownRowsDelivered(seat, part.id, dialog.said(result.text, result.modelText))
     }
   }
+  observeSettled(seat, named.name, part, result, started)
+  if (seat == "") {
+    noteCallSettled(part.id, named.name, result.kind == "result" && !result.failed)
+  }
+  return result
+}
+
+function observeSettled(seat: string, name: string, part: dialog.Part, result: dialog.Part, started: int) uses files, shell, screen, network, clock, random, secrets
+  requires part.kind == "call"
+{
   const effect = result.kind == "result" ? result.effect ?? null : null
   const data = result.kind == "result" ? result.toolUseResult ?? null : null
-  const shell = named.name == BashTool.TOOL.name || named.name == "PowerShell"
-  const terminal: effectObserver.ToolTerminalEvent = { owner, toolName: named.name, toolUseId: part.id, input: wirecore.parse(part.text), ok: result.kind == "result" && !result.failed, durationMs: clock.now() - started, effect, cwd: filesCwd.getCwd(seat) }
+  const shell = name == BashTool.TOOL.name || name == "PowerShell"
+  const terminal: effectObserver.ToolTerminalEvent = { owner: resolveOwner.processOwnerForLane(seat), toolName: name, toolUseId: part.id, input: wirecore.parse(part.text), ok: result.kind == "result" && !result.failed && effect?.outcome != "failed", durationMs: clock.now() - started, effect, cwd: filesCwd.getCwd(seat) }
   const outcome = shell ? shellOutcomeOf(data) : null
   if (outcome != null) {
     terminal.shellOutcome = outcome
@@ -177,10 +186,16 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
     terminal.lifecycle = "launch"
   }
   effectObserver.observeToolTerminal(terminal)
-  if (seat == "") {
-    noteCallSettled(part.id, named.name, result.kind == "result" && !result.failed)
+}
+
+function observeCut(seat: string, id: string) uses files, shell, screen, network, clock, random, secrets {
+  const owner = resolveOwner.processOwnerForLane(seat)
+  const started = runCoordinator.getRunSnapshot(owner)?.pendingTools.find(pending => pending.toolUseId == id)
+  if (started == null) {
+    return
   }
-  return result
+  const now = clock.now()
+  effectObserver.observeToolTerminal({ owner, toolName: started.toolName, toolUseId: id, input: null, ok: false, durationMs: now - started.at, effect: { outcome: "indeterminate", operation: started.toolName.toLowerCase(), changedPaths: [], evidence: "cut when its cell ended", startedAt: started.at, completedAt: now }, cwd: filesCwd.getCwd(seat) })
 }
 
 function shellOutcomeOf(data: json.Value): effectObserver.ShellOutcome | null {
