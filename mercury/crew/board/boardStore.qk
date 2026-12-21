@@ -1192,6 +1192,10 @@ door function wave(): string {
   return board.waveId
 }
 
+door function unansweredAsks(agent: string): Event[] {
+  return board.events.filter(event => event.agent == agent && event.post.kind == "ask" && event.addresses.some(address => folded(address) == LEAD) && !board.events.some(later => later.seq > event.seq && (later.post.replyTo == event.eventId || later.post.kind == "answer" && later.threadId == event.threadId)))
+}
+
 door function waiting(): Map<string, int> {
   indexDeliveries(board, inboxes)
   let counts: Map<string, int> = new Map()
