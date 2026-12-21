@@ -1,67 +1,69 @@
+type Early = { typed: bool, rest: keys.Key[], reader: keys.Reader }
+
 let capturedBuffer = ""
 let firstScreen = true
 
-door function captureBeforeFirstScreen() uses screen {
-  if (!firstScreen) return
-  firstScreen = false
-  let chunk = screen.keys(0)
-  while (chunk != null && chunk != "") {
-    capturedBuffer = readEarlyChunk(capturedBuffer, chunk)
-    chunk = screen.keys(0)
+door function captureBeforeFirstScreen(): Early uses screen {
+  let early: Early = { typed: false, rest: [], reader: keys.start(chat.PASTE) }
+  if (!firstScreen) {
+    return early
   }
+  firstScreen = false
+  const seeded = capturedBuffer
+  while (early.rest.length == 0) {
+    const chunk = screen.keys(0)
+    if (chunk == null || chunk == "") {
+      break
+    }
+    const found = keys.feed(early.reader, chunk)
+    const quit = found.findIndex(key => key.name == "text" && key.ctrl && (key.text == "c" || key.text == "d"))
+    const words = quit < 0 ? found.length : quit
+    capturedBuffer = typedAfter(capturedBuffer, found.slice(0, words))
+    early.rest = found.slice(words)
+  }
+  early.typed = capturedBuffer != seeded && wordsOf(capturedBuffer) != ""
+  return early
+}
+
+function typedAfter(start: string, found: keys.Key[]): string {
+  let text = start
+  for (const key of found) {
+    const chord = key.name == "text" && key.ctrl
+    if (key.name == "backspace" || (chord && key.text == "h")) {
+      text = text.slice(0, grapheme.previous(text, text.length))
+    } else if (key.name == "enter" || (chord && key.text == "j")) {
+      text += "\n"
+    } else if (key.name == "tab") {
+      text += "\t"
+    } else if (key.name == "paste" || (key.name == "text" && !key.ctrl && !key.alt)) {
+      text += key.text
+    }
+  }
+  return text
+}
+
+function wordsOf(text: string): string {
+  const words = text.trim()
+  if (words == "") {
+    return ""
+  }
+  let end = text.length
+  while (text[end - 1] == "\n") {
+    end -= 1
+  }
+  return text.slice(text.indexOf(words), end)
 }
 
 door function openingDraft(): string {
-  return capturedBuffer.trim()
-}
-
-function lastCharacterLength(text: string): int {
-  if (text == "") {
-    return 0
-  }
-  return text.length - grapheme.previous(text, text.length)
-}
-
-function readEarlyChunk(start: string, chunk: string): string {
-  let captured = start
-  let at = 0
-  while (at < chunk.length) {
-    const code = chunk.charCodeAt(at)
-    if (code == 0x03 || code == 0x04) {
-      return captured
-    }
-    if (code == 0x08 || code == 0x7f) {
-      captured = captured.slice(0, captured.length - max(1, lastCharacterLength(captured)))
-      at += 1
-      continue
-    }
-    if (code == 0x1b) {
-      const introducer = chunk.at(at + 1) ?? ""
-      at += 2
-      if (introducer == "[" || introducer == "O") {
-        while (at < chunk.length && (chunk.charCodeAt(at) < 0x40 || chunk.charCodeAt(at) > 0x7e)) {
-          at += 1
-        }
-        at += 1
-      }
-      continue
-    }
-    if (code == 0x0d) {
-      captured += "\n"
-    } else if (code >= 0x20 || code == 0x09 || code == 0x0a) {
-      captured += chunk[at]
-    }
-    at += 1
-  }
-  return captured
+  return wordsOf(capturedBuffer)
 }
 
 door function seedEarlyInput(text: string) {
-  capturedBuffer = readEarlyChunk(capturedBuffer, text)
+  capturedBuffer += text.trim()
 }
 
 door function consumeEarlyInput(): string {
-  const text = capturedBuffer.trim()
+  const text = wordsOf(capturedBuffer)
   capturedBuffer = ""
   return text
 }

@@ -1,3 +1,6 @@
+const HELD = 30
+const PASTE_HELD = 500
+
 let ahead: keys.Key[] = []
 
 door function keep(rest: keys.Key[]) {
@@ -14,6 +17,16 @@ door function take(): keys.Key[] {
   const held = ahead
   ahead = []
   return held
+}
+
+function finish(mut reader: keys.Reader) uses screen {
+  while (reader.pasting || reader.pending != "") {
+    const bytes = screen.keys(reader.pasting ? PASTE_HELD : HELD)
+    if (bytes == null) {
+      return
+    }
+    keep(bytes == "" ? keys.flush(reader) : keys.feed(reader, bytes))
+  }
 }
 
 function expire(mut reader: keys.Reader): keys.Key[] uses screen {

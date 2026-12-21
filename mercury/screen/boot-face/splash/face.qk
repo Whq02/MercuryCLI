@@ -7,13 +7,11 @@ type Inputs = {
   core: splashCore.Core,
   columns: int,
   rows: int,
-  modelDefaultDoor: bool,
   stripHint: string,
   wordGlow: splashCore.Phase | null,
   updateLine: string | null,
   chips: splashCore.Chips,
-  plainWhy: string,
-  keyMapHint: string
+  plainWhy: string
 }
 
 function keyMapRow(core: splashCore.Core, hint: string): string {
@@ -54,10 +52,7 @@ function cardRowsOf(rows: rowActions.BootRow[]): splashCore.CardRow[] {
 function bootSplashCompositionOf(i: Inputs): Composition {
   const core = i.core
   if (i.isCompact) {
-    let segments: splashCore.HintSegment[] = [{ key: ">_", label: "", tone: "faint" }, { key: "\u{21b5}", label: "", tone: "ivory" }, { key: "\u{2191}\u{2193}", label: "", tone: "faint" }]
-    if (!i.modelDefaultDoor) {
-      segments.push({ key: "m", label: " menu", tone: "faint" })
-    }
+    const segments: splashCore.HintSegment[] = [{ key: ">_", label: "", tone: "faint" }, { key: "\u{21b5}", label: "", tone: "ivory" }, { key: "\u{2191}\u{2193}", label: "", tone: "faint" }]
     const compact = splashCore.composeCompactFace(core, i.columns, i.rows, { cardRows: cardRowsOf(i.composedRows), cardSel: i.selectedIndex, hintSegments: segments, keyMap: i.stripHint, chips: i.chips, pointer: "\u{276f}", glowWord: i.wordGlow })
     let placed = compact.lines
     const corner = bottomRowWithNotice(core, i.columns, i.stripHint, i.updateLine, true)
@@ -70,15 +65,12 @@ function bootSplashCompositionOf(i: Inputs): Composition {
     }
     return { placed, actionAt, lastRowFree: false, boxed: compact.framed }
   }
-  let segments: splashCore.HintSegment[] = [{ key: "\u{21b5}", label: "", tone: "ivory" }]
-  if (!i.modelDefaultDoor) {
-    segments.push({ key: "m", label: " menu", tone: "faint" })
-  }
+  const segments: splashCore.HintSegment[] = [{ key: "\u{21b5}", label: "", tone: "ivory" }]
   const options: splashCore.LockupOptions = { cardRows: cardRowsOf(i.composedRows), cardSel: i.selectedIndex, hintSegments: segments, tinyHint: "\u{21b5}", chips: i.chips, glowWord: i.wordGlow }
-  let faceRows = i.plainWhy != "" && i.keyMapHint != "" ? max(1, i.rows - 1) : i.rows
+  let faceRows = i.plainWhy != "" && i.stripHint != "" ? max(1, i.rows - 1) : i.rows
   let composed = splashCore.composeLockup(core, i.columns, faceRows, options)
   let fit = splashCore.placeBlock(composed.lines, faceRows)
-  if (i.keyMapHint != "" && faceRows == i.rows && fit.top + composed.lines.length > i.rows - 1) {
+  if (i.stripHint != "" && faceRows == i.rows && fit.top + composed.lines.length > i.rows - 1) {
     faceRows = max(1, i.rows - 1)
     composed = splashCore.composeLockup(core, i.columns, faceRows, options)
     fit = splashCore.placeBlock(composed.lines, faceRows)
