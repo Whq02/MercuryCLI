@@ -1,4 +1,4 @@
-type Point = { id: string, parent: string, stamp: string, position: int, role: "turn" | "result" | "quiet" | "fence", group: string, keptAnchor: string, keptTail: string }
+type Point = { id: string, parent: string, role: "turn" | "result" | "quiet" | "fence", group: string, keptAnchor: string, keptTail: string }
 
 type Choice = { primary: string, end: string, shown: string, fence: string, relinks: Map<string, string>, late: Map<string, string> }
 
@@ -27,33 +27,18 @@ function roleOf(row: Map<string, json.Value>): "turn" | "result" | "quiet" | "fe
   return rowGraph.isFoldBoundary(row) ? "fence" : "quiet"
 }
 
-function pointOf(row: Map<string, json.Value>, position: int): Point {
+function pointOf(row: Map<string, json.Value>): Point {
   const segment = rowGraph.segmentOf(row)
   const role = roleOf(row)
   const messageId = rowGraph.messageIdOf(row)
   return {
     id: rowGraph.uuidOf(row),
     parent: rowGraph.parentOf(row),
-    stamp: rowGraph.stampOf(row),
-    position,
     role,
     group: messageId != "" ? messageId : rowGraph.uuidOf(row),
     keptAnchor: segment == null ? "" : segment.anchorUuid,
     keptTail: segment == null ? "" : segment.tailUuid,
   }
-}
-
-function stampMs(p: Point): int {
-  const at = dates.parse(p.stamp) catch {
-    return -9223372036854775807
-  }
-  return at
-}
-
-function newer(point: Point, other: Point): bool {
-  const at = stampMs(point)
-  const otherAt = stampMs(other)
-  return at > otherAt || (at == otherAt && point.position > other.position)
 }
 
 function above(points: Map<string, Point>, relinks: Map<string, string>, p: Point): Point | null {
@@ -142,7 +127,7 @@ function chooseBehind(ordered: Point[], points: Map<string, Point>, fenceAt: int
   }
   let turnAt = -1
   for (const [block, index] of lastTurn) {
-    if (!continued.has(block) && (turnAt < 0 || newer(ordered[index], ordered[turnAt]))) {
+    if (!continued.has(block) && index > turnAt) {
       turnAt = index
     }
   }
@@ -209,7 +194,7 @@ function electConversationEnd(g: rowGraph.Graph): Elected | null uses clock {
     if (walked % 1024 == 0) clock.sleep(0)
     const row = g.rows.get(id) ?? new Map()
     if (row.get("isSidechain") == null || !entryCodec.yes(row.get("isSidechain"))) {
-      facts.push(pointOf(row, rowGraph.positionOf(g, id)))
+      facts.push(pointOf(row))
     }
   }
   const choice = choose(facts)

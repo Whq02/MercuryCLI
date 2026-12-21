@@ -348,8 +348,7 @@ function decorate(g: Graph, spine: Map<string, json.Value>[], mut seen: Map<stri
   let inserts: Map<string, Map<string, json.Value>[]> = new Map()
   for (const [messageId, anchor] of anchors) {
     const members = ordered(g, g.assistants.get(messageId) ?? [])
-    let siblings = members.filter(row => !seen.has(uuidOf(row)))
-    siblings.sort((a, b) => stampOf(a) < stampOf(b) ? -1 : stampOf(a) > stampOf(b) ? 1 : 0)
+    const siblings = members.filter(row => !seen.has(uuidOf(row)))
     let results: Map<string, json.Value>[] = []
     for (const member of members) {
       let pending = (g.children.get(uuidOf(member)) ?? []).slice()
@@ -368,7 +367,7 @@ function decorate(g: Graph, spine: Map<string, json.Value>[], mut seen: Map<stri
         }
       }
     }
-    results.sort((a, b) => stampOf(a) < stampOf(b) ? -1 : stampOf(a) > stampOf(b) ? 1 : positionOf(g, uuidOf(a)) - positionOf(g, uuidOf(b)))
+    results.sort((a, b) => positionOf(g, uuidOf(a)) - positionOf(g, uuidOf(b)))
     const restored = siblings.concat(results)
     if (restored.length > 0) {
       inserts.set(anchor, restored)

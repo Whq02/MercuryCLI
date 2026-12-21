@@ -28,22 +28,14 @@ function lastRowOfSessionWithNoTurn(g: rowGraph.Graph): string {
     }
   }
   let latest = ""
-  let latestStamp = ""
   let fallback = ""
-  let fallbackStamp = ""
   for (const id of rowGraph.inOrder(g)) {
-    const row = g.rows.get(id) ?? new Map()
-    if (flag(row, "isSidechain")) {
+    if (flag(g.rows.get(id) ?? new Map(), "isSidechain")) {
       continue
     }
-    const stamp = rowGraph.stampOf(row)
-    if (fallback == "" || stamp >= fallbackStamp) {
-      fallback = id
-      fallbackStamp = stamp
-    }
-    if (!parents.includes(id) && (latest == "" || stamp >= latestStamp)) {
+    fallback = id
+    if (!parents.includes(id)) {
       latest = id
-      latestStamp = stamp
     }
   }
   return latest != "" ? latest : fallback
