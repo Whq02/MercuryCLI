@@ -3,7 +3,7 @@ function send(fd: handle, ptr: block, size: number): int {
   while (done < size) {
     const wrote = rt_os.write(fd, ptr + done, size - done)
     if (wrote <= 0) {
-      return -1
+      return wrote < 0 ? wrote : -5
     }
     done += wrote
   }
