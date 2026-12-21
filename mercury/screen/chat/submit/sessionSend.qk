@@ -21,6 +21,9 @@ function sendToSession(input: operatorInput.Input, pastes: Map<int, configSchema
   if (useChatFocusedSeat.getFocusedSeatLive().phase == "compacting") {
     chat.toast({ key: "held-for-compaction", text: TranscriptNameplate.HELD_FOR_FOLD_LINE, priority: "immediate", timeoutMs: RECEIPT_TIMEOUT_MS }, now)
   }
+  if (landingId == null) {
+    daemonStanddown.endDaemonHaltStanddown()
+  }
   const receipt = useChatFocusedSeat.send(input, pastes, landingId)
   match (receipt) {
     { state: "refused", detail } => chat.handedBack(text, pastes, { key: landingId == null ? "focused-session-send" : "armed-submit-failed", text: landingId == null ? detail : `Could not send the queued message (${detail}) \u{2014} type it again.`, priority: "high", color: "error", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now()),
