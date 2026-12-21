@@ -70,7 +70,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       wireProcess.settingsTaken()
       target = skillTurn.apply(target, request)
       crew.parked(session.crew, "")
-      boarded(request)
+      boarded(request, session)
       const rung = session.fold.pending
       const pruning = rung != null && rung.rung == "prune"
       const step = makeRequest.makeRequest(target, request, session)
@@ -436,16 +436,29 @@ function boundGauge(target: route.Target, request: dialog.Request): requestGauge
   return requestGauge.bindRequestGauge(seat, request.history, key, epoch, requestGauge.requestGaugeFixed(fixed.join("\n")), false)
 }
 
-function boarded(mut request: dialog.Request) uses files, shell, network, clock {
+function boarded(mut request: dialog.Request, mut session: chat.Session) uses files, shell, network, clock {
   const last = request.history.length - 1
   if (last < 0 || request.history[last].role != "user") {
     return
   }
-  const parts = request.history[last].parts
   const packets = boardSeam.boundaryParts(request.seat ?? "", boardSeam.seenIds(request.history))
   if (packets.length == 0) {
     return
   }
+  const posts = attachmentDrain.noticeParts(packets, clock.now())
+  if (last < session.fold.recorded) {
+    request.history.push({ role: "user", parts: posts, at: clock.now() })
+    return
+  }
+  request.history[last].parts = aheadOfNotice(request.history[last].parts, posts)
+  const submitted = session.fold.submitted
+  if (submitted == null || last != session.fold.openerAt) {
+    return
+  }
+  session.fold.submitted = { id: submitted.id, extra: aheadOfNotice(submitted.extra, posts) }
+}
+
+function aheadOfNotice(parts: dialog.Part[], posts: dialog.Part[]): dialog.Part[] {
   let at = 0
   for (const part of parts) {
     if (part.kind != "text" || part.meta != true || part.text.startsWith("<task-notification>")) {
@@ -453,5 +466,5 @@ function boarded(mut request: dialog.Request) uses files, shell, network, clock 
     }
     at += 1
   }
-  request.history[last].parts = parts.slice(0, at).concat(attachmentDrain.noticeParts(packets, clock.now()), parts.slice(at))
+  return parts.slice(0, at).concat(posts, parts.slice(at))
 }
