@@ -1,5 +1,6 @@
 const CARRIED = ["settings.json", ".mercury.json"]
-const INSTRUCTIONS = "MERCURY.md"
+const KEPT = ["MERCURY.md", "keybindings.json"]
+const SKILLS = "skills"
 const KEY_SUFFIX = "ApiKey"
 const REFUSALS = ".sign-in-refusals"
 const LEDGER = ".sign-ins.json"
@@ -12,7 +13,10 @@ function takeOver() uses files, shell, clock, random, screen, secrets {
   }
   const style = filesPath.style()
   const theirs = paths.join(style, user, ".mercury")
-  instructions(paths.join(style, theirs, INSTRUCTIONS), ours)
+  for (const name of KEPT) {
+    kept(paths.join(style, theirs, name), paths.join(style, ours, name), ours)
+  }
+  skills(paths.join(style, theirs, SKILLS), paths.join(style, ours, SKILLS))
   if (folders.exists(globalConfig.getGlobalMercuryFile()) || !folders.exists(theirs)) {
     return
   }
@@ -50,8 +54,7 @@ function takeOver() uses files, shell, clock, random, screen, secrets {
   unknownKeyRemoval.removeUnknownKeys(unknownKeyRemoval.removableUnknownKeys(settings.getSettingsWithErrors().errors).filter(each => each.source == "userSettings"))
 }
 
-function instructions(from: string, ours: string) uses files {
-  const to = paths.join(filesPath.style(), ours, INSTRUCTIONS)
+function kept(from: string, to: string, ours: string) uses files {
   if (folders.exists(to)) {
     return
   }
@@ -64,6 +67,29 @@ function instructions(from: string, ours: string) uses files {
     files.write(to, text)
     files.chmod(to, 0o600)
   } catch (e: NotFound | Denied) {
+  }
+}
+
+function skills(from: string, to: string) uses files {
+  if (folders.exists(to) || !folders.exists(from)) {
+    return
+  }
+  tree(from, to) catch {
+  }
+}
+
+function tree(from: string, to: string) uses files fails files.NotFound | files.Denied {
+  folders.make(to)
+  for (const entry of files.list(from)) {
+    const source = paths.join(filesPath.style(), from, entry.name)
+    const target = paths.join(filesPath.style(), to, entry.name)
+    if (entry.kind == "folder") {
+      tree(source, target)
+    } else if (entry.kind == "link") {
+      files.symlink(files.readlink(source), target)
+    } else if (entry.kind == "file") {
+      files.copy(source, target)
+    }
   }
 }
 
