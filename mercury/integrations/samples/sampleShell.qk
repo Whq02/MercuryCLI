@@ -26,7 +26,7 @@ function renderSampleShell(input: sampleContracts.SampleShellInput): string {
     "<meta name=\"color-scheme\" content=\"dark\">",
     "<meta name=\"referrer\" content=\"no-referrer\">",
     "<link rel=\"icon\" href=\"data:,\">",
-    `<title>${title}${itemGap.GAP}Samples</title>`,
+    `<title>${title}&#160;&#160;&#160;Samples</title>`,
     `<style>${STYLE_HEAD}${sampleLook.PAGE_LOOK}${STYLE_TAIL}</style>`,
     "</head>",
     "<body>",
