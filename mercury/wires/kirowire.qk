@@ -28,15 +28,14 @@ function marker(kept: int, whole: int): string {
 }
 
 function capped(text: string): string {
-  const bytes = text.bytes()
-  if (bytes.length <= RESULT_LIMIT_BYTES) {
+  if (text.length <= RESULT_LIMIT_BYTES) {
     return text
   }
-  let kept = RESULT_LIMIT_BYTES - marker(RESULT_LIMIT_BYTES, bytes.length).length - 2
-  while ((bytes[kept] & 192) == 128) {
+  let kept = RESULT_LIMIT_BYTES - marker(RESULT_LIMIT_BYTES, text.length).length - 2
+  while ((text.charCodeAt(kept) & 192) == 128) {
     kept -= 1
   }
-  return String.fromCharCode(...bytes.slice(0, kept)) + "\n\n" + marker(kept, bytes.length)
+  return text.slice(0, kept) + "\n\n" + marker(kept, text.length)
 }
 
 function body(r: dialog.Request): string fails dialog.Fault {

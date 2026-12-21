@@ -301,8 +301,8 @@ function matchesType(value: json.Value, wanted: string): bool {
 
 function codePoints(text: string): int {
   let count = 0
-  for (const b of text.bytes()) {
-    if ((b & 192) != 128) {
+  for (let i = 0; i < text.length; i += 1) {
+    if ((text.charCodeAt(i) & 192) != 128) {
       count += 1
     }
   }
