@@ -201,7 +201,8 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
     return request
   }
   const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
-  const conversationKey = toolEconomy.conversationRosterKey(owner, request.history, target.model)
+  const sessionKey = resolveOwner.processOwnerForLane(request.seat == crew.LEAD ? null : request.seat ?? null)
+  const conversationKey = `${sessionKey}|${target.model}`
   const policy = lane.policy
   const cacheDomainKey = cacheDomainKeyOf(target, request)
   const extras = lane.extras({ wireModel: target.model, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: request.maxOutput > 0 ? request.maxOutput : null, conversationKey, session: processState.getSessionId(), owner, cacheDomainKey, policy: policy == null ? null : policy() })
@@ -209,7 +210,7 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   if (cacheFieldRetry.fieldWasRefused(cacheFieldRetry.fieldKey(processState.getSessionId(), compatRoadAccounts.chatCompletionsUrl(target.family), "prompt_cache_key"))) {
     extras.delete("prompt_cache_key")
   }
-  return { ...request, extra: json.stringify(extras), extraHeaders: headers == null ? null : headers(conversationKey, resolveOwner.processOwnerForLane(request.seat == crew.LEAD ? null : request.seat ?? null)) }
+  return { ...request, extra: json.stringify(extras), extraHeaders: headers == null ? null : headers(conversationKey, sessionKey) }
 }
 
 function elsewhere(target: route.Target, reply: dialog.Reply): route.Target | null uses shell, secrets, files {

@@ -707,7 +707,7 @@ function tallyFor(mut state: Stream, mut out: dialog.Event[], usage: json.Value,
     written,
     written5m: written >= 0 ? written - longWrite : null,
     written1h: written >= 0 ? longWrite : null,
-    statedCost: family == "melious" ? null : statedCost(usage) ?? state.usage.statedCost
+    statedCost: family == "melious" ? null : wirecore.statedCost(usage) ?? state.usage.statedCost
   }
   out.push({ ...wirecore.event("usage", -1, "", "", ""), usage: state.usage })
 }
@@ -726,19 +726,6 @@ function charged(mut state: Stream, chunk: json.Value, family: string) {
     stated.set(name, value)
   }
   state.usage = { ...state.usage, stated: json.stringify(stated) }
-}
-
-function statedCost(usage: json.Value): string | null {
-  for (const name of ["cost_usd", "cost", "cost_in_usd_ticks"]) {
-    const value = wirecore.at(usage, name)
-    if (value == null || !(value.kind == "int" || value.kind == "decimal")) {
-      continue
-    }
-    return `{"${name == "cost_in_usd_ticks" ? "ticks" : "usd"}":${json.stringify(value)}}`
-  }
-  const micros = wirecore.number(usage, "cost_microdollars")
-  if (micros >= 0) return '{"usd":' + json.stringify(micros / 1000000.0) + "}"
-  return null
 }
 
 function later(seen: int, was: int): int {

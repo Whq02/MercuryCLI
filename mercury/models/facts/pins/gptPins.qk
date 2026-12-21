@@ -307,6 +307,14 @@ function gptDisplayPin(id: string): GptDisplayPin | null {
   return GPT_DISPLAY_PINS.find(p => p.id == lower)
 }
 
+function gptAppendsInstructionsAfterInput(id: string): bool {
+  if (gptDisplayPin(id)?.promptCache?.instructions == "after-input") {
+    return true
+  }
+  const identity = parseGptModelId(id)
+  return identity != null && (identity.major > 6 || (identity.major == 6 && identity.minor >= 2))
+}
+
 function gptDisplayName(id: string): string | null {
   const pin = gptDisplayPin(id)
   if (pin != null) {

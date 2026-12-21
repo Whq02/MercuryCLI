@@ -692,7 +692,8 @@ function tally(mut state: Stream, data: json.Value): dialog.Event[] {
     total: -1,
     written,
     written5m: written >= 0 ? written - long : null,
-    written1h: written >= 0 ? long : null
+    written1h: written >= 0 ? long : null,
+    statedCost: wirecore.statedCost(usage)
   }
   return [{ kind: "usage", index: -1, id: "", name: "", text: "", usage: state.usage, fault: null }]
 }

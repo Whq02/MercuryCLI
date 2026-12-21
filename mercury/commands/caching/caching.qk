@@ -84,8 +84,8 @@ function familyRows(openaiKeeps12h: bool): FamilyCachingRow[] {
     { route: "deepseek", lines: pinnedCacheHitLines(deepseekPinned()) ?? [NOTHING_RECORDED] },
     { route: "moonshot", lines: pinnedCacheHitLines(kimiPinned()) ?? [NOTHING_RECORDED] },
     { route: "zai", lines: ["implicit caching automatic on GLM"] },
-    { route: "openrouter", lines: ["GPT-6.3 Astra: Mercury marks shared instructions on Chat and Responses. The provider sets the cache lifetime."] },
-    { route: "zen", lines: ["GPT-6.3 Astra: Mercury sends reusable instructions first. Zen decides what to cache."] },
+    { route: "openrouter", lines: ["GPT-6.2 and later: Mercury marks shared instructions on Chat and Responses. The provider sets the cache lifetime."] },
+    { route: "zen", lines: ["GPT-6.2 and later: Mercury sends reusable instructions first. Zen decides what to cache."] },
     { route: "openai-compat", lines: ["the operator-named endpoint decides \u{2014} nothing recorded, nothing to adjust here"] },
     { route: "huggingface", lines: [NOTHING_RECORDED] },
     { route: "local", lines: ["your own server \u{2014} no API-side prompt caching to tune"] }

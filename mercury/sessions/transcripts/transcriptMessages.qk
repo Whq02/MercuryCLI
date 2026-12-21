@@ -117,6 +117,10 @@ function anthropicUsage(usage: dialog.Usage): Map<string, json.Value> {
     creation.set("ephemeral_5m_input_tokens", five ?? 0)
     u.set("cache_creation", value(creation))
   }
+  const stated = sessionCost.statedCostUSD(usage.statedCost ?? "")
+  if (stated != null) {
+    u.set("stated_cost_usd", sessionCost.amount(stated))
+  }
   return u
 }
 
