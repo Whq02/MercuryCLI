@@ -73,6 +73,10 @@ function isUserInterruptResultText(raw: string): bool {
   return isUserInterruptText(unwrapToolUseError(raw))
 }
 
+function isCutOffResultText(raw: string): bool {
+  return turnCut.isCutResultText(unwrapToolUseError(raw))
+}
+
 function isDenialResultText(raw: string): bool {
   const text = unwrapToolUseError(raw)
   return isUserInterruptText(text)
