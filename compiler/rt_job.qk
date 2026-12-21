@@ -1144,7 +1144,7 @@ function idle(h: block, state: block): int {
     if (wait > 0) {
       rt_ospath.releaseIdle(h)
       if (rt_heap.trimIdle(h) != 0) { wait = 0 }
-      if (load(h + layout.CENSUS) > rt_segment.OFF) { rt_segment.tally(h) }
+      if (load(h + layout.CENSUS) != rt_segment.OFF) { rt_segment.tally(h) }
     }
     let group = 0
     store(state + QUIETED, 0)

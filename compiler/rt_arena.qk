@@ -89,12 +89,14 @@ function take(h: block, need: number): int {
     clear(chunk + HEAD, load(chunk + rt_heap.REGION_HIGH))
     store(chunk + rt_heap.REGION_HIGH, chunk + HEAD)
     store(chunk + LINK, 0)
+    if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.spanOpened(h, chunk, load(chunk + rt_heap.REGION_SIZE), 1)
     return chunk
   }
   const size = need + HEAD > rt_heap.REGION ? (need + HEAD + 0xffff) & -0x10000 : rt_heap.fit(h, need + HEAD, rt_heap.REGION)
   const fresh = rt_heap.fresh(h, size)
   store(fresh + rt_heap.REGION_SIZE, size)
   store(fresh + rt_heap.REGION_HIGH, fresh + HEAD)
+  if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.spanOpened(h, fresh, size, 1)
   return fresh
 }
 

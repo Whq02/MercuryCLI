@@ -605,7 +605,8 @@ function millis(h: block, nanos: number): text {
 }
 
 const CENSUS_SLOTS = 32768
-const CENSUS_RETURNS = 4
+const SPAN_SLOTS = 65536
+const CENSUS_RETURNS = 8
 const CENSUS_ENTRY = 16 + CENSUS_RETURNS * 8
 const CENSUS_DEPTH = 16384
 const CENSUS_EVERY = 60000000000
@@ -613,6 +614,7 @@ const CENSUS_JUMP = 268435456
 const CENSUS_TOP = 60
 const CENSUS_GROUPS = 1024
 const CENSUS_SHOWN = 20
+const GROUP = 40
 const CENSUS_HEAD = 131072
 const C_TABLE = 0
 const C_DUE = 8
@@ -633,20 +635,26 @@ const C_CURSOR = 128
 const C_NAMED = 136
 const C_FD = 144
 const C_WANTED = 152
+const C_SPANS = 160
+const C_SPANS_USED = 168
+const C_SPANS_LIVE = 176
+const C_ROOMS = 184
 const C_NAME = 256
 const C_TOP = 2048
 const C_GROUP = 4096
-const C_LINE = 40960
+const C_LINE = 49152
 const C_LINE_END = CENSUS_HEAD - 2048
 
-function made(h: block, base: block, total: number) {
-  let r = load(h + layout.CENSUS)
-  if (r == 0) {
-    if (load(h + layout.COUNTED) != 2) {
-      return
-    }
-    r = censusOpen(h)
+function followed(h: block): int {
+  const r = load(h + layout.CENSUS)
+  if (r != 0) {
+    return r
   }
+  return load(h + layout.COUNTED) == 2 ? censusOpen(h) : OFF
+}
+
+function made(h: block, base: block, total: number) {
+  const r = followed(h)
   if (r == OFF) {
     return
   }
@@ -654,7 +662,7 @@ function made(h: block, base: block, total: number) {
     store(r + C_LOST, load(r + C_LOST) + 1)
     return
   }
-  const at = vacant(r, load(r + C_TABLE), base)
+  const at = vacant(load(r + C_TABLE), CENSUS_SLOTS, base)
   if (load(at) == 0) {
     store(r + C_USED, load(r + C_USED) + 1)
   }
@@ -663,39 +671,90 @@ function made(h: block, base: block, total: number) {
   returns(h, r, at + 16)
   store(r + C_LIVE, load(r + C_LIVE) + 1)
   store(r + C_BYTES, load(r + C_BYTES) + total)
-  const now = rt_os.steady(h)
-  if (now >= load(r + C_DUE) || load(r + C_BYTES) > load(r + C_WRITTEN) + CENSUS_JUMP) {
-    store(r + C_DUE, now + CENSUS_EVERY)
+  if (load(r + C_BYTES) > load(r + C_WRITTEN) + CENSUS_JUMP) {
     store(r + C_WANTED, 1)
   }
 }
 
 function tally(h: block) {
-  const r = load(h + layout.CENSUS)
-  if (load(r + C_WANTED) != 0 && load(r + C_BUSY) == 0) {
-    store(r + C_WANTED, 0)
-    census(h, r, rt_os.steady(h))
+  const r = followed(h)
+  if (r == OFF || load(r + C_BUSY) != 0) {
+    return
   }
+  const now = rt_os.steady(h)
+  if (load(r + C_WANTED) != 0 || now >= load(r + C_DUE)) {
+    store(r + C_WANTED, 0)
+    store(r + C_DUE, now + CENSUS_EVERY)
+    census(h, r, now)
+  }
+}
+
+function spanOpened(h: block, base: block, size: number, room: int) {
+  const r = load(h + layout.CENSUS)
+  if (load(r + C_BUSY) != 0 || load(r + C_SPANS_USED) * 10 >= SPAN_SLOTS * 7 && !swept(r)) {
+    return
+  }
+  const at = vacant(load(r + C_SPANS), SPAN_SLOTS, base)
+  if (load(at) == 0) {
+    store(r + C_SPANS_USED, load(r + C_SPANS_USED) + 1)
+  }
+  store(at, base)
+  store(at + 8, size | room << 62)
+  returns(h, r, at + 16)
+  store(r + C_SPANS_LIVE, load(r + C_SPANS_LIVE) + 1)
+}
+
+function spanClosed(h: block, base: block) {
+  const r = load(h + layout.CENSUS)
+  const at = found(load(r + C_SPANS), SPAN_SLOTS, base)
+  if (at != 0) {
+    store(at, 1)
+    store(r + C_SPANS_LIVE, load(r + C_SPANS_LIVE) - 1)
+  }
+}
+
+function swept(r: block): bool {
+  const old = load(r + C_SPANS)
+  const table = rt_os.reserve(SPAN_SLOTS * CENSUS_ENTRY)
+  if (table == 0) {
+    return false
+  }
+  for (let slot = 0; slot < SPAN_SLOTS; slot += 1) {
+    const from = old + slot * CENSUS_ENTRY
+    if (load(from) > 1) {
+      rt_bytes.copy(vacant(table, SPAN_SLOTS, load(from)), from, CENSUS_ENTRY)
+    }
+  }
+  rt_os.unreserve(old, SPAN_SLOTS * CENSUS_ENTRY)
+  store(r + C_SPANS, table)
+  store(r + C_SPANS_USED, load(r + C_SPANS_LIVE))
+  return load(r + C_SPANS_USED) * 10 < SPAN_SLOTS * 7
 }
 
 function gone(h: block, base: block, total: number) {
   const r = load(h + layout.CENSUS)
-  const table = load(r + C_TABLE)
-  let slot = (base >> 14) & (CENSUS_SLOTS - 1)
-  for (let probes = 0; probes < CENSUS_SLOTS; probes += 1) {
+  const at = found(load(r + C_TABLE), CENSUS_SLOTS, base)
+  if (at != 0) {
+    store(at, 1)
+    store(r + C_LIVE, load(r + C_LIVE) - 1)
+    store(r + C_BYTES, load(r + C_BYTES) - total)
+  }
+}
+
+function found(table: block, slots: number, base: block): int {
+  let slot = (base >> 14) & (slots - 1)
+  for (let probes = 0; probes < slots; probes += 1) {
     const at = table + slot * CENSUS_ENTRY
     const held = load(at)
     if (held == 0) {
-      return
+      return 0
     }
     if (held == base) {
-      store(at, 1)
-      store(r + C_LIVE, load(r + C_LIVE) - 1)
-      store(r + C_BYTES, load(r + C_BYTES) - total)
-      return
+      return at
     }
-    slot = (slot + 1) & (CENSUS_SLOTS - 1)
+    slot = (slot + 1) & (slots - 1)
   }
+  return 0
 }
 
 function censusOpen(h: block): int {
@@ -703,13 +762,18 @@ function censusOpen(h: block): int {
   const size = rt_os.censusPath(h, asked, 900)
   const r = size == 0 ? 0 : rt_os.reserve(CENSUS_HEAD)
   const table = r == 0 ? 0 : rt_os.reserve(CENSUS_SLOTS * CENSUS_ENTRY)
-  if (table == 0) {
+  const spans = table == 0 ? 0 : rt_os.reserve(SPAN_SLOTS * CENSUS_ENTRY)
+  if (spans == 0) {
+    if (table != 0) {
+      rt_os.unreserve(table, CENSUS_SLOTS * CENSUS_ENTRY)
+    }
     if (r != 0) {
       rt_os.unreserve(r, CENSUS_HEAD)
     }
     store(h + layout.CENSUS, OFF)
     return OFF
   }
+  store(r + C_SPANS, spans)
   rt_bytes.copy(r + C_NAME, asked, size)
   store8(r + C_NAME + size, 46)
   store8(figure(r + C_NAME + size + 1, rt_os.self(h)), 0)
@@ -728,10 +792,10 @@ function censusOpen(h: block): int {
   return r
 }
 
-function vacant(r: block, table: block, base: block): block {
-  let slot = (base >> 14) & (CENSUS_SLOTS - 1)
+function vacant(table: block, slots: number, base: block): block {
+  let slot = (base >> 14) & (slots - 1)
   while (load(table + slot * CENSUS_ENTRY) > 1) {
-    slot = (slot + 1) & (CENSUS_SLOTS - 1)
+    slot = (slot + 1) & (slots - 1)
   }
   return table + slot * CENSUS_ENTRY
 }
@@ -748,7 +812,7 @@ function roomed(r: block): bool {
   for (let slot = 0; slot < CENSUS_SLOTS; slot += 1) {
     const from = old + slot * CENSUS_ENTRY
     if (load(from) > 1) {
-      rt_bytes.copy(vacant(r, table, load(from)), from, CENSUS_ENTRY)
+      rt_bytes.copy(vacant(table, CENSUS_SLOTS, load(from)), from, CENSUS_ENTRY)
     }
   }
   rt_os.unreserve(old, CENSUS_SLOTS * CENSUS_ENTRY)
@@ -802,15 +866,20 @@ function census(h: block, r: block, now: int) {
       kept += 1
     }
   }
-  for (let g = 0; g < CENSUS_GROUPS * 32; g += 8) {
-    store(r + C_GROUP + g, 0)
-  }
+  regroup(r)
   for (let slot = 0; slot < CENSUS_SLOTS; slot += 1) {
     const at = table + slot * CENSUS_ENTRY
     if (load(at) > 1) {
-      grouped(r, load(at + 16), load(at + 8))
+      grouped(r, at, load(at + 8), load(at + 8), 1)
     }
   }
+  const packed = rt_os.usage(h, rt_os.self(h))
+  const counted = packed == 0 ? 0 : load(packed + layout.TEXT + 8)
+  if (packed != 0) {
+    rt_heap.free(h, packed)
+  }
+  const totals = stackBytes(24)
+  spread(r, totals)
   store(r + C_FD, rt_os.openAppend(h, r + C_NAME))
   let out = said(r + C_LINE, literal("census "))
   out = figure(out, (now - load(r + C_SINCE)) / 1000000000)
@@ -820,6 +889,14 @@ function census(h: block, r: block, now: int) {
   out = figure(out, load(r + C_BYTES) >> 20)
   out = said(out, literal(" MB in them; the heap holds "))
   out = figure(out, load(h + layout.HELD) >> 20)
+  out = said(out, literal(" MB; "))
+  out = figure(out, load(totals) >> 20)
+  out = said(out, literal(" MB in spans of small values, "))
+  out = figure(out, load(totals + 8) >> 20)
+  out = said(out, literal(" MB of it live; "))
+  out = figure(out, load(totals + 16) >> 20)
+  out = said(out, literal(" MB in arenas; the system counts "))
+  out = figure(out, counted >> 20)
   out = said(out, literal(" MB"))
   if (load(r + C_LOST) > 0) {
     out = said(out, literal("; "))
@@ -827,28 +904,15 @@ function census(h: block, r: block, now: int) {
     out = said(out, literal(" not followed"))
   }
   out = said(out, literal("\nby the first place outside the runtime that made them, most first:\n"))
-  let below = 0x7fffffffffffffff
-  for (let shown = 0; shown < CENSUS_SHOWN; shown += 1) {
-    let best = 0
-    for (let g = 0; g < CENSUS_GROUPS; g += 1) {
-      const at = r + C_GROUP + g * 32
-      if (load(at) != 0 && load(at + 8) < below && (best == 0 || load(at + 8) > load(best + 8))) {
-        best = at
-      }
-    }
-    if (best == 0) {
-      break
-    }
-    below = load(best + 8)
-    out = said(out, literal("  "))
-    out = figure(out, load(best + 8) >> 20)
-    out = said(out, literal(" MB in "))
-    out = figure(out, load(best + 16))
-    out = said(out, literal("  "))
-    out = placed(r, out, load(best + 24))
-    out = said(out, literal("\n"))
-    out = spill(r, out)
-  }
+  out = ranked(r, out, 1)
+  regroup(r)
+  gathered(r, 0)
+  out = said(out, literal("small values, by the places that opened a span for them:\n"))
+  out = ranked(r, out, CENSUS_RETURNS)
+  regroup(r)
+  gathered(r, 1)
+  out = said(out, literal("arenas, by the places that took them:\n"))
+  out = ranked(r, out, CENSUS_RETURNS)
   out = said(out, literal("the largest:\n"))
   for (let i = 0; i < kept; i += 1) {
     const at = load(r + C_TOP + i * 8)
@@ -858,18 +922,8 @@ function census(h: block, r: block, now: int) {
     out = said(out, literal("  "))
     out = figure(out, load(at + 8) >> 10)
     out = said(out, literal(" KB "))
-    out = said(out, kind(h, at))
-    let last = 0
-    for (let k = 0; k < CENSUS_RETURNS && load(at + 16 + k * 8) != 0; k += 1) {
-      const place = resolve(r, load(at + 16 + k * 8))
-      if (place != last) {
-        out = said(out, last == 0 ? literal("  ") : literal(" < "))
-        out = placed(r, out, load(at + 16 + k * 8))
-        last = place
-      }
-    }
-    out = said(out, literal("\n"))
-    out = spill(r, out)
+    out = chained(r, said(out, kind(h, at)), at + 16, CENSUS_RETURNS)
+    out = spill(r, said(out, literal("\n")))
   }
   out = said(out, literal("\n"))
   const fd = load(r + C_FD)
@@ -906,21 +960,103 @@ function kind(h: block, at: block): text {
   return literal("bytes")
 }
 
-function grouped(r: block, pc: block, size: number) {
-  const place = pc == 0 ? 0 : resolve(r, pc)
-  const key = place == 0 ? 1 : place
+function regroup(r: block) {
+  for (let g = 0; g < CENSUS_GROUPS * GROUP; g += 8) {
+    store(r + C_GROUP + g, 0)
+  }
+}
+
+function spread(r: block, totals: block) {
+  store(totals, 0)
+  store(totals + 8, 0)
+  store(totals + 16, 0)
+  const table = load(r + C_SPANS)
+  for (let slot = 0; slot < SPAN_SLOTS; slot += 1) {
+    const at = table + slot * CENSUS_ENTRY
+    const word = load(at + 8)
+    if (load(at) > 1 && word >> 62 != 0) {
+      store(totals + 16, load(totals + 16) + (word & 0xffffffff))
+    } else if (load(at) > 1) {
+      store(totals, load(totals) + word)
+      store(totals + 8, load(totals + 8) + load(load(at) + rt_heap.LIVE))
+    }
+  }
+}
+
+function gathered(r: block, room: int) {
+  const table = load(r + C_SPANS)
+  for (let slot = 0; slot < SPAN_SLOTS; slot += 1) {
+    const at = table + slot * CENSUS_ENTRY
+    const word = load(at + 8)
+    if (load(at) > 1 && word >> 62 == room) {
+      const size = word & 0xffffffff
+      grouped(r, at, size, room != 0 ? size : load(load(at) + rt_heap.LIVE), CENSUS_RETURNS)
+    }
+  }
+}
+
+function grouped(r: block, entry: block, size: number, live: number, depth: number) {
+  let key = 0
+  for (let k = 0; k < depth; k += 1) {
+    const pc = load(entry + 16 + k * 8)
+    key = key * 31 + (pc == 0 ? 1 : resolve(r, pc))
+  }
   let g = ((key >> 32) * 31 + key) & (CENSUS_GROUPS - 1)
   for (let probes = 0; probes < CENSUS_GROUPS; probes += 1) {
-    const at = r + C_GROUP + g * 32
-    if (load(at) == 0 || load(at) == key) {
+    const at = r + C_GROUP + g * GROUP
+    if (load(at + 16) == 0 || load(at) == key) {
       store(at, key)
       store(at + 8, load(at + 8) + size)
       store(at + 16, load(at + 16) + 1)
-      store(at + 24, place == 0 ? 0 : pc)
+      store(at + 24, entry)
+      store(at + 32, load(at + 32) + live)
       return
     }
     g = (g + 1) & (CENSUS_GROUPS - 1)
   }
+}
+
+function ranked(r: block, line: block, depth: number): block {
+  let out = line
+  for (let shown = 0; shown < CENSUS_SHOWN; shown += 1) {
+    let best = 0
+    for (let g = 0; g < CENSUS_GROUPS; g += 1) {
+      const at = r + C_GROUP + g * GROUP
+      if (load(at + 8) > 0 && (best == 0 || load(at + 8) > load(best + 8))) {
+        best = at
+      }
+    }
+    if (best == 0) {
+      return out
+    }
+    out = amount(said(out, literal("  ")), load(best + 8))
+    out = figure(said(out, literal(" in ")), load(best + 16))
+    if (load(best + 32) != load(best + 8)) {
+      out = said(amount(said(out, literal(", ")), load(best + 32)), literal(" live"))
+    }
+    out = chained(r, out, load(best + 24) + 16, depth)
+    store(best + 8, 0)
+    out = spill(r, said(out, literal("\n")))
+  }
+  return out
+}
+
+function chained(r: block, line: block, places: block, depth: number): block {
+  let out = line
+  let last = 0
+  for (let k = 0; k < depth && load(places + k * 8) != 0; k += 1) {
+    const place = resolve(r, load(places + k * 8))
+    if (place != last) {
+      out = placed(r, said(out, last == 0 ? literal("  ") : literal(" < ")), load(places + k * 8))
+      last = place
+    }
+  }
+  return last == 0 ? said(out, literal("  ?")) : out
+}
+
+function amount(at: block, bytes: number): block {
+  const out = figure(at, bytes >= 10485760 ? bytes >> 20 : bytes >> 10)
+  return said(out, bytes >= 10485760 ? literal(" MB") : literal(" KB"))
 }
 
 function runtimeFile(r: block, file: int): bool {

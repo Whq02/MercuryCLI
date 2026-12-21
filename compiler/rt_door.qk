@@ -42,7 +42,7 @@ function trio(h: block, first: number, second: number, third: number): block {
 }
 
 function perform(h: block, operation: number, a: int, b: int): int {
-  if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.tally(h)
+  if (load(h + layout.CENSUS) != rt_segment.OFF) rt_segment.tally(h)
   return rt_heap.drained(h, done(h, operation, a, b))
 }
 

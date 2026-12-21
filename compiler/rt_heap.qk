@@ -183,6 +183,7 @@ function newSpan(h: block, total: number, bin: slot): int {
   store(base + BUMP, base + PAYLOAD)
   store(base + FREE, 0)
   attach(bin, base)
+  if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.spanOpened(h, base, compact ? COMPACT : STEP, 0)
   return base
 }
 
@@ -211,6 +212,7 @@ function putSpan(h: block, ptr: slot, word: number, total: number): int {
   store(base + LIVE, left)
   store(h + layout.FREED, load(h + layout.FREED) + total)
   if (left == 0) {
+    if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.spanClosed(h, base)
     if (load(base + BACK) != 0) detach(base)
     const pool = h + (total <= 2048 ? EMPTY_SMALL : EMPTY_LARGE)
     if (load(base + BUMP) > load(base + WATER)) store(base + WATER, load(base + BUMP))
@@ -305,6 +307,7 @@ function retire(h: block, first: number, last: block) {
   while (chunk != 0) {
     const next = chunk == last ? 0 : load(chunk + LINK)
     const size = load(chunk + REGION_SIZE)
+    if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.spanClosed(h, chunk)
     const held = load(h + EMPTY_REGIONS)
     const parked = held == 0 ? 0 : load(held + REGION_PARKED)
     if ((size > REGION || parked >= KEPT_REGIONS) && rt_os.unreserve(chunk, size) == 0) {
