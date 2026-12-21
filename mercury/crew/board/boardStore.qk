@@ -762,9 +762,11 @@ function posting(mut b: Board, p: Principal, input: Post, eventId: string, threa
       everyone.push(agent)
     }
   }
-  for (const one of b.members) {
-    if (one.enrolled && !everyone.includes(one.agent)) {
-      everyone.push(one.agent)
+  if (post.mentions.length == 0 && question == null) {
+    for (const one of b.members) {
+      if (one.enrolled && (p.agent == LEAD || one.agent == LEAD) && !everyone.includes(one.agent)) {
+        everyone.push(one.agent)
+      }
     }
   }
   const named = (names: string[]): bool => post.mentions.some(name => names.includes(name.toLowerCase()))
@@ -1035,7 +1037,29 @@ function boundaryOf(b: Board, agent: string, seen: string[], pending: int[]): Bo
   if (parts.length == 0) {
     return null
   }
+  const others = forOthers(b, agent, pending, ids)
+  if (others > 0) {
+    parts.push(cutOutput.formatCutMarker(`${others} ${others == 1 ? "post" : "posts"} for other seats`, "", "", "board", prompts.BOARD_READ_ROAD, ""))
+  }
   return { text: `${hasCloud ? `${prompts.BOARD_PACKET_RULE} ${prompts.BOARD_CLOUD_PACKET_RULE}` : prompts.BOARD_PACKET_RULE}\n${parts.join("\n")}`, eventIds: ids, named, lead, from }
+}
+
+function forOthers(b: Board, agent: string, pending: int[], handed: string[]): int {
+  const own = member(b, agent)
+  if (own == null) {
+    return 0
+  }
+  let waiting: Set<string> = new Set()
+  for (const id of handed) waiting.add(id)
+  for (const i of pending) {
+    if (b.deliveries[i].recipient == agent && b.deliveries[i].state == "pending") waiting.add(b.deliveries[i].event)
+  }
+  let count = 0
+  for (let at = own.cursor; at < b.events.length; at += 1) {
+    const event = b.events[at]
+    if (!event.mirror && event.agent != agent && !waiting.has(event.eventId) && !b.seen.has(seenKey(agent, event.eventId))) count += 1
+  }
+  return count
 }
 
 function presenting(mut b: Board, agent: string, ids: string[], pending: int[]) {
