@@ -1072,7 +1072,7 @@ function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destinatio
   let m: Mover = { env, sourcePath, texts, modules: new Map(), locations: new Map(), decided: new Map() }
   const server = lspServerManager.getServerForFile(w, sourcePath)
   if (server >= 0 && w.servers[server].rust) {
-    lspServerInstance.waitForIndex(w, server)
+    lspServerInstance.waitForIndex(w, server, "textDocument/rename")
   }
   const source = textOf(m, sourcePath)
   const sourceTree = parse(source)

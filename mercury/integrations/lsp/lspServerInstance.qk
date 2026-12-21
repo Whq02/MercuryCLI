@@ -5,6 +5,7 @@ const CONTENT_MODIFIED_CODE = -32801
 const TRANSIENT_RETRIES = 3
 const TRANSIENT_BASE_DELAY_MS = 500
 const RUST_INDEX_WAIT_MS = 30000
+const RUST_INDEXED = ["textDocument/codeAction", "textDocument/rename", "textDocument/definition", "textDocument/references", "textDocument/implementation", "textDocument/typeDefinition", "textDocument/hover", "textDocument/prepareCallHierarchy", "workspace/symbol"]
 
 function startFailure(server: string, attempts: int, message: string): lspServerManager.LspError {
   const cause = failureWords.startFailureCause(server, message)
@@ -232,7 +233,7 @@ function aborted(method: string, server: string): lspServerManager.LspError {
   return e
 }
 
-function waitForIndex(mut w: lspServerManager.World, i: int) uses files, shell, network, clock fails lspServerManager.LspError {
+function waitForIndex(mut w: lspServerManager.World, i: int, method: string) uses files, shell, network, clock fails lspServerManager.LspError {
   const name = w.servers[i].name
   const budget = w.servers[i].config.startupTimeout > 0 ? w.servers[i].config.startupTimeout : RUST_INDEX_WAIT_MS
   const deadline = clock.now() + budget
@@ -242,7 +243,7 @@ function waitForIndex(mut w: lspServerManager.World, i: int) uses files, shell, 
       return
     }
     if (halted(w)) {
-      const fault6 = aborted("textDocument/rename", name)
+      const fault6 = aborted(method, name)
       fail fault6
     }
     if (clock.now() >= deadline || w.servers[k].channel.ended) {
@@ -290,8 +291,8 @@ function sourced(source: string, report: json.Value): json.Value {
 
 function sendRequest(mut w: lspServerManager.World, i: int, method: string, params: string): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
   const name = w.servers[i].name
-  if (w.servers[i].rust && !w.servers[i].quiescent && (method == "textDocument/codeAction" || method == "textDocument/rename")) {
-    waitForIndex(w, i)
+  if (w.servers[i].rust && !w.servers[i].quiescent && RUST_INDEXED.includes(method)) {
+    waitForIndex(w, i, method)
   }
   const k = lspServerManager.find(w, name)
   const s = w.servers[k]

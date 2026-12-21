@@ -177,6 +177,7 @@ function pullFileDiagnostics(mut w: lspServerManager.World, absolutePath: string
     const params = usable ? `{"textDocument":{"uri":${json.stringify(uri)}},"previousResultId":${json.stringify(previous)}}` : `{"textDocument":{"uri":${json.stringify(uri)}}}`
     let response: json.Value = null
     try {
+      if (w.servers[i].rust && !w.servers[i].quiescent && !afterWrite) lspServerInstance.waitForIndex(w, i, "textDocument/diagnostic")
       response = lspServerInstance.sendRequest(w, i, "textDocument/diagnostic", params)
     } catch (e: lspServerManager.LspError) {
       if (e.aborted) {

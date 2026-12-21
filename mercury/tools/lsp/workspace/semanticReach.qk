@@ -138,7 +138,7 @@ function prepare(mut w: lspServerManager.World, mut st: Reach, mut prep: Prep, f
   const i = lspServerManager.find(w, serverName)
   if (i >= 0 && w.servers[i].rust) {
     try {
-      lspServerInstance.waitForIndex(w, i)
+      lspServerInstance.waitForIndex(w, i, "textDocument/references")
     } catch (e: lspServerManager.LspError) {
       if (!timedOut(w)) {
         prep.state = 3
