@@ -333,12 +333,20 @@ function runnerOptions(): commandLine.Option[] {
   return sessionDoors.runOptions().filter(each => !cli.RUN_OUTPUT_OPTIONS.includes(commandLine.shape(each).long))
 }
 
+function runnerPage(): commandLine.Page {
+  return { usage: `${product.binaryName()} runner [options]`, words: "Serve a session to a host over stdio (JSON-RPC 2.0, one message per line): the host sends the prompts and answers the permission asks", arguments: [], options: runnerOptions(), commands: [] }
+}
+
 function runner(rest: string[], root: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
   const options = runnerOptions()
   const parsed = commandLine.parse(options, [], rest)
   if (parsed.fault != "") {
     screen.error(parsed.fault)
     return 2
+  }
+  if (commandLine.helpAsked(parsed.unknown)) {
+    screen.print(commandHelp.page(runnerPage(), commandHelp.helpWidth()))
+    return 0
   }
   if (parsed.unknown.length > 0) {
     screen.error(commandLine.unknownOption(parsed.unknown[0], options))

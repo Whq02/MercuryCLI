@@ -20,9 +20,9 @@ function subPage(group: Group, sub: Sub): commandLine.Page {
   return { usage: `${product.binaryName()}${group.name == "" ? "" : ` ${group.name}`} ${sub.name} [options]${sub.args == "" ? "" : ` ${sub.args}`}`, words: sub.words, arguments: sub.arguments ?? [], options: sub.options, commands: [] }
 }
 
-function subPageText(group: Group, sub: Sub): string uses screen {
+function subPageText(group: Group, sub: Sub, wide: int): string {
   const after = sub.after
-  const page = commandHelp.page(subPage(group, sub), commandHelp.helpWidth())
+  const page = commandHelp.page(subPage(group, sub), wide)
   return after == null ? page : `${page}\n${after()}`
 }
 
@@ -45,7 +45,7 @@ function helpWords(group: Group, words: string[]): int uses screen {
     screen.error(`unknown command: ${group.name} ${words.join(" ")} \u{2014} ${product.binaryName()} ${group.name} --help lists every command`)
     return 2
   }
-  screen.print(subPageText(group, sub))
+  screen.print(subPageText(group, sub, commandHelp.helpWidth()))
   return 0
 }
 
@@ -60,7 +60,7 @@ function runSub(group: Group, sub: Sub, rest: string[]): int uses files, shell, 
     return 2
   }
   if (commandLine.helpAsked(parsed.unknown) || commandLine.helpAsked(parsed.operands)) {
-    screen.print(subPageText(group, sub))
+    screen.print(subPageText(group, sub, commandHelp.helpWidth()))
     return 0
   }
   if (parsed.unknown.length > 0) {

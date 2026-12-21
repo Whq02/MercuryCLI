@@ -44,7 +44,7 @@ function takesOver(parsed: commandLine.Parsed, argv: string[]): bool uses files,
 
 function rootPage(): commandLine.Page {
   const name = product.binaryName()
-  return { usage: `${name} [options] [command] [prompt]`, words: `${name} \u{2014} an interactive session starts by default; run answers a prompt without a terminal UI.`, arguments: [["prompt", "The prompt to start with"]], options: rootOptions.OPTIONS, commands: cliTerms.COMMANDS }
+  return { usage: `${name} [options] [command] [prompt]`, words: `${name} \u{2014} an interactive session starts by default; run answers a prompt without a terminal UI.`, arguments: [["prompt", "The prompt to start with"]], options: rootOptions.OPTIONS, commands: cliTerms.COMMANDS.filter(each => each.hidden != true).map(each => ({ term: each.term, words: each.words })) }
 }
 
 let entrypointStamped = false
@@ -257,11 +257,8 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
   return defaultAction.defaultAction(parsed.operands.at(0), parsed.given, false, argv)
 }
 
-function commanded(found: commandLine.Term, rest: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+function commanded(found: commandLine.Verb, rest: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
   const name = commandHelp.nameOf(found.term)
-  if (found.hidden != true && found.page == null && name != "acp" && name != "help" && name != "host" && commandLine.helpAsked(rest)) {
-    return commandHelp.showCommandHelp([name])
-  }
   return ended(cliList.run(name, rest, given))
 }
 

@@ -1,269 +1,134 @@
-# Installation, requirements and building from source
+# Install, update and remove Mercury
 
-Release archives install Mercury on macOS, Linux and Windows with Node 26 LTS and ripgrep bundled alongside the CLI; `git` is the only separate requirement.
+<!-- answers: how to install Mercury on macOS, Linux or Windows, how to update it, how to move from 1.1 to 2.0 and back, how to remove it, where its files are, and what to do when the command is not found. -->
+
+Mercury is one program. The installer puts it in your own user folder. It does not need administrator access, and it changes nothing outside your home folder.
 
 ## Install
 
-Release archives are available for Apple silicon and Intel Macs, Linux x64
-and arm64, and Windows x64 and arm64. Install `git` separately; each archive
-includes Node and ripgrep, so a separate Node installation is unnecessary.
-
-Choose one installation method:
+On macOS or Linux, run this line in a terminal:
 
 ```sh
-curl -fsSL https://mercury-cli.ai/install | sh     # macOS and Linux (x64 and arm64)
-irm https://mercury-cli.ai/install.ps1 | iex        # Windows (x64 and arm64), in PowerShell 7
-npm install -g mercury-tech-cli                    # npm; `bun install -g mercury-tech-cli` is the same package
-mise use -g npm:mercury-tech-cli                   # mise, through the npm package
+curl -fsSL https://mercury-cli.ai/install | sh
 ```
 
-The install addresses keep approximate script-request counts by source and UTC
-day (completed installs are not counted); the counter stores no IP address, user-agent string
-or cookie.
+On Windows, run this line in PowerShell 7 or in Windows PowerShell 5.1:
 
-Open a new terminal, or run the `export PATH=…` line the shell installer
-prints, then run `mercury --version` to check it and `mercury` from a
-repository to start your first session ([SESSIONS.md](SESSIONS.md)). On Windows PowerShell, and
-after a Homebrew, npm, bun or mise install, `mercury` works in the same
-terminal.
-
-### How the installation methods differ
-
-The shell and PowerShell installers fetch the newest release for your
-platform, check its SHA-256 against `SHA256SUMS.txt`, unpack it, and run the
-archive's own `mercury install` command.
-
-Homebrew and the npm package are each pinned to a particular release and are
-republished after a tag, so they can lag behind the newest release. The npm package, `mercury-tech-cli`,
-is a launcher that downloads its pinned release; mise installs that same
-package. `mercury install --uninstall` removes the installed release, the command
-shim, any managed profile commands and the PATH entry it added, while keeping
-your configuration, sessions and profile folders
-(also run `npm uninstall -g mercury-tech-cli` if you installed the npm launcher).
-
-Mercury's installation is user-local and does not require administrator
-access. You can safely rerun an installation command. If `mercury install`
-cannot replace a working build, Mercury puts it back. If a new version fails
-its startup check after the switch, Mercury restores the previous version
-when there is one. The message says where the install stopped and how to
-retry.
-
-### Installation paths
-
-Release versions live under the config home at `~/.mercury/versions/<version>`
-(`%USERPROFILE%\.mercury\versions` on Windows). The large files of a release
-are kept once in `~/.mercury/store`, and each version that carries one shares
-it from there where the file system can share a file, so two versions do not
-hold two copies. The store is Mercury's own: an update drops what no kept
-version uses, and `mercury install --uninstall` removes it with the versions.
-The `mercury` command is installed in `~/.local/bin` on macOS and Linux, or
-`%LOCALAPPDATA%\Mercury\bin` on Windows.
-
-`mercury install` adds the command's directory to PATH once: a guarded line
-in your shell startup file, or an entry in the Windows user PATH. A new
-terminal picks up the change automatically. Cron, a systemd unit and a
-command passed to `ssh` start no login shell and may never reach that line:
-there, call `~/.local/bin/mercury` by its full path.
-
-### Updates
-
-Use `mercury update` with any installation method.
-
-On 1.0.0-rc.1 or 1.0.0? Run the installer once (`curl -fsSL https://mercury-cli.ai/install | sh`
-on macOS and Linux, where `https://mercury-cli.ai/install.sh` serves the same script;
-on Windows, `irm https://mercury-cli.ai/install.ps1 | iex`); your settings and sessions
-stay. Every `mercury update` refusal also ends with the reinstall command for your
-installation method.
-
-For an installation made with the shell or PowerShell installer, or with
-`mercury install`, it updates Mercury in place. `--check` checks for updates,
-`--status` reports update status, and `--rollback` returns to the previous
-version, which stays on disk. Versions older than that are removed when an
-update completes, and the update names them.
-
-The npm launcher uses the same release layout as the installers and delegates
-each run to the installed release. `mercury update` therefore updates an npm
-installation in place through Mercury's own update channel.
-`npm i -g mercury-tech-cli@latest` installs and activates the package's release
-when it is newer than the installed release; it does not downgrade a newer
-installation unless you set `MERCURYCLI_PIN=1`. This also applies when using mise.
-
-`--check` reads the same releases for every installation method and tells
-you how to update yours. When an update is available, the home screen shows
-`vX.Y.Z available   mercury update` once in its bottom-right corner, and the
-chat shows the same notice until you update. Set `MERCURY_UPDATE_NOTICE=0` to
-hide both.
-
-Install and update requests read the repository's newest-release page, its
-public release list and the archives anonymously. You can run them without an account or token. If an anonymous
-request is refused, Mercury consults a signed-in GitHub CLI (`gh`).
-
-After an update, Mercury checks whether the command on your PATH points to
-the updated installation. If another installation takes precedence, or the
-updated command is missing from PATH, it explains the problem and the fix.
-`mercury health` reports the same issue.
-
-### Release verification
-
-Before unpacking a release, Mercury checks its archive against
-`SHA256SUMS.txt` and verifies the archive's own `.sig` signature against the
-Mercury release key in its compiled-in trust roster. It also requires a signed
-payload before staging the update. A rejected signature leaves the active
-installation unchanged.
-
-Use `--allow-unsigned` to accept an unsigned payload. Mercury still rejects
-unknown signing keys, malformed signing blocks and tampered contents. The
-command result and its local record both show that you allowed an unsigned
-payload.
-
-Release archives are signed. Run `mercury health` to inspect the installed release's signature.
-
-An archive without a release signature is marked unsigned. Install and update refuse it unless you pass `--allow-unsigned`.
-
-[TRUST.md](TRUST.md) explains the verification results and how to
-check an archive manually.
-[TERMINAL-RUNTIME.md](TERMINAL-RUNTIME.md) covers startup verification.
-
-### Platform notes
-
-Release archives exist for every platform listed above. Any other machine
-builds from source.
-
-Intel Mac release archives are available.
-
-## Requirements
-
-Release archives include Node 26 LTS. The launcher, `mercury install` and
-`mercury update` use that bundled runtime; `git` is the only separate
-requirement for the release itself.
-
-To build from source, you need:
-
-- **Node 26 LTS**, in the supported range `>=26.14.0 <27`. `.node-version`
-  pins the patch used for builds and included in release archives.
-- **bun 1.4.5** for the build. It is not bundled with releases.
-- **git**. On Windows, run PowerShell 7 inside Windows Terminal or the
-  VS Code terminal. See
-  [INSTALL-WINDOWS-FROM-SOURCE.md](INSTALL-WINDOWS-FROM-SOURCE.md).
-
-Launchers select Node in this order: the explicit `MERCURY_NODE` binary, the
-bundled runtime, then a compatible Node installation on PATH. If the runtime
-is missing, the launcher reports an error.
-
-### Windows shells
-
-On Windows the Bash tool runs a bash 5. One that is already installed serves
-first: Git for Windows ships one, and Mercury finds it through `git`. When
-none is installed, or the one found is older than 5 or does not start, the
-Bash tool runs the bash that rides every Windows archive: GNU bash 5.3 as the
-MSYS2 project packages it, with `ls`, `grep`, `sed`, `find` and the other
-programs a command names beside it. Git for Windows is not required.
-`MERCURY_GIT_BASH_PATH` names a `bash.exe` to use before any other. A program
-named there that does not answer as a bash is passed over, and the first Bash
-call of the session tells you once why and which shell serves instead. Name a
-`bash.exe` in `MERCURY_GIT_BASH_PATH` or unset it, then restart Mercury.
-
-Read the health check's `shell` row to see which shell is active and why: a
-bash 5 found on the machine or named by the pin, or the bash Mercury ships.
-When no bash 5 starts, a session has no shell
-tool: its first Bash call tells you once which programs were passed over and
-why. Install Git for Windows, set `MERCURY_GIT_BASH_PATH` to a `bash.exe`, or
-reinstall Mercury; then restart Mercury.
-
-On macOS and Linux the Bash tool runs the bash Mercury ships (GNU bash 5.3),
-whatever your login shell is; the system's own bash serves when that pack is
-absent or does not start.
-
-A source build without the bash pack or Git for Windows
-still starts, but the Bash tool is unavailable. The PowerShell tool remains available, and the
-`shell` diagnostic explains how to restore Bash support.
-
-## Build from source
-
-Mercury builds with bun and runs on Node 26 LTS. Install [the source-build requirements](#requirements), including bun 1.4.5:
-
-```sh
-curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.5           # macOS and Linux
-powershell -c "& ([scriptblock]::Create((irm https://bun.com/install.ps1))) -Version 1.4.5"       # Windows, in PowerShell 7
-bun --version                                      # 1.4.5
+```powershell
+irm https://mercury-cli.ai/install.ps1 | iex
 ```
 
-Then, in a clone of this repository:
+In the Windows Command Prompt, run this line:
 
-```sh
-bun run setup                      # once; bun install + the vendored packs
-bun run build.ts                   # writes dist/mercury.mjs + dist/manifest.json
-node dist/mercury.mjs --version
-node dist/mercury.mjs
-node dist/mercury.mjs health --json
+```bat
+powershell.exe -NoProfile -Command "irm https://mercury-cli.ai/install.ps1 | iex" && set "PATH=%LOCALAPPDATA%\Quicksilver\bin;%PATH%"
 ```
 
-### Terminal support
+Then open a new terminal, go to your project folder and type `mercury`. [Sessions](SESSIONS.md) tells what to do next. You can run the install line again at any time. Your settings and sessions stay.
 
-The full-screen interface needs a real TTY, but has no minimum terminal size.
-The full layout starts at 100 columns by 26 rows; smaller windows use a
-compact layout.
+These are the only install lines for Mercury 2.0.
 
-Mercury uses 24-bit colour when the terminal advertises support through
-`COLORTERM=truecolor` or is recognised as iTerm2, Ghostty, WezTerm, Kitty,
-Windows Terminal or VS Code. Over SSH or in a container those names do not
-arrive, so Mercury asks the terminal once at the start of a session and uses
-24-bit colour when it answers. Other terminals use 256 colours where `TERM`
-ends in `-256color` (Apple's Terminal on macOS 15 and earlier among them) and
-the 16 basic colours elsewhere.
+## What your computer needs
 
-The health check's Terminal color row reports the detected depth and the reason.
-Set `MERCURY_TRUECOLOR=1` for a terminal that supports true colour but does not
-advertise it, or `MERCURY_TRUECOLOR=0` to force 256 colours.
+| System | Processor |
+| --- | --- |
+| macOS | Apple silicon or Intel |
+| Linux | x64 or arm64 |
+| Windows | x64 or arm64 |
 
-### Optional components
+- The download is 350 MB to 410 MB. An installed version uses approximately 1 GB on the disk.
+- The installer for macOS and Linux uses `curl`, `tar` and `sha256sum` or `shasum`. If one is missing, it says which one and stops.
+- Mercury uses `git` for worktrees, `/diff` and the state of your branch. Install `git` separately.
+- Node, Python, the language servers and the debuggers that Mercury uses are in the download. You do not install them.
 
-`setup` fetches the bundled capability packs: PDF.js, the JSON query engine,
-pyright, debugpy, js-debug, extra grammars and the platform's Node and Python
-runtimes. It also prepares the bash pack (GNU bash 5.3): fetched on
-Windows, built on macOS with the Xcode command line tools and `patch`, and
-built on Linux inside the pinned docker image. If a download fails, or a
-build's tools are missing, that pack is skipped and the build
-and affected tools report the missing component. Running `bun install` alone
-produces a build without those packs.
+## What the installer does
 
-To build voice support, run `setup` with Rust installed. That builds
-`native/voice`. Add cmake to build `native/whisper` as well. With Rust
-installed, `setup` also builds the desktop driver addon (`native/desktop`) that
-the `Computer` tool runs through. With Rust installed,
-`setup` also builds the local embedding addon (`native/embed`,
-`bun run scripts/vendor/build-native.ts --pack embed`) and fetches the 118 MB
-BGE model (`bun run scripts/vendor/fetch-embed-models.ts --default`); without
-cargo the pack is skipped, setup says so, and Mneme memory lookup runs word
-match only.
-Every release archive carries the embedding pack built for its platform;
-on Linux and Windows the maths runs a
-vectorised kernel, so a Recall by meaning takes about a tenth of a second (a
-few hundredths on macOS, which uses Accelerate). If a native build
-lacks its tools, setup skips it and the health check reports the missing
-addon.
+1. It downloads the archive for your system from the Mercury releases on GitHub.
+2. It compares the archive with the checksum of the release. If they are different, it installs nothing.
+3. It runs `mercury install` from the archive. That command checks the signature of the release and refuses a payload that the Mercury key did not sign.
+4. It adds the folder of the command to your `PATH`. On macOS and Linux, this is one line in the startup file of your shell, for example `~/.bashrc`.
 
-The build writes only to `dist/`. Configuration and sessions live in
-`~/.mercury`, or the directory set by `MERCURY_CONFIG_DIR`, and are created on
-first run. On Windows, run `node dist\mercury.mjs` directly.
+If the folder is already on your `PATH`, the installer does not write that line. The last lines of the installer tell you what it did.
 
-### Installing a source build as a command
+To install a specified version, set `MERCURY_VERSION` before the `sh` command, for example `curl -fsSL https://mercury-cli.ai/install | MERCURY_VERSION=2.0.0 sh`.
 
-`scripts/ops/deploy-runtime.sh` publishes the build to a fresh
-`<config home>/runtime/builds/<build>` folder, with the native launcher built
-for this machine beside it (this needs a Rust toolchain, `cargo`), and points
-`runtime/current` at it (`runtime/dist` is the older name for the same link).
-`scripts/ops/deploy-launcher.sh` links `<config home>/bin/mercury` to the
-launcher in `runtime/current`. Add that directory to PATH; for zsh:
+## Where the files are
 
-```sh
-echo 'export PATH="$HOME/.mercury/bin:$PATH"' >> ~/.zshrc
+| What | macOS and Linux | Windows |
+| --- | --- | --- |
+| the `mercury` command | `~/.local/bin` | `%LOCALAPPDATA%\Quicksilver\bin` |
+| installed versions | `~/.quicksilver/versions` | `%LOCALAPPDATA%\Quicksilver\versions` |
+| settings, sign-ins, sessions | `~/.quicksilver` | `%LOCALAPPDATA%\Quicksilver` |
+
+`mercury update --status` shows the version that runs, the installed versions and these folders.
+
+## Update
+
+Run `mercury update` in a terminal. It downloads the latest release, checks it and activates it. You do not need a GitHub account. Your settings and sessions stay.
+
+- `mercury update --check` tells whether there is a new release. It installs nothing.
+- `mercury update --status` shows the versions on this computer.
+- `mercury update --rollback` goes back to the version before the last update.
+
+When a new release is out, the home screen and the chat show `v2.0.1 available` with the command `mercury update`. To hide that notice, set the environment variable `MERCURY_UPDATE_NOTICE` to `0`.
+
+A window that is open during an update continues with its old version. To move one chat to the new version, type `/restart` in it. You can also close the window and open it again.
+
+## Move from Mercury 1.1 to 2.0
+
+1. In a terminal, run `mercury update`. Version 1.1.10 then becomes 1.1.11. Version 1.1.11 moves you to 2.0.
+2. Start `mercury`. It asks `Move to the new Mercury?`.
+3. Choose one of the three answers.
+
+| Answer | What occurs |
+| --- | --- |
+| yes | Mercury downloads 2.0 and shows a progress bar. Then it closes. The next `mercury` is 2.0. |
+| later | You stay on 1.1. Mercury asks again at the next start. |
+| no | You stay on 1.1. Mercury does not ask at the start. The next `mercury update` moves you to 2.0. |
+
+This is the same if you installed 1.1 with the install script, the PowerShell script, npm or Homebrew.
+
+The first start of 2.0 copies your settings, your sign-ins, your skills, your `MERCURY.md`, your key bindings and your phone connections from 1.1. It does not change the folder of 1.1, `~/.mercury`. [Compatibility](COMPATIBILITY.md) lists what moves to 2.0.
+
+## Go back to Mercury 1.1
+
+The folder of 1.1 stays on your computer. To use 1.1 again:
+
+1. Run `mercury daemon stop`.
+2. Run `~/.mercury/versions/1.1.10/mercury install --force`.
+
+Your 1.1 sign-ins and settings are still there.
+
+## Remove Mercury
+
+On macOS or Linux, run `mercury install --uninstall`. On Windows, run this line in PowerShell:
+
+```powershell
+& "$env:LOCALAPPDATA\Quicksilver\bin\mercury.cmd" install --uninstall
 ```
 
-The command starts the build `runtime/current` names and no other. Node
-selection follows the order in [Requirements](#requirements). For a release installation, run `mercury
-install` or `mercury update`, which leave source checkouts unchanged; see
-[Updates](#updates).
+This removes the `mercury` command. It keeps the installed versions, your settings and your sessions.
 
-[AGENTS.md](../AGENTS.md) is the short build-and-run guide.
-[BUILD-NOTES.md](../BUILD-NOTES.md) covers the build in more detail.
+To remove those also:
+
+1. Run `mercury daemon stop`.
+2. Remove the command as shown before.
+3. Delete the folder `~/.quicksilver`. On Windows, the folder is `%LOCALAPPDATA%\Quicksilver`.
+
+CAUTION: If you want to keep your chats, do not delete that folder. It holds all settings, sign-ins and sessions. You cannot get them back.
+
+## When something goes wrong
+
+**`mercury: command not found`.** Open a new terminal. If the terminal still does not find the command, add its folder to your `PATH`. On macOS and Linux, the line is `export PATH="$HOME/.local/bin:$PATH"`.
+
+**A different version starts.** A second `mercury` is before this one on your `PATH`. Run `mercury update --status`: the line `stable command` shows the one that the installer made. `mercury health` also tells you about it.
+
+**`checksum mismatch`.** The download is not the file that the release lists, and nothing is installed. Run the install line again.
+
+**`install refused at verify`.** The Mercury key did not sign this payload. Your active version does not change. Download the release again. Do not use `--allow-unsigned` for a file that you did not build.
+
+**`another install/update is already running`.** Wait until the other installation stops. Then run the command again.
+
+**`GitHub could not be reached for the release listing`.** Check your network and your proxy, and run `mercury update` again. Your active version does not change.
+
+**The new version does not start.** Mercury starts each new version one time before it uses it. If that start fails, the old version stays active. You can also run the install line again.

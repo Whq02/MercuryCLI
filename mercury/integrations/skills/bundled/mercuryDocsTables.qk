@@ -1,0 +1,82 @@
+const HELP_WIDTH = 100
+const KINDS: Map<string, string> = { string: "text", integer: "whole number", number: "number", boolean: "`true` or `false`", array: "list", object: "map" }
+
+function pages(cwd: string): [string, string][] uses files, shell {
+  return [["docs/COMMANDS.md", commandsPage(cwd)], ["docs/COMMAND-LINE.md", commandLinePage()], ["docs/KEYS.md", keysPage()], ["docs/SETTINGS-REFERENCE.md", settingsPage()]]
+}
+
+function commandLine(command: commands.Command): string {
+  const hint = command.argumentHint == "" ? "" : ` ${command.argumentHint}`
+  const others = command.aliases.length == 0 ? "" : ` Other name: ${command.aliases.map(name => `\`/${name}\``).join(", ")}.`
+  const words = (command.menuDescription ?? command.description).trim()
+  return `- \`/${command.name}${hint}\`: ${words}${words.endsWith(".") ? "" : "."}${others}`
+}
+
+function commandsPage(cwd: string): string uses files, shell {
+  const offered = commands.getCommands(cwd).filter(command => !command.isHidden)
+  const own = offered.filter(command => command.source == null).sorted((a, b) => a.name.localeCompare(b.name))
+  const skills = offered.filter(command => command.source == "bundled").sorted((a, b) => a.name.localeCompare(b.name))
+  const lines = ["# Slash commands", "", "<!-- answers: every slash command this version offers: its name, its other names, what it takes and what it does. -->", "",
+    `Type a command in the composer of a chat. This list is written by Mercury ${product.MERCURY_VERSION} on this computer from the commands that it offers here.`, ""]
+  return lines.concat(own.map(command => commandLine(command)), ["", "## Skills that are commands", "", "A skill is a set of instructions for the model. You can start these with their names.", ""], skills.map(command => commandLine(command)), [""]).join("\n")
+}
+
+function fenced(title: string, text: string): string[] {
+  return [`## ${title}`, "", "```text", text.trimEnd(), "```", ""]
+}
+
+function commandLinePage(): string {
+  const name = product.binaryName()
+  let lines = ["# The command line", "", `<!-- answers: every command and option of \`${name}\` in a terminal, as \`${name} --help\` prints them. -->`, "",
+    `Mercury ${product.MERCURY_VERSION} writes this page from its own help. \`${name} help COMMAND\` prints one part of it.`, ""]
+  lines = lines.concat(fenced(name, commandHelp.page(main.rootPage(), HELP_WIDTH)))
+  for (const term of cliTerms.COMMANDS) {
+    if (term.hidden ?? false) continue
+    const verb = commandHelp.nameOf(term.term)
+    lines = lines.concat(fenced(`${name} ${verb}`, term.help(HELP_WIDTH)))
+    const group = subcommands.groupNamed(verb)
+    if (group == null) continue
+    for (const sub of group.subs) lines = lines.concat(fenced(`${name} ${verb} ${sub.name}`, subcommands.subPageText(group, sub, HELP_WIDTH)))
+  }
+  return lines.join("\n")
+}
+
+function keysPage(): string uses files {
+  const lines = ["# Keys", "", "<!-- answers: every default key: what it does and where it works, and the action name to bind it to a different key. -->", "",
+    "These are the default keys on this system. `/keys` shows the keys in effect, with your changes. `/keybindings` opens the file for your changes.", ""]
+  return lines.concat(keybindings.buildActionTable(files.system()), "", "## Where a key works", "", keybindings.buildContextTable(), "").join("\n")
+}
+
+function words(shape: Map<string, json.Value>, name: string): string {
+  const value = shape.get(name)
+  return value != null && value.kind == "string" ? value.string : ""
+}
+
+function valuesOf(shape: Map<string, json.Value>): string {
+  const listed = shape.get("enum")
+  if (listed == null || listed.kind != "list") return KINDS.get(words(shape, "type")) ?? "text or map"
+  let names: string[] = []
+  for (const one of listed.list) {
+    if (one == null || one.kind != "string") continue
+    names.push(`\`${one.string}\``)
+  }
+  return names.join(", ")
+}
+
+function settingsPage(): string {
+  let lines = ["# Every setting", "", "<!-- answers: every key of settings.json: its full name, the values it takes and what it does. -->", "",
+    `Mercury ${product.MERCURY_VERSION} writes this page from its own settings schema. [Settings](SETTINGS.md) tells where the file is and which file wins.`, "A name with a dot is a key inside a key: `engine.model` is `{\"engine\": {\"model\": \"...\"}}`.", ""]
+  let group = ""
+  for (const key of settingsSchema.SETTINGS) {
+    const shape = schemaOutput.shapeOf(key)
+    const said = words(shape, "description")
+    if (key.path == "" || key.path.startsWith("$") || words(shape, "type") == "object" && said == "") continue
+    const first = key.path.split(".")[0]
+    if (first != group) {
+      group = first
+      lines.push(...(lines[lines.length - 1] == "" ? [] : [""]), `## ${first}`, "")
+    }
+    lines.push(`- \`${key.path}\` (${valuesOf(shape)})${said == "" ? "" : `: ${said}`}`)
+  }
+  return lines.concat("").join("\n")
+}

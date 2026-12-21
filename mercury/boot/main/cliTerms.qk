@@ -1,68 +1,140 @@
-const COMMANDS: commandLine.Term[] = [
-  { term: "acp", words: "Serve an editor over the Agent Client Protocol on stdio" },
-  { term: "auth", words: "Manage authentication", page: authPage },
-  { term: "bridge <action>", words: "Install, check or remove the VS Code extension: install | status | uninstall", page: bridgePage },
-  { term: "cloud [subcommand]", words: "Run a command or an agent on a Linux computer you rent or own: mode | ci | agent | ls | logs | attach | down" },
-  { term: "daemon [subcommand]", words: "The background process that hosts your sessions and runs scheduled jobs (the daemon): run | status | stop | restart" },
-  { term: "extension-api [options]", words: "JSON operations for external programs" },
-  { term: "extensions", words: "Install extensions and manage their sources", page: extensionsPage },
-  { term: "health [options] [topic]", words: "Check the installation health: configured MCP servers are validated WITHOUT starting them; `health processes` lists Mercury's own processes as JSON" },
-  { term: "help [command...]", words: "Show help: this page, or one command's page (help mcp serve reaches a sub-command)" },
-  { term: "host [subcommand]", words: "Run a model on one of your computers: start | status | stop | restart | logs | uninstall | add | remove | recipes" },
-  { term: "image [options] <image>", words: "Render an image to the terminal", page: imagePage },
-  { term: "install [options]", words: "Install the release archive this command runs from, for your user only (a stable `{program}` command and its managed launcher shims); a build tree is refused", page: installVerb.installPage },
-  { term: "lsp", words: "Language servers: list the ones Mercury knows (the catalogue), install one", page: lspPage },
-  { term: "mcp", words: "Manage MCP servers", page: mcpPage },
-  { term: "mcp-server [options]", words: "Serve Mercury tools over MCP (stdio or authenticated HTTP)", page: mcpServerPage },
-  { term: "models [options]", words: "Print the models the signed-in accounts reach (the mercury://models reference)", page: modelsPage },
-  { term: "run [options] [prompt]", words: "Run a prompt without a terminal UI; use only in directories you trust", page: sessionDoors.runPage },
-  { term: "runner [options]", words: "Serve a session to a host over stdio (JSON-RPC 2.0, one message per line): the host sends the prompts and answers the permission asks" },
-  { term: "sessions [options]", words: "Saved sessions: list, delete", page: sessionsPage },
-  { term: "trust [options]", words: "Show what changed in this project's settings since you approved them, and approve it"},
-  { term: "tune [options] [args...]", words: "Train your own model on your own sessions", page: tuneDoor.tunePage },
-  { term: "update|upgrade [options]", words: "Update to the newest release (no GitHub sign-in needed)", page: update.updatePage },
-  { term: "usage [options]", words: "Print the usage figures the /usage screen shows, read the way the screen reads them (each signed-in provider's reader sampled once, as on open): the compact figures line as text, or the whole reading as JSON \u{2014} per sign-in the windows with used and reset, the figures and credits the provider stated, each with its source and age, and the session spend per model", page: usagePage },
-  { term: "version", words: "Print the version (the same line as --version)" },
-  { term: "pty-host", words: "", hidden: true },
-  { term: "desktop-host", words: "", hidden: true },
+const COMMANDS: commandLine.Verb[] = [
+  { term: "acp", words: "Serve an editor over the Agent Client Protocol on stdio", help: acpHelp },
+  { term: "auth", words: "Manage authentication", help: authHelp },
+  { term: "bridge <action>", words: "Install, check or remove the VS Code extension: install | status | uninstall", help: bridgeHelp },
+  { term: "cloud [subcommand]", words: "Run a command or an agent on a Linux computer you rent or own: mode | ci | agent | ls | logs | attach | down", help: cloudHelp },
+  { term: "daemon [subcommand]", words: "The background process that hosts your sessions and runs scheduled jobs (the daemon): run | status | stop | restart", help: daemonHelp },
+  { term: "extension-api [options]", words: "JSON operations for external programs", help: extensionApiHelp },
+  { term: "extensions", words: "Install extensions and manage their sources", help: extensionsHelp },
+  { term: "health [options] [topic]", words: "Check the installation health: configured MCP servers are validated WITHOUT starting them; `health processes` lists Mercury's own processes as JSON", help: healthHelp },
+  { term: "help [command...]", words: "Show help: this page, or one command's page (help mcp serve reaches a sub-command)", help: helpHelp },
+  { term: "host [subcommand]", words: "Run a model on one of your computers: start | status | stop | restart | logs | uninstall | add | remove | recipes", help: hostHelp },
+  { term: "image [options] <image>", words: "Render an image to the terminal", help: imageHelp },
+  { term: "install [options]", words: "Install the release archive this command runs from, for your user only (a stable `{program}` command and its managed launcher shims); a build tree is refused", help: installHelp },
+  { term: "lsp", words: "Language servers: list the ones Mercury knows (the catalogue), install one", help: lspHelp },
+  { term: "mcp", words: "Manage MCP servers", help: mcpHelp },
+  { term: "mcp-server [options]", words: "Serve Mercury tools over MCP (stdio or authenticated HTTP)", help: mcpServerHelp },
+  { term: "models [options]", words: "Print the models the signed-in accounts reach (the mercury://models reference)", help: modelsHelp },
+  { term: "run [options] [prompt]", words: "Run a prompt without a terminal UI; use only in directories you trust", help: runHelp },
+  { term: "runner [options]", words: "Serve a session to a host over stdio (JSON-RPC 2.0, one message per line): the host sends the prompts and answers the permission asks", help: runnerHelp },
+  { term: "sessions [options]", words: "Saved sessions: list, delete", help: sessionsHelp },
+  { term: "trust [options]", words: "Show what changed in this project's settings since you approved them, and approve it", help: trustHelp },
+  { term: "tune [options] [args...]", words: "Train your own model on your own sessions", help: tuneHelp },
+  { term: "update|upgrade [options]", words: "Update to the newest release (no GitHub sign-in needed)", help: updateHelp },
+  { term: "usage [options]", words: "Print the usage figures the /usage screen shows, read the way the screen reads them (each signed-in provider's reader sampled once, as on open): the compact figures line as text, or the whole reading as JSON \u{2014} per sign-in the windows with used and reset, the figures and credits the provider stated, each with its source and age, and the session spend per model", help: usageHelp },
+  { term: "version", words: "Print the version (the same line as --version)", help: versionHelp },
+  { term: "pty-host", words: "", hidden: true, help: hiddenHelp },
+  { term: "desktop-host", words: "", hidden: true, help: hiddenHelp },
 ]
 
-function extensionsPage(): commandLine.Page {
-  return subcommands.groupPage(extensionsCli.GROUP)
+function acpHelp(_wide: int): string {
+  return acpServer.usage()
 }
 
-function mcpPage(): commandLine.Page {
-  return subcommands.groupPage(mcp.GROUP)
+function authHelp(wide: int): string {
+  return group(auth.GROUP, wide)
 }
 
-function sessionsPage(): commandLine.Page {
-  return subcommands.groupPage(sessionsVerb.GROUP)
+function bridgeHelp(wide: int): string {
+  return alone(editorBridge.BRIDGE, wide)
 }
 
-function mcpServerPage(): commandLine.Page {
-  return subcommands.alonePage(mcpServerVerb.MCP_SERVER)
+function cloudHelp(_wide: int): string {
+  return presentation.CLOUD_HELP_TEXT
 }
 
-function modelsPage(): commandLine.Page {
-  return subcommands.alonePage(modelsVerb.MODELS)
+function daemonHelp(_wide: int): string {
+  return verbs.usage()
 }
 
-function lspPage(): commandLine.Page {
-  return subcommands.groupPage(lspVerb.GROUP)
+function extensionApiHelp(wide: int): string {
+  return alone(extensionApi.EXTENSION_API, wide)
 }
 
-function bridgePage(): commandLine.Page {
-  return subcommands.alonePage(editorBridge.BRIDGE)
+function extensionsHelp(wide: int): string {
+  return group(extensionsCli.GROUP, wide)
 }
 
-function usagePage(): commandLine.Page {
-  return subcommands.alonePage(usage.USAGE)
+function healthHelp(wide: int): string {
+  return commandHelp.page(verbActions.healthPage(), wide)
 }
 
-function authPage(): commandLine.Page {
-  return subcommands.groupPage(auth.GROUP)
+function helpHelp(wide: int): string {
+  return commandHelp.page(helpPage(), wide)
 }
 
-function imagePage(): commandLine.Page {
-  return subcommands.alonePage(verbActions.IMAGE)
+function hostHelp(_wide: int): string {
+  return hostCommand.HOST_HELP.trimEnd()
+}
+
+function imageHelp(wide: int): string {
+  return alone(verbActions.IMAGE, wide)
+}
+
+function installHelp(wide: int): string {
+  return commandHelp.page(installVerb.installPage(), wide)
+}
+
+function lspHelp(wide: int): string {
+  return group(lspVerb.GROUP, wide)
+}
+
+function mcpHelp(wide: int): string {
+  return group(mcp.GROUP, wide)
+}
+
+function mcpServerHelp(wide: int): string {
+  return alone(mcpServerVerb.MCP_SERVER, wide)
+}
+
+function modelsHelp(wide: int): string {
+  return alone(modelsVerb.MODELS, wide)
+}
+
+function runHelp(wide: int): string {
+  return commandHelp.page(sessionDoors.runPage(), wide)
+}
+
+function runnerHelp(wide: int): string {
+  return commandHelp.page(runLaunch.runnerPage(), wide)
+}
+
+function sessionsHelp(wide: int): string {
+  return group(sessionsVerb.GROUP, wide)
+}
+
+function trustHelp(wide: int): string {
+  return commandHelp.page(trustVerb.trustPage(), wide)
+}
+
+function tuneHelp(wide: int): string {
+  return commandHelp.page(tuneDoor.tunePage(), wide)
+}
+
+function updateHelp(wide: int): string {
+  return commandHelp.page(update.updatePage(), wide)
+}
+
+function usageHelp(wide: int): string {
+  return alone(usage.USAGE, wide)
+}
+
+function versionHelp(wide: int): string {
+  return alone(subcommands.VERSION, wide)
+}
+
+function hiddenHelp(_wide: int): string {
+  return ""
+}
+
+function group(of: subcommands.Group, wide: int): string {
+  return commandHelp.page(subcommands.groupPage(of), wide)
+}
+
+function alone(sub: subcommands.Sub, wide: int): string {
+  return commandHelp.page(subcommands.alonePage(sub), wide)
+}
+
+function helpPage(): commandLine.Page {
+  return { usage: `${product.binaryName()} help [command...]`, words: "Show help: this page, or one command's page (help mcp serve reaches a sub-command)", arguments: [], options: [], commands: [] }
 }
