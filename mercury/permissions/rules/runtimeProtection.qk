@@ -158,7 +158,7 @@ const DASH_OPTION = regex.compile("^-", "")
 
 type OwnProcesses = { lines: string[], names: string[] }
 
-type OwnProcessesRead = { at: int, key: string, found: OwnProcesses }
+type OwnProcessesRead = { at: clock.Awake, key: string, found: OwnProcesses }
 
 let ownProcessesRead: OwnProcessesRead | null = null
 
@@ -244,7 +244,7 @@ function ownProcesses(pids: int[]): OwnProcesses uses files, shell, clock {
   }
   const key = pids.map(pid => `${pid}`).join(",")
   const kept = ownProcessesKept()
-  const now = clock.now()
+  const now = clock.awake()
   if (kept != null && kept.key == key && now - kept.at < 2000) {
     return kept.found
   }
