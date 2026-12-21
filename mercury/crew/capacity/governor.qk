@@ -41,14 +41,9 @@ function holderLabel(req: PermitRequest): string {
   return req.lane == "foreground" ? seatWords.CHAT_HOLDER : req.lane == "background-session" ? "a crewmate" : req.lane
 }
 
-function front(queue: Waiter[]): int {
-  const foreground = queue.findIndex(waiter => waiter.req.lane == "foreground")
-  return foreground < 0 ? 0 : foreground
-}
-
 function offerNext(queue: Waiter[], room: int) {
   if (queue.length > 0 && room > 0) {
-    jobs.wake(queue[front(queue)].ticket)
+    jobs.wake(queue[0].ticket)
   }
 }
 
@@ -59,7 +54,7 @@ door function asked(req: PermitRequest, now: int): Attempt {
     }
   }
   const at = waiters.findIndex(waiter => waiter.req.callId == req.callId)
-  if (held.length >= modelLanes || waiters.length > 0 && at != front(waiters)) {
+  if (req.lane != "foreground" && (held.length >= modelLanes || waiters.length > 0 && at != 0)) {
     const ticket = jobs.signal()
     if (at < 0) {
       waiters.push({ req, enqueuedAt: now, ticket })
