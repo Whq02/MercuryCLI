@@ -23,12 +23,13 @@ function runAcpServer(): int uses files, shell, screen, network, clock, random, 
   let open: string[] = []
   for (const id of state.sessionIds()) {
     const s = state.sessionOf(id)
-    if (s != null) {
-      state.markCancelled(s.id)
-      state.resolveTurn(s.id, "cancelled", null)
-      childSession.close(s.childKey)
-      open.push(s.childKey)
+    if (s == null) {
+      continue
     }
+    state.markCancelled(s.id)
+    state.resolveTurn(s.id, "cancelled", null)
+    childSession.close(s.childKey)
+    open.push(s.childKey)
   }
   const due = clock.now() + CLOSE_WAIT_MS
   while (clock.now() < due && open.some(key => !childSession.closed(key))) {

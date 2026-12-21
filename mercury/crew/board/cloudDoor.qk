@@ -97,9 +97,10 @@ door function withinOpRate(handle: int, now: int): bool {
 
 door function timerStopped(handle: int) {
   const live = lives.get(handle)
-  if (live != null) {
-    lives.set(handle, { ...live, timer: 0 })
+  if (live == null) {
+    return
   }
+  lives.set(handle, { ...live, timer: 0 })
 }
 
 door function timerArmed(handle: int): int {

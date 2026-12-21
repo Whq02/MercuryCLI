@@ -28,9 +28,10 @@ function effortVocabularyRefusalOf(fault: dialog.Fault, sentEffort: string): Eff
   let levels: string[] = []
   for (const each of regex.all(QUOTED, listed)) {
     const level = regex.group(each, listed, 1)
-    if (level != null) {
-      levels.push(level)
+    if (level == null) {
+      continue
     }
+    levels.push(level)
   }
   return levels.length > 0 ? { refused: sentEffort, levels } : null
 }

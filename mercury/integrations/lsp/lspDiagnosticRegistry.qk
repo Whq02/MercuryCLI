@@ -420,9 +420,10 @@ function introducedSinceWrite(w: lspServerManager.World, serverName: string, fil
   let priorKeys: string[] = []
   for (const prior of baseline.prior) {
     const remapped = remapThroughWrites(prior, baseline.steps)
-    if (remapped != null) {
-      priorKeys.push(diagnosticKey(remapped))
+    if (remapped == null) {
+      continue
     }
+    priorKeys.push(diagnosticKey(remapped))
   }
   let kept: diagnosticTracking.Diagnostic[] = []
   for (const d of file.diagnostics) {

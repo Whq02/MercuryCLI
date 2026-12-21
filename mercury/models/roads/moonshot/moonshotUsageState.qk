@@ -259,9 +259,10 @@ function decodeKimiManagedUsage(body: json.Value, nowMs: int): KimiManagedUsage 
   if (usages != null && usages.kind == "map") {
     for (const key of usages.map.keys()) {
       const window = decodeWindow(usages.map.get(key), statedUsagesWindow(key))
-      if (window != null) {
-        windows.push(window)
+      if (window == null) {
+        continue
       }
+      windows.push(window)
     }
   }
   const limits = wirecore.at(body, "limits")

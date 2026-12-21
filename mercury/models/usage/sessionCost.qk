@@ -162,10 +162,11 @@ function withDerivedLimits(usage: Map<string, processState.ModelUsage>): Map<str
   let out: Map<string, processState.ModelUsage> = new Map()
   for (const model of usage.keys()) {
     const record = usage.get(model)
-    if (record != null) {
-      const limits = factsCapabilities.modelLimits(model)
-      out.set(model, { ...record, contextWindow: limits.window, maxOutputTokens: limits.output.byDefault })
+    if (record == null) {
+      continue
     }
+    const limits = factsCapabilities.modelLimits(model)
+    out.set(model, { ...record, contextWindow: limits.window, maxOutputTokens: limits.output.byDefault })
   }
   return out
 }

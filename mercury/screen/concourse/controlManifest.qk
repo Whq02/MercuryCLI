@@ -175,9 +175,10 @@ function keep(names: string[]): Key[] {
   let out: Key[] = []
   for (const name of names) {
     const found = LIST_KEYS.find(k => k.keys == name)
-    if (found != null) {
-      out.push(found)
+    if (found == null) {
+      continue
     }
+    out.push(found)
   }
   return out
 }

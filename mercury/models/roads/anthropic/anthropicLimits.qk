@@ -242,9 +242,10 @@ function scopedWeeklyPools(limits: json.Value): Map<string, RawWindow> {
       continue
     }
     const window = endpointWindow(finiteNumber(wirecore.at(row, "percent")), wordOf(wirecore.at(row, "resets_at")))
-    if (window != null) {
-      pools.set(claim, window)
+    if (window == null) {
+      continue
     }
+    pools.set(claim, window)
   }
   return pools
 }
@@ -583,9 +584,10 @@ door function adoptAnthropicObservedUsage(fact: connectorTypes.AnthropicObserved
   const bands = [fact.fiveHour, fact.sevenDay, fact.sevenDayFable, fact.sevenDayOpus, fact.sevenDaySonnet]
   for (let i = 0; i < WINDOW_CLAIMS.length; i += 1) {
     const band = bands[i]
-    if (band != null) {
-      stated.set(WINDOW_CLAIMS[i], { utilization: band.utilization, resets_at: band.resetsAt * 1.0, observedAtMs: band.observedAtMs, source: band.source })
+    if (band == null) {
+      continue
     }
+    stated.set(WINDOW_CLAIMS[i], { utilization: band.utilization, resets_at: band.resetsAt * 1.0, observedAtMs: band.observedAtMs, source: band.source })
   }
   const merged = mergeUsageWindows(rawUtilization, windowsAtMs, stated, full)
   if (!merged.moved) {

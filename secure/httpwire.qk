@@ -563,9 +563,10 @@ function headed(mut r: Response) {
     }
     for (const name of index.keys()) {
       const at = index.get(name)
-      if (at != null) {
-        r.headers.set(name, groups[at].join(", "))
+      if (at == null) {
+        continue
       }
+      r.headers.set(name, groups[at].join(", "))
     }
     r.stage = r.bare || r.code == 204 || r.code == 304 || r.declared == 0 ? END : r.chunked == 1 ? SIZE : r.declared > 0 ? FIXED : CLOSE
     r.room = LIMIT

@@ -272,9 +272,10 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   }
   for (const poster of crew.messagers()) {
     const agent = crew.agentNamed(crew.addressed(poster))
-    if (agent != null) {
-      runnerRows.taskNote(agent.id, agent.toolUseId, prompts.crewmateSentMessage(agent.description), clock.now())
+    if (agent == null) {
+      continue
     }
+    runnerRows.taskNote(agent.id, agent.toolUseId, prompts.crewmateSentMessage(agent.description), clock.now())
   }
   if (live.awaitingClaim || target == null) {
     runnerRows.settled("failed", project.outcomeError(live.awaitingClaim ? "no session is claimed on this runner" : "no model is set on this runner", "load"), clock.now(), crew.working())

@@ -110,9 +110,10 @@ function buildAtlas(bindings: keysTypes.ParsedBinding[], defaultCount: int, syst
         continue
       }
       const sibling = list.find(e => !(e.chord == mine.chord && e.action == mine.action))
-      if (sibling != null) {
-        rows[r] = { ...row, collidesWith: { chord: sibling.chord, action: sibling.action } }
+      if (sibling == null) {
+        continue
       }
+      rows[r] = { ...row, collidesWith: { chord: sibling.chord, action: sibling.action } }
     }
   }
   for (const meta of actionGraph.ACTION_GRAPH) {

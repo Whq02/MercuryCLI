@@ -160,9 +160,10 @@ function fetchOpenaiLiveModels(sourceKind: OpenaiAccountSourceKind, now: int): L
   let models: OpenaiLiveModel[] = []
   for (const raw of data != null && data.kind == "list" ? data.list : wirecore.list(body, "models")) {
     const decoded = decodeLiveModel(raw)
-    if (decoded != null) {
-      models.push(decoded)
+    if (decoded == null) {
+      continue
     }
+    models.push(decoded)
   }
   return { models, error: "" }
 }
@@ -301,9 +302,10 @@ function qualifiedGptCandidates(sourceKind: OpenaiAccountSourceKind): GptCandida
   let out: GptCandidate[] = []
   for (const model of snapshot.models) {
     const candidate = evaluateGptCandidate(model.id, sourceKind).candidate
-    if (candidate != null) {
-      out.push(candidate)
+    if (candidate == null) {
+      continue
     }
+    out.push(candidate)
   }
   return out.sorted((a, b) => a.unparsed != b.unparsed ? (a.unparsed ? 1 : -1) : (a.live.priority ?? 2147483647) - (b.live.priority ?? 2147483647))
 }

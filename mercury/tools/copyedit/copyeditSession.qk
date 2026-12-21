@@ -230,9 +230,10 @@ function copyeditOn(): bool uses files, shell {
 function closeCopyeditEngine() uses files, shell, clock, random, screen {
   const was = openNow()
   keepOpen(null)
-  if (was != null) {
-    copyeditHost.hostStop()
+  if (was == null) {
+    return
   }
+  copyeditHost.hostStop()
 }
 
 function claimTurn() uses clock {

@@ -942,9 +942,10 @@ function fileOf(link: json.Value): string uses files {
 function startOf(link: json.Value): workspaceEditApply.Position {
   for (const key of ["targetSelectionRange", "range", "targetRange"]) {
     const range = wirecore.at(link, key)
-    if (range != null) {
-      return workspaceEditApply.position(wirecore.at(range, "start"))
+    if (range == null) {
+      continue
     }
+    return workspaceEditApply.position(wirecore.at(range, "start"))
   }
   return { line: 0, character: 0 }
 }

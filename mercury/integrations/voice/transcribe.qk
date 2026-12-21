@@ -243,7 +243,10 @@ door function liveWords(id: int): LiveWords | null {
 
 door function cancelStream(id: int) uses shell {
   const stream = takeStream(id)
-  if (stream != null) { transcriberEngine.discard(stream.recorder) }
+  if (stream == null) {
+    return
+  }
+  transcriberEngine.discard(stream.recorder)
 }
 
 door function takeStream(id: int): Stream | null {

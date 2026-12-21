@@ -552,9 +552,10 @@ function makersOf(jobs: string[]): sessionJobName.SessionJobMaker[] {
   let makers: sessionJobName.SessionJobMaker[] = []
   for (const job of jobs) {
     const maker = sessionJobName.sessionJobMaker(job)
-    if (maker != null) {
-      makers.push(maker)
+    if (maker == null) {
+      continue
     }
+    makers.push(maker)
   }
   return makers
 }
@@ -693,9 +694,10 @@ function callerSessionId(): string | null uses files, shell, clock {
     let holders: concurrentSessions.SessionStart[] = []
     for (const job of jobs.names) {
       const recorded = concurrentSessions.recordedSessionStart(sessionJobName.sessionOfJob(job) ?? 0)
-      if (recorded != null) {
-        holders.push(recorded)
+      if (recorded == null) {
+        continue
       }
+      holders.push(recorded)
     }
     return holders.sorted((a, b) => b.startedAt - a.startedAt).at(0)?.sessionId
   }
@@ -731,9 +733,10 @@ function hostRefusal(host: PeerProcess): string | null uses files, shell, clock 
     return read.unread
   }
   for (const forebear of read.rows) {
-    if (forebear.words != null) {
-      return `it runs under another Mercury command, process ${forebear.pid}`
+    if (forebear.words == null) {
+      continue
     }
+    return `it runs under another Mercury command, process ${forebear.pid}`
   }
   return null
 }

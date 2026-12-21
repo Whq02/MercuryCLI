@@ -67,9 +67,10 @@ function getToolResultPath(id: string, isJson: bool): string | null uses files, 
 
 function ensureToolResultsDir() uses files, shell, random {
   const dir = getToolResultsDir()
-  if (dir != null) {
-    folders.make(dir) catch {}
+  if (dir == null) {
+    return
   }
+  folders.make(dir) catch {}
 }
 
 function buildPersistedPreview(content: string, filepath: string, maxChars: int, outputBytes: int): Persisted {

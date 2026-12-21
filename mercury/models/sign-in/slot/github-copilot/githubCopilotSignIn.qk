@@ -216,9 +216,10 @@ function list(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.SignInMo
   let models: slotSignIn.SignInModel[] = []
   for (const row of listed.rows) {
     const model = modelOf(row)
-    if (model != null) {
-      models.push(model)
+    if (model == null) {
+      continue
     }
+    models.push(model)
   }
   return models
 }

@@ -55,7 +55,8 @@ function keepSessionJob(name: string | null) uses files, shell {
     return
   }
   const opened = windowsJobs.jobOpen(name).job
-  if (opened != null) {
-    windowsJobs.jobAwaitAlone(opened)
+  if (opened == null) {
+    return
   }
+  windowsJobs.jobAwaitAlone(opened)
 }

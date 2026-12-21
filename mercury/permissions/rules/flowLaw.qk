@@ -570,9 +570,10 @@ function gitAliases(args: string[], scan: Scan): Map<string, string[]> {
 function outsideAsk(verb: string, operands: string[], scan: Scan, shown: string[]): flowAsk.FlowAsk | null uses files, shell, random {
   for (const operand of operands) {
     const outside = outsidePath(operand, scan)
-    if (outside != null) {
-      return { item: 4, subject: cut(shown.join(" "), 60), why: `${verb} ${outside}, outside the project` }
+    if (outside == null) {
+      continue
     }
+    return { item: 4, subject: cut(shown.join(" "), 60), why: `${verb} ${outside}, outside the project` }
   }
   return null
 }
@@ -818,9 +819,10 @@ function inside(mut scan: Scan, script: string) uses files, shell, random {
   scanReading(script, scan.cwd, nested, true, false)
   scan.asks = nested.asks
   scan.cwd = nested.cwd
-  if (scan.aliases != null) {
-    scan.aliases = nested.aliases
+  if (scan.aliases == null) {
+    return
   }
+  scan.aliases = nested.aliases
 }
 
 function checkCommand(argv: string[], mut scan: Scan, text: string, recurse: bool, shown: string[]) uses files, shell, random {
@@ -920,9 +922,10 @@ function checkCommand(argv: string[], mut scan: Scan, text: string, recurse: boo
     return
   }
   const outside = writeTargetsAsk(name, args, scan, shown)
-  if (outside != null) {
-    note(scan, text, outside)
+  if (outside == null) {
+    return
   }
+  note(scan, text, outside)
 }
 
 function checkRedirect(op: string, target: string, mut scan: Scan, shown: string) uses files, shell, random {
@@ -936,9 +939,10 @@ function checkRedirect(op: string, target: string, mut scan: Scan, shown: string
     return
   }
   const outside = outsidePath(target, scan)
-  if (outside != null) {
-    scan.asks.push({ item: 4, subject: cut(shown, 60), why: `it writes ${outside}, outside the project` })
+  if (outside == null) {
+    return
   }
+  scan.asks.push({ item: 4, subject: cut(shown, 60), why: `it writes ${outside}, outside the project` })
 }
 
 function scanTokens(text: string, mut scan: Scan) uses files, shell, random {
@@ -1219,10 +1223,11 @@ function deletedWords(commands: reading.ReadCommand[], simple: reading.ReadComma
       words.push(word)
     }
     const printed = scripts.printedBy(commands, source)
-    if (printed != null) {
-      for (const word of regex.split(SPACES, printed)) {
-        words.push(word)
-      }
+    if (printed == null) {
+      continue
+    }
+    for (const word of regex.split(SPACES, printed)) {
+      words.push(word)
     }
   }
   return words.filter(word => word != "" && !word.startsWith("-") && !word.includes(reading.UNREAD_PART))
@@ -1247,9 +1252,10 @@ function scanReading(command: string, cwd: string | null, mut scan: Scan, nested
       addPlace(gathered, place)
     }
     for (const one of read.commands) {
-      if (one.cwd != null) {
-        addPlace(gathered, one.cwd)
+      if (one.cwd == null) {
+        continue
       }
+      addPlace(gathered, one.cwd)
     }
     places = gathered.slice(0, 8)
   }
@@ -1301,10 +1307,11 @@ function scanReading(command: string, cwd: string | null, mut scan: Scan, nested
           const words = deletedWords(read.commands, simple, sources, fed)
           for (const source of sources.length > 0 ? sources : [index]) {
             const ask = outsideAsk("it deletes", words, { ...here, cwd: at == 0 ? (read.commands[source].cwd ?? here.cwd) : here.cwd }, [cut(around, 60)])
-            if (ask != null) {
-              note(scan, around, ask)
-              break
+            if (ask == null) {
+              continue
             }
+            note(scan, around, ask)
+            break
           }
         }
         let flag = -1

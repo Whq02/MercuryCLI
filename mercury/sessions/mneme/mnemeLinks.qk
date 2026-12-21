@@ -65,9 +65,10 @@ function flowedUsage(docs: mnemeTopicDocs.MnemeTopicDoc[], usage: Map<string, mn
             }
           }
           const earlier = supersedesOf.get(seq)
-          if (earlier != null) {
-            queue.push(...mnemeFootnotes.expandSeqRange(earlier))
+          if (earlier == null) {
+            continue
           }
+          queue.push(...mnemeFootnotes.expandSeqRange(earlier))
         }
         if (count != (own?.count ?? 0) || last != (own?.last ?? "")) {
           out.set(`${entry.seq}`, { last, count })

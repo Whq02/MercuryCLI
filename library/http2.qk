@@ -399,11 +399,12 @@ function taken(mut c: Conn, kind: int, flags: int, stream: int, payload: int[]) 
       if (key == 4) {
         for (const id of c.streams.keys()) {
           const s = c.streams.get(id)
-          if (s != null) {
-            let kept = s
-            kept.window += value - c.initial
-            c.streams.set(id, kept)
+          if (s == null) {
+            continue
           }
+          let kept = s
+          kept.window += value - c.initial
+          c.streams.set(id, kept)
         }
         c.initial = value
       } else if (key == 5 && value >= FRAME) {

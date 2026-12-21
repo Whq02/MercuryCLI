@@ -82,9 +82,10 @@ function geminiPlanSessionWindows(figures: providerUsage.UsageFigureView[], sess
   const shown = active == null ? view.used : [active, ...view.used]
   for (const figure of shown) {
     const meter = geminiPlanQuotaMeter(figure)
-    if (meter != null) {
-      windows.push(meter.window)
+    if (meter == null) {
+      continue
     }
+    windows.push(meter.window)
   }
   return windows
 }

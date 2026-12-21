@@ -24,7 +24,10 @@ function toolsWithheldByDeny(context: permissions.ToolPermissionContext): Withhe
   if (candidates.length == 0) return out
   for (const t of all()) {
     const rule = denied(t, candidates)
-    if (rule != null) out.push({ tool: t.name, rule })
+    if (rule == null) {
+      continue
+    }
+    out.push({ tool: t.name, rule })
   }
   return out
 }

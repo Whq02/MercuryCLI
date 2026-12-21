@@ -1121,10 +1121,11 @@ function birthLanded(mut b: Board, launched: launchControls.Launched, split: boo
 
 function seatWaitLanded(mut b: Board, now: int) uses files, shell, network, clock, random, screen, secrets {
   const born = bornSession.seatWaitLanded()
-  if (born != null) {
-    const split = splitFrameStands()
-    birthLanded(b, launchControls.landed(born, split), split, now)
+  if (born == null) {
+    return
   }
+  const split = splitFrameStands()
+  birthLanded(b, launchControls.landed(born, split), split, now)
 }
 
 function openRecord(mut b: Board, record: string, dir: string) {
@@ -2491,9 +2492,10 @@ function reopenedPicker(mut b: Board) uses files, shell, clock, random, screen, 
     return
   }
   const row = sessionRowsOf(boardGroups(b)).find(r => r.sessionId == picker.sessionId)
-  if (row != null) {
-    openSessionPick(b, row)
+  if (row == null) {
+    return
   }
+  openSessionPick(b, row)
 }
 
 function warm(chatPresent: bool) uses files, shell, clock, random, screen, secrets {
@@ -2635,10 +2637,11 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       if (b.liveDraft.text != draftBefore || b.markedIds.join("\n") != marksBefore) {
         b.broadcastArmed = false
       }
-      if (b.landing != null) {
-        keyCarry.keep(found.slice(i + 1))
-        break
+      if (b.landing == null) {
+        continue
       }
+      keyCarry.keep(found.slice(i + 1))
+      break
     }
     if (b.landing != null) {
       break

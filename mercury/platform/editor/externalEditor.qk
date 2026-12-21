@@ -82,9 +82,10 @@ function editorDisplayName(editor: string | null): string uses files {
   }
   for (const token of candidates) {
     const known = EDITOR_DISPLAY_NAMES.get(editorBaseName(token))
-    if (known != null) {
-      return known
+    if (known == null) {
+      continue
     }
+    return known
   }
   const base = editorBaseName(tokens.length > 0 ? tokens[0] : trimmed)
   if (base == "") {
@@ -139,9 +140,10 @@ function getExternalEditor(): string | null uses files, shell {
     return WINDOWS_DEFAULT_EDITOR
   }
   for (const candidate of EDITOR_CANDIDATES) {
-    if (which.whichSync(candidate) != null) {
-      return candidate
+    if (which.whichSync(candidate) == null) {
+      continue
     }
+    return candidate
   }
   return null
 }

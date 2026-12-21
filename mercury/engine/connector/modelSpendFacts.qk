@@ -4,9 +4,10 @@ function modelSpendRowsOf(usage: Map<string, processState.ModelUsage>, unpriced:
   let rows: ModelSpendRowV1[] = []
   for (const model of usage.keys()) {
     const record = usage.get(model)
-    if (record != null) {
-      rows.push({ model, workload, sentOn, inputTokens: record.inputTokens, outputTokens: record.outputTokens, cacheReadInputTokens: record.cacheReadInputTokens, cacheCreationInputTokens: record.cacheCreationInputTokens, costUSD: record.costUSD, unpricedTurns: unpriced.get(model) ?? 0, lastUsedAtMs: record.lastUsedAtMs })
+    if (record == null) {
+      continue
     }
+    rows.push({ model, workload, sentOn, inputTokens: record.inputTokens, outputTokens: record.outputTokens, cacheReadInputTokens: record.cacheReadInputTokens, cacheCreationInputTokens: record.cacheCreationInputTokens, costUSD: record.costUSD, unpricedTurns: unpriced.get(model) ?? 0, lastUsedAtMs: record.lastUsedAtMs })
   }
   for (const model of unpriced.keys()) {
     const turns = unpriced.get(model) ?? 0

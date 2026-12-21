@@ -147,9 +147,10 @@ function buildVitalsModel(input: VitalsInput): VitalsModel {
   }
   function creditsOf(source: providerUsage.ActiveSourceUsage, key: string) {
     const credits = providerUsage.usageCreditsLine(source.credits, now)
-    if (credits != null) {
-      wrapped(key, credits, tok.textMuted)
+    if (credits == null) {
+      return
     }
+    wrapped(key, credits, tok.textMuted)
   }
   const usageEmpty = usage.shape != "api-spend" && !anyLive(usage)
   const geminiWindows = usage.provider == "gemini" ? geminiPlanQuota.geminiPlanSessionWindows(usage.figures ?? [], { model: input.sessionModel, effort: input.sessionEffort, usedModels: geminiPlanQuota.geminiLaneModelsByLastUse() }) : []
@@ -283,9 +284,10 @@ function buildVitalsModel(input: VitalsInput): VitalsModel {
   for (const section of kept) {
     for (const spec of section.rows) {
       const row = rowOf(spec)
-      if (row != null) {
-        rows.push(row)
+      if (row == null) {
+        continue
       }
+      rows.push(row)
     }
   }
   return {

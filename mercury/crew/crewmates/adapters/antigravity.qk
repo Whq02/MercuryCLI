@@ -44,9 +44,10 @@ door function stateOf(gid: int): SeatState | null {
 
 door function bound(gid: int, seatId: string, agentId: string) {
   const found = seats.get(gid)
-  if (found != null) {
-    seats.set(gid, { ...found, seatId, agentId })
+  if (found == null) {
+    return
   }
+  seats.set(gid, { ...found, seatId, agentId })
 }
 
 door function genBumped(gid: int): int {
@@ -60,16 +61,18 @@ door function genBumped(gid: int): int {
 
 door function connected(gid: int, client: agyClient.AgyClient, sessionId: string, config: agyClient.AgyConfig) {
   const found = seats.get(gid)
-  if (found != null) {
-    seats.set(gid, { ...found, client, sessionId, config })
+  if (found == null) {
+    return
   }
+  seats.set(gid, { ...found, client, sessionId, config })
 }
 
 door function configDropped(gid: int) {
   const found = seats.get(gid)
-  if (found != null) {
-    seats.set(gid, { ...found, config: null })
+  if (found == null) {
+    return
   }
+  seats.set(gid, { ...found, config: null })
 }
 
 door function exitedAt(gid: int, g: int): SeatTurn | null {
@@ -83,9 +86,10 @@ door function exitedAt(gid: int, g: int): SeatTurn | null {
 
 door function detached(gid: int) {
   const found = seats.get(gid)
-  if (found != null) {
-    seats.set(gid, { ...found, gen: found.gen + 1, client: null, sessionId: null, config: null })
+  if (found == null) {
+    return
   }
+  seats.set(gid, { ...found, gen: found.gen + 1, client: null, sessionId: null, config: null })
 }
 
 door function nextEvent(gid: int): int {
@@ -200,9 +204,10 @@ function settle(gid: int, turnId: int, status: "completed" | "cancelled" | "fail
   }
   const reply = acpProfile.replyFieldsOf(state.seatId ?? ADAPTER_KIND, turn)
   const seatId = state.seatId
-  if (seatId != null) {
-    seatBridge.seatTurnSettled(acpProfile.settlementOf(seatId, turn, status, stopReason, reason, reply, clock.now()))
+  if (seatId == null) {
+    return
   }
+  seatBridge.seatTurnSettled(acpProfile.settlementOf(seatId, turn, status, stopReason, reason, reply, clock.now()))
 }
 
 function onUpdate(gid: int, g: int, sid: string, update: json.Value) uses files, shell, screen, network, clock, random, secrets {
@@ -220,13 +225,14 @@ function onUpdate(gid: int, g: int, sid: string, update: json.Value) uses files,
   }
   const seq = nextEvent(gid)
   const seatId = state.seatId
-  if (seatId != null) {
-    let payload: Map<string, json.Value> = new Map()
-    payload.set("sessionId", { kind: "string", string: sid })
-    payload.set("update", update)
-    seatBridge.seatEvent(seatId, { sourceEventId: `session/update-${seq}`, kind: "session/update", payload: { kind: "map", map: payload }, atMs: clock.now() }) catch (e: files.Denied | files.NotFound) {
-      note(`[crew/antigravity] activity not kept: ${e.kind}`)
-    }
+  if (seatId == null) {
+    return
+  }
+  let payload: Map<string, json.Value> = new Map()
+  payload.set("sessionId", { kind: "string", string: sid })
+  payload.set("update", update)
+  seatBridge.seatEvent(seatId, { sourceEventId: `session/update-${seq}`, kind: "session/update", payload: { kind: "map", map: payload }, atMs: clock.now() }) catch (e: files.Denied | files.NotFound) {
+    note(`[crew/antigravity] activity not kept: ${e.kind}`)
   }
 }
 
@@ -301,10 +307,11 @@ function onExit(gid: int, g: int, code: int | null, reason: string | null) uses 
     settle(gid, held.turn.turnId, "exited", null, reason ?? `agy exited (code ${code == null ? "null" : `${code}`})`)
   }
   const seatId = before.seatId
-  if (seatId != null) {
-    seatBridge.seatLifecycle(seatId, "exited") catch (e: files.Denied | files.NotFound) {
-      note(`[crew/antigravity] seat lifecycle not kept: ${e.kind}`)
-    }
+  if (seatId == null) {
+    return
+  }
+  seatBridge.seatLifecycle(seatId, "exited") catch (e: files.Denied | files.NotFound) {
+    note(`[crew/antigravity] seat lifecycle not kept: ${e.kind}`)
   }
 }
 

@@ -189,13 +189,14 @@ function popupWords(mut w: sessionShapes.World, t: int, since: int): resultText.
     if (at.p >= 0 && w.holds[at.h].pages[at.p].kit.firstRequestUnarmed) {
       notes.push(firstRequestWords(w, kept))
     }
-    if (carried != null) {
-      for (const line of carried.failures) {
-        notes.push(browserActionText.tabNote(w.tabs[kept].tab, line))
-      }
-      for (const line of carried.notes) {
-        notes.push(browserActionText.tabNote(w.tabs[kept].tab, line))
-      }
+    if (carried == null) {
+      continue
+    }
+    for (const line of carried.failures) {
+      notes.push(browserActionText.tabNote(w.tabs[kept].tab, line))
+    }
+    for (const line of carried.notes) {
+      notes.push(browserActionText.tabNote(w.tabs[kept].tab, line))
     }
   }
   let out = webResultText.raw("")

@@ -153,7 +153,10 @@ function run(hello: Hello, pointFile: string) uses files, shell, screen, clock f
   const view = state.point
   if (view != null) { pilotSignal.attached(view, false) }
   pilotSignal.close(view)
-  if (failure != null) { fail failure }
+  if (failure == null) {
+    return
+  }
+  fail failure
 }
 
 function start(pointFile: string): int uses files, shell, screen, clock {

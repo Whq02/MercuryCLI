@@ -401,9 +401,10 @@ function listTasks(taskListId: string): Task[] uses files, shell fails TaskStore
   let tasks: Task[] = []
   for (const id of ids) {
     const task = getTask(taskListId, id, epoch)
-    if (task != null) {
-      tasks.push(task)
+    if (task == null) {
+      continue
     }
+    tasks.push(task)
   }
   return tasks
 }

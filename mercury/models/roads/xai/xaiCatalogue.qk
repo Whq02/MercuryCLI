@@ -20,9 +20,10 @@ function proxyEfforts(value: json.Value): string[] | null {
   let out: string[] = []
   for (const row of value.list) {
     const id = catalogueBody.str(wirecore.at(row, "id"))
-    if (id != null) {
-      out.push(id)
+    if (id == null) {
+      continue
     }
+    out.push(id)
   }
   return out
 }

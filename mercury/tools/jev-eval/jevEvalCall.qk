@@ -108,9 +108,10 @@ function filePaths(given: json.Value): string[] {
   if (evidence != null && evidence.kind == "list") {
     for (const item of evidence.list) {
       const file = jevEvalEvidence.fileOf(item)
-      if (file != null) {
-        out.push(jevEvalEvidence.stringField(file, "path"))
+      if (file == null) {
+        continue
       }
+      out.push(jevEvalEvidence.stringField(file, "path"))
     }
   }
   return out

@@ -156,9 +156,10 @@ function waitingNoted(ports: foldContracts.FoldPorts, worktreePath: string, wait
     return
   }
   const seat = ports.seat
-  if (seat != null) {
-    seatWaits(seat, words)
+  if (seat == null) {
+    return
   }
+  seatWaits(seat, words)
 }
 
 function foldLeftIn(worktreePath: string, verdict: foldContracts.FoldVerdict): foldCapture.Left | null uses files, shell, random {

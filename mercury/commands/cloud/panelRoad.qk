@@ -456,9 +456,10 @@ function chooseMachine(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, initi
       continue
     }
     const cap = usd(typed(ask, "cloud-cap", "Compute cap for one run, in USD", `Modal bills ${money(hostCosts.modalComputeRate())}/hr for the sandbox. Mercury turns the cap into a lifetime set when the sandbox is made, so Modal stops it even with this computer off. A volume and network are outside it.`, "1") ?? "")
-    if (cap != null) {
-      return { target: "modal", capUsd: cap }
+    if (cap == null) {
+      continue
     }
+    return { target: "modal", capUsd: cap }
   }
   return null
 }
@@ -726,9 +727,10 @@ door function agentStarted(args: string[], repo: string, ask: llmHost.LlmHostAsk
 
 door function agentLeased(run: int, runner: string) {
   const held = launches.get(run)
-  if (held != null) {
-    launches.set(run, { ...held, runner })
+  if (held == null) {
+    return
   }
+  launches.set(run, { ...held, runner })
 }
 
 door function agentFinished(run: int, tail: string): string {

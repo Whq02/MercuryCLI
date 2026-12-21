@@ -24,9 +24,10 @@ function scalar(): int[] uses random {
 function sign(secret: int[], digest: int[]): int[] uses random {
   while (true) {
     const made = signed(secret, digest, scalar())
-    if (made != null) {
-      return made
+    if (made == null) {
+      continue
     }
+    return made
   }
   return []
 }

@@ -176,9 +176,10 @@ function resumeFoldNotice(now: int) {
     chat.toast({ key: "resume-run-fold", text: `${notice.interruptedTools} tool call(s) interrupted \u{2014} /run for details`, priority: "high", timeoutMs: 60000 }, now)
   }
   const blocker = notice.blocker
-  if (blocker != null) {
-    chat.toast({ key: "resume-run-blocker", text: `${blocker.description} \u{2014} ${blocker.resumeCondition}`, priority: "high", timeoutMs: 60000 }, now)
+  if (blocker == null) {
+    return
   }
+  chat.toast({ key: "resume-run-blocker", text: `${blocker.description} \u{2014} ${blocker.resumeCondition}`, priority: "high", timeoutMs: 60000 }, now)
 }
 
 function worktreeTip(now: int) {

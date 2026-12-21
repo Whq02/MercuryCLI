@@ -69,9 +69,10 @@ function toolsWithheld(): healthReport.CheckResult uses files, shell {
   let remedies: string[] = []
   for (const w of list) {
     const remedy = w.remedy
-    if (remedy != null) {
-      remedies.push(`${w.tool}: ${remedy}`)
+    if (remedy == null) {
+      continue
     }
+    remedies.push(`${w.tool}: ${remedy}`)
   }
   const detail = list.map(w => `${w.tool} \u{2014} needs ${w.dependency}: ${w.why}`).join("\n")
   return remedies.length > 0 ? { status: "info", evidence: withheldToolsLine(list), detail, fix: remedies.join(itemGap.GAP) } : { status: "info", evidence: withheldToolsLine(list), detail }

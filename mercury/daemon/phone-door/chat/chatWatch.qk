@@ -180,9 +180,10 @@ function burst(mut chat: OpenChat, mut sights: Map<string, Sight>, watcher: Watc
 function windowFields(start: chatLog.WindowStart, mut out: Map<string, json.Value>) {
   out.set("first", { kind: "int", int: start.first })
   const within = start.within
-  if (within != null) {
-    out.set("within", { kind: "map", map: { turn: jsonvalue.text(within.turn), n: { kind: "int", int: within.n }, at: jsonvalue.text(within.at) } })
+  if (within == null) {
+    return
   }
+  out.set("within", { kind: "map", map: { turn: jsonvalue.text(within.turn), n: { kind: "int", int: within.n }, at: jsonvalue.text(within.at) } })
 }
 
 function unfinished(open: OpenChat, watcher: Watcher): bool {
@@ -260,15 +261,16 @@ function leave(mut chats: Map<string, OpenChat>, mut watching: Map<int, string>,
   }
   watching.delete(from)
   const held = chats.get(id)
-  if (held != null) {
-    let chat: OpenChat = held
-    chat.watchers.delete(from)
-    if (chat.watchers.size == 0) {
-      chat.tail = null
-      chat.tailStat = null
-    }
-    chats.set(id, chat)
+  if (held == null) {
+    return
   }
+  let chat: OpenChat = held
+  chat.watchers.delete(from)
+  if (chat.watchers.size == 0) {
+    chat.tail = null
+    chat.tailStat = null
+  }
+  chats.set(id, chat)
 }
 
 door function unwatchSocket(from: int) {
@@ -308,7 +310,10 @@ function waitingIn(chat: OpenChat): string[] uses files, shell {
   let lines: string[] = []
   for (const line of facts?.queue ?? []) {
     const uuid = line.uuid
-    if (uuid != null) lines.push(chatEntries.lineIdOf(chat.name.session, uuid))
+    if (uuid == null) {
+      continue
+    }
+    lines.push(chatEntries.lineIdOf(chat.name.session, uuid))
   }
   return lines
 }

@@ -149,10 +149,11 @@ function daemonVerbBornAt(): Map<string, int> {
   let out: Map<string, int> = new Map()
   for (const row of born) {
     const face = row.daemon
-    if (face != null) {
-      const action = face.action
-      out.set(action != null ? `${face.op}/${action}` : face.op, face.bornAt ?? 0)
+    if (face == null) {
+      continue
     }
+    const action = face.action
+    out.set(action != null ? `${face.op}/${action}` : face.op, face.bornAt ?? 0)
   }
   return out
 }

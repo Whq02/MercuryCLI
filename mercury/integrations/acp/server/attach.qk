@@ -232,9 +232,10 @@ function onElicitationComplete(key: string, _server: string, elicitationId: stri
 
 function copied(from: json.Value, key: string, to: string, mut out: Map<string, json.Value>) {
   const value = wirecore.at(from, key)
-  if (value != null) {
-    out.set(to, value)
+  if (value == null) {
+    return
   }
+  out.set(to, value)
 }
 
 function onEditorDoor(key: string, p: int, requestId: int, method: string, params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {

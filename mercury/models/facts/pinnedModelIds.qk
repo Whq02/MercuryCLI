@@ -39,9 +39,10 @@ function applyOverrides(base: Map<string, string>): Map<string, string> uses fil
   }
   for (const [canonicalId, overrideId] of overrides) {
     const key = builtInModelTable.canonicalIdToKey(canonicalId)
-    if (key != null) {
-      result.set(key ?? "", overrideId)
+    if (key == null) {
+      continue
     }
+    result.set(key ?? "", overrideId)
   }
   return result
 }

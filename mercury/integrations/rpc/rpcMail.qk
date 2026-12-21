@@ -23,10 +23,11 @@ door function post(actor: string, owner: string, body: string): int {
 
 door function nudge(actor: string) {
   const ticket = idle.get(actor)
-  if (ticket != null) {
-    idle.delete(actor)
-    jobs.wake(ticket)
+  if (ticket == null) {
+    return
   }
+  idle.delete(actor)
+  jobs.wake(ticket)
 }
 
 door function watch(actor: string): int {
@@ -56,10 +57,11 @@ door function take(actor: string): Letter | null {
 door function answer(serial: int, body: string) {
   replies.set(serial, body)
   const ticket = waiting.get(serial)
-  if (ticket != null) {
-    waiting.delete(serial)
-    jobs.wake(ticket)
+  if (ticket == null) {
+    return
   }
+  waiting.delete(serial)
+  jobs.wake(ticket)
 }
 
 door function watchReply(serial: int): int {

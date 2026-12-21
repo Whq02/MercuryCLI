@@ -180,9 +180,10 @@ function mapNotebookCells(cells: readSchema.NotebookCell[]): Blocks {
         texts.push(`\n${text}`)
       }
       const image = output.image
-      if (image != null) {
-        images.push(image)
+      if (image == null) {
+        continue
       }
+      images.push(image)
     }
   }
   return { text: texts.join("\n"), images }

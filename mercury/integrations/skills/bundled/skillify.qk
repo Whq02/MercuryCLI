@@ -12,7 +12,10 @@ function collectUserMessages(history: dialog.Turn[]): string {
   let texts: string[] = []
   for (const turn of history) {
     const text = operatorTurns.operatorText(turn)
-    if (text != null) texts.push(text)
+    if (text == null) {
+      continue
+    }
+    texts.push(text)
   }
   return texts.join(MESSAGE_SEPARATOR)
 }

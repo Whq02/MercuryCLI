@@ -234,9 +234,10 @@ function validateInput(name: string, given: Input, cwd: string): tool.Validation
   }
   for (const p of candidates) {
     const refusal = filesPath.controlCharacterPathRefusal(p)
-    if (refusal != null) {
-      return refusal
+    if (refusal == null) {
+      continue
     }
+    return refusal
   }
   if (name == "LspRead") {
     const error = readArgumentError(input)

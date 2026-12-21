@@ -166,9 +166,10 @@ function chooseBehind(ordered: Point[], points: Map<string, Point>, fenceAt: int
   for (let index = behind; tail.length > 1 && index < ordered.length; index += 1) {
     const point = ordered[index]
     const parent: Point | null = late.has(point.id) ? null : above(points, relinks, point)
-    if (parent != null) {
-      tail = tail.filter(id => id != parent.id)
+    if (parent == null) {
+      continue
     }
+    tail = tail.filter(id => id != parent.id)
   }
   let end = turn
   for (const id of tail) {

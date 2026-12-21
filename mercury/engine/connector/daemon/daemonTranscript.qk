@@ -313,9 +313,10 @@ function issuedAtMs(s: State, ids: string[]): Map<string, int> {
   let out: Map<string, int> = new Map()
   for (const id of ids) {
     const at = s.rows.issued.get(id)
-    if (at != null) {
-      out.set(id, at)
+    if (at == null) {
+      continue
     }
+    out.set(id, at)
   }
   return out
 }

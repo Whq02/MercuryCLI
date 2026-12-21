@@ -102,9 +102,10 @@ door function signProof(mine: Identity, content: int[]): Proof | null uses netwo
   }
   for (let tries = 0; tries < 64; tries += 1) {
     const raw = p256sign.signed(mine.key, digest, network.fresh(32))
-    if (raw != null) {
-      return { scheme: 0x0403, signature: tlv(0x30, [...whole(raw.slice(0, 32)), ...whole(raw.slice(32, 64))]) }
+    if (raw == null) {
+      continue
     }
+    return { scheme: 0x0403, signature: tlv(0x30, [...whole(raw.slice(0, 32)), ...whole(raw.slice(32, 64))]) }
   }
   return null
 }

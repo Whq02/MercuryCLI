@@ -12,10 +12,11 @@ function holdLogin(login: slotSignIn.Login) {
   hold(login.accessToken)
   hold(login.refreshToken)
   const kept = login.secrets
-  if (kept != null) {
-    for (const name in kept) {
-      hold(kept.get(name))
-    }
+  if (kept == null) {
+    return
+  }
+  for (const name in kept) {
+    hold(kept.get(name))
   }
 }
 

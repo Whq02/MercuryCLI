@@ -18,34 +18,37 @@ door function started(id: string, limit: int, now: int) {
 
 door function output(id: string, text: string) {
   const state = live.get(id)
-  if (state != null) {
-    const tail = state.tail + text
-    state.tail = tail.slice(outputSink.after(tail, max(0, tail.length - 2000)))
-    live.set(id, state)
+  if (state == null) {
+    return
   }
+  const tail = state.tail + text
+  state.tail = tail.slice(outputSink.after(tail, max(0, tail.length - 2000)))
+  live.set(id, state)
 }
 
 door function called(id: string, nested: string, name: string, target: string, now: int) {
   const state = live.get(id)
-  if (state != null) {
-    state.count += 1
-    state.recent.push({ id: nested, name, target, at: now, done: 0, failed: false })
-    state.recent = state.recent.slice(-4)
-    live.set(id, state)
+  if (state == null) {
+    return
   }
+  state.count += 1
+  state.recent.push({ id: nested, name, target, at: now, done: 0, failed: false })
+  state.recent = state.recent.slice(-4)
+  live.set(id, state)
 }
 
 door function settled(id: string, nested: string, failed: bool, now: int) {
   const state = live.get(id)
-  if (state != null) {
-    for (let i = 0; i < state.recent.length; i += 1) {
-      if (state.recent[i].id == nested) {
-        state.recent[i].done = now
-        state.recent[i].failed = failed
-      }
-    }
-    live.set(id, state)
+  if (state == null) {
+    return
   }
+  for (let i = 0; i < state.recent.length; i += 1) {
+    if (state.recent[i].id == nested) {
+      state.recent[i].done = now
+      state.recent[i].failed = failed
+    }
+  }
+  live.set(id, state)
 }
 
 door function current(id: string): Live | null {
@@ -69,7 +72,8 @@ door function takeTick(id: string, now: int): Live | null {
 
 function tick(id: string, now: int) {
   const state = takeTick(id, now)
-  if (state != null) {
-    runnerRows.evalUpdate(id, state, now)
+  if (state == null) {
+    return
   }
+  runnerRows.evalUpdate(id, state, now)
 }

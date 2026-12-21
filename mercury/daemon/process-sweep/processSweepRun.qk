@@ -317,9 +317,10 @@ function gather(askOwn: bool): Gathered uses files, shell, network, clock {
       recordedPids.push(plane.daemon.pid)
     }
     for (const runner of processSweep.planeRunners(plane)) {
-      if (runner.pid != null) {
-        recordedPids.push(runner.pid)
+      if (runner.pid == null) {
+        continue
       }
+      recordedPids.push(runner.pid)
     }
   }
   for (const registration of registrations ?? []) {
@@ -616,7 +617,8 @@ door function stopCockpitRegistry() uses files {
   cockpitStopped = true
   const held = cockpit
   cockpit = null
-  if (held != null) {
-    clearCockpit(held)
+  if (held == null) {
+    return
   }
+  clearCockpit(held)
 }

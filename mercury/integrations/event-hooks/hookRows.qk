@@ -46,9 +46,10 @@ function hookRowsOf(outcomes: hookAnswer.HookOutcome[]): dialog.HookRow[] {
       rows.push({ outcome: "stop", event: outcome.event, name: outcome.name, words: stop })
     }
     const notice = answer.notice
-    if (notice != null) {
-      rows.push({ outcome: "notice", event: outcome.event, name: outcome.name, words: notice })
+    if (notice == null) {
+      continue
     }
+    rows.push({ outcome: "notice", event: outcome.event, name: outcome.name, words: notice })
   }
   return rows
 }

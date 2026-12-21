@@ -479,9 +479,10 @@ function splitRefPath(root: string, rest: string, allowEmptyPath: bool): RefPath
     if (readsAsOption(ref)) {
       return null
     }
-    if (tryGit(root, ["rev-parse", "--verify", "--quiet", ...endOfOptions(root, "parse"), `${ref}^{commit}`]) != null) {
-      return { ref, path: segments.slice(i).join("/") }
+    if (tryGit(root, ["rev-parse", "--verify", "--quiet", ...endOfOptions(root, "parse"), `${ref}^{commit}`]) == null) {
+      continue
     }
+    return { ref, path: segments.slice(i).join("/") }
   }
   return null
 }

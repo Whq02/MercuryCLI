@@ -538,9 +538,10 @@ door function examinedAt(dir: string, state: string, now: int, entries: DynamicE
 
 door function touchExamined(dir: string, now: int) {
   const had = examined.get(dir)
-  if (had != null) {
-    examined.set(dir, { ...had, examinedAt: now })
+  if (had == null) {
+    return
   }
+  examined.set(dir, { ...had, examinedAt: now })
 }
 
 door function getDynamicSkills(): Skill[] {

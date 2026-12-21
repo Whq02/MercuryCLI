@@ -79,10 +79,11 @@ function logins(): string[][] {
   }
   for (const each of routetable.FAMILIES) {
     const own = each.logins
-    if (own != null) {
-      for (const row of own()) {
-        rows.push(row)
-      }
+    if (own == null) {
+      continue
+    }
+    for (const row of own()) {
+      rows.push(row)
     }
   }
   return rows
@@ -132,9 +133,10 @@ function accounts(): string[][] {
   for (const each of laneList.LANES) {
     const keys = each.envKeys
     const home = origin(each.baseUrl)
-    if (keys != null && home != null) {
-      rows.push([each.lane, each.lane, home.host, keys.length > 0 ? keys[0] : ""])
+    if (keys == null || home == null) {
+      continue
     }
+    rows.push([each.lane, each.lane, home.host, keys.length > 0 ? keys[0] : ""])
   }
   return rows
 }

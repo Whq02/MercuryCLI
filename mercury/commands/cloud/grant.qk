@@ -78,9 +78,10 @@ door function firstSweep(): bool {
 
 door function setManual(session: string, grant: CiGrant | null) {
   const entry = held.get(session)
-  if (entry != null) {
-    held.set(session, { ...entry, manual: grant })
+  if (entry == null) {
+    return
   }
+  held.set(session, { ...entry, manual: grant })
 }
 
 door function setBudget(session: string, vendor: string, budget: int | null) {

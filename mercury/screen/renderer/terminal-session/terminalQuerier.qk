@@ -298,9 +298,10 @@ door function startProbe(rows: int, columns: int, now: int, visible: compositor.
 
 door function terminalReply(text: string, now: int) {
   const r = interpretResponse(querier, text, now)
-  if (r != null) {
-    answers.push(...onResponse(querier, r, now))
+  if (r == null) {
+    return
   }
+  answers.push(...onResponse(querier, r, now))
 }
 
 door function takeAnswers(now: int): Answer[] {
@@ -322,9 +323,10 @@ door function takeGroundReply(): string | null {
 
 function applyGroundReply() uses screen, shell {
   const data = takeGroundReply()
-  if (data != null) {
-    warmBackground.applyWarmBackground(data)
+  if (data == null) {
+    return
   }
+  warmBackground.applyWarmBackground(data)
 }
 
 door function closeProbeWindows() {

@@ -105,9 +105,10 @@ function reconcileQueuedSends(mut s: State, facts: seatProjections.SessionFactsV
   let queuedIds: string[] = []
   for (const entry of queue) {
     const uuid = entry.uuid
-    if (uuid != null) {
-      queuedIds.push(uuid)
+    if (uuid == null) {
+      continue
     }
+    queuedIds.push(uuid)
   }
   for (const send of s.sends.slice()) {
     if (send.state == "pending" || send.withdrawing == true) {
@@ -183,9 +184,10 @@ function retireSendsLostWithRunner(mut s: State, queue: seatProjections.QueuedFa
   let listed = recovered.slice()
   for (const entry of queue) {
     const uuid = entry.uuid
-    if (uuid != null) {
-      listed.push(uuid)
+    if (uuid == null) {
+      continue
     }
+    listed.push(uuid)
   }
   for (let i = 0; i < s.sends.length; i += 1) {
     const send = s.sends[i]

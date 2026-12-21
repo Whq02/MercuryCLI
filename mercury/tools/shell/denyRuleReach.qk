@@ -508,9 +508,10 @@ function peelOnce(name: string, args: (string | null)[]): Peeled | null {
     case "script":
       let literal: string[] = []
       for (const arg of args) {
-        if (arg != null) {
-          literal.push(arg)
+        if (arg == null) {
+          continue
         }
+        literal.push(arg)
       }
       const scripted = shellWords.optionValuesOf(literal, "c", ["--command"])
       if (scripted.length > 0) {
@@ -791,9 +792,10 @@ function curlReads(args: string[]): string[] {
   let sent: string[] = []
   for (const value of posted) {
     const at = regex.find(FEED_MARK, value, 0)
-    if (at != null) {
-      sent.push(value.slice(at.start + 1).split(";")[0])
+    if (at == null) {
+      continue
     }
+    sent.push(value.slice(at.start + 1).split(";")[0])
   }
   const urls = args.filter(arg => arg.startsWith("file://")).map(fileUrlPath)
   return sent.concat(shellWords.optionValuesOf(args, "TK", ["--upload-file", "--config", "--cacert", "--cert", "--key"]), urls)
@@ -901,9 +903,10 @@ function pathFound(reach: Reach, written: string, stand: commandViews.Stand, wan
     }
     for (const match of matches) {
       const rule = fileDenial(reach, match, folder, wanted)
-      if (rule != null) {
-        return { kind: "rule", rule, path: match }
+      if (rule == null) {
+        continue
       }
+      return { kind: "rule", rule, path: match }
     }
     const glob = regex.find(FIRST_GLOB, path, 0)
     const above = regex.replace(LAST_NAME, path.slice(0, glob == null ? path.length : glob.start), "")
@@ -976,9 +979,10 @@ function treeDenial(reach: Reach, roots: string[], stand: commandViews.Stand, wa
         continue
       }
       const rule = treeDenies(reach, full, wanted)
-      if (rule != null) {
-        return { kind: "rule", rule, path: full }
+      if (rule == null) {
+        continue
       }
+      return { kind: "rule", rule, path: full }
     }
   }
   return null
@@ -1139,16 +1143,18 @@ function msysWriteDenial(root: bashParser.TsNode, cwd: string, reach: Reach): pe
   const walked = commandViews.commandViews(root, cwd, (_name, _words) => commandViews.UNKNOWN, (folder, target) => msysEntered(folder, target))
   for (const one of walked.loose) {
     const denied = msysRedirect(reach, cwd, one.op, one.target, { cwds: one.cwds, left: one.left }, one.cwdKnown)
-    if (denied != null) {
-      return denied
+    if (denied == null) {
+      continue
     }
+    return denied
   }
   for (const view of walked.views) {
     for (const one of view.redirects) {
       const denied = msysRedirect(reach, cwd, one.op, one.target, standOf(view), view.cwdKnown)
-      if (denied != null) {
-        return denied
+      if (denied == null) {
+        continue
       }
+      return denied
     }
     const literal = literalArgv(view.argv)
     if (literal == null) {
@@ -1161,9 +1167,10 @@ function msysWriteDenial(root: bashParser.TsNode, cwd: string, reach: Reach): pe
     const base = programNamed(peeled.words.length > 0 ? peeled.words[0] : "")
     for (const word of writtenOperands(peeled.words, reach.seat)) {
       const denied = msysCheck(reach, cwd, word, standOf(view), view.cwdKnown, `The ${base} write to`)
-      if (denied != null) {
-        return denied
+      if (denied == null) {
+        continue
       }
+      return denied
     }
   }
   return null
@@ -1393,10 +1400,11 @@ function unfollowed(mut reach: Reach, view: commandViews.View, base: string, wor
     if (rule == null && regex.test(HAS_SPACE, word)) {
       rule = ports.bashDenyRule(word)
     }
-    if (rule != null) {
-      hide(reach, rule, `${base} is not a command Mercury can follow and may run ${text}`)
-      break
+    if (rule == null) {
+      continue
     }
+    hide(reach, rule, `${base} is not a command Mercury can follow and may run ${text}`)
+    break
   }
   let named: string[] = []
   for (let i = 0; i < words.length; i += 1) {
@@ -1508,9 +1516,10 @@ function reachOf(command: string, cwd: string, seat: string, context: permission
 
   for (const one of walked.loose) {
     const denied = checkRedirect(reach, one.op, one.target, { cwds: one.cwds, left: one.left }, one.cwdKnown)
-    if (denied != null) {
-      return deniedBy(denied, budget)
+    if (denied == null) {
+      continue
     }
+    return deniedBy(denied, budget)
   }
   const readRule = firstRuleOfKind(reach, "read")
 
@@ -1598,9 +1607,10 @@ function reachOf(command: string, cwd: string, seat: string, context: permission
   function judgeAll(scripts: string[], folders: string[]): permissions.PermissionResult | null uses files, shell, clock, random, screen {
     for (const script of scripts) {
       const denied = judge(script, folders)
-      if (denied != null) {
-        return denied
+      if (denied == null) {
+        continue
       }
+      return denied
     }
     return null
   }
@@ -1661,9 +1671,10 @@ function reachOf(command: string, cwd: string, seat: string, context: permission
         continue
       }
       const denied = judge(expansion, view.cwds)
-      if (denied != null) {
-        return denied
+      if (denied == null) {
+        continue
       }
+      return denied
     }
     if (reach.kinds.length == 0) {
       return null
@@ -1701,9 +1712,10 @@ function reachOf(command: string, cwd: string, seat: string, context: permission
         continue
       }
       const denied = printedDenial(reach, question, answer.base, answer.names)
-      if (denied != null) {
-        return denied
+      if (denied == null) {
+        continue
       }
+      return denied
     }
     const variable = gitPrintedNames.gitVariableSet(command)
     if (reach.unread == null && variable != null) {
@@ -1717,9 +1729,10 @@ function reachOf(command: string, cwd: string, seat: string, context: permission
   function viewVerdict(view: commandViews.View): permissions.PermissionResult | null uses files, shell, clock, random, screen {
     for (const one of view.redirects) {
       const denied = checkRedirect(reach, one.op, one.target, standOf(view), view.cwdKnown)
-      if (denied != null) {
-        return denied
+      if (denied == null) {
+        continue
       }
+      return denied
     }
     const peeled = peeledOf(reach, view)
     if (peeled.kind == "denied") {
@@ -1733,9 +1746,10 @@ function reachOf(command: string, cwd: string, seat: string, context: permission
         continue
       }
       const denied = judge(script, view.cwds)
-      if (denied != null) {
-        return denied
+      if (denied == null) {
+        continue
       }
+      return denied
     }
     const fed = view.feed
     if (scripts.length > 0 && fed.kind != "none" && scripts.some(script => script == null || regex.test(SHELL_IN_SCRIPT, script))) {
@@ -1852,9 +1866,10 @@ function reachOf(command: string, cwd: string, seat: string, context: permission
     if (readRule != null && !budget.unsettled && !leavesAsItWas(view)) {
       budget.unsettled = true
     }
-    if (denied != null) {
-      return deniedBy(denied, budget)
+    if (denied == null) {
+      continue
     }
+    return deniedBy(denied, budget)
   }
   if (fileRules.some(rule => !READ_RULE_TOOLS.includes(rule.ruleValue.toolName)) && files.system() == "windows") {
     const denied = msysWriteDenial(raw.root, cwd, reach)

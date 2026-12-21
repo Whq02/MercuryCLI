@@ -50,9 +50,10 @@ function referenceFault(schema: json.Value, root: json.Value, mut seen: string[]
   }
   for (const child of children) {
     const fault = referenceFault(child, root, seen)
-    if (fault != null) {
-      return fault
+    if (fault == null) {
+      continue
     }
+    return fault
   }
   return null
 }

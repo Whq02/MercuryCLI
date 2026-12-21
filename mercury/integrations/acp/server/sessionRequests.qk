@@ -373,7 +373,8 @@ function sessionCancel(params: json.Value) uses files, shell, screen, network, c
 
 function editorContextNoted(params: json.Value) {
   const wire = editorContext.editorContextOf(params)
-  if (wire != null) {
-    state.setEditorContext(wire.sessionId, wire)
+  if (wire == null) {
+    return
   }
+  state.setEditorContext(wire.sessionId, wire)
 }

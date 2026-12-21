@@ -121,9 +121,10 @@ function mercuryEngineEffort(args: LaneExtrasArgs, mut extras: Map<string, json.
   }
   extras.set("reasoning_effort", wire)
   const budget = mercuryEngineThinkingBudget(asked, args.maxOutputTokensOverride)
-  if (budget != null) {
-    extras.set("thinking_budget", budget)
+  if (budget == null) {
+    return
   }
+  extras.set("thinking_budget", budget)
 }
 
 function buildLocalExtras(args: LaneExtrasArgs, server: string, acceptsEffort: bool, idSlot: int | null, vocabulary: string[] | null): Map<string, json.Value> {

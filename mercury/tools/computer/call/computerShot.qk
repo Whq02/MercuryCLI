@@ -262,9 +262,10 @@ function ruleFor(context: permissions.ToolPermissionContext, content: string): p
   const behaviors: permissions.PermissionBehavior[] = ["deny", "ask", "allow"]
   for (const behavior of behaviors) {
     const rule = rules.getRuleByContentsForToolName(context, namesComputer.COMPUTER_TOOL_NAME, behavior).get(content)
-    if (rule != null) {
-      return rule
+    if (rule == null) {
+      continue
     }
+    return rule
   }
   return null
 }

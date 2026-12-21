@@ -85,23 +85,26 @@ door function keptSeat(seat: AttachedSeat, transport: ExternalSeatTransport) {
 
 door function seatLifecycleChanged(seatId: string, lifecycle: SeatLifecycle) {
   const held = live.get(seatId)
-  if (held != null) {
-    live.set(seatId, { seat: { ...held.seat, lifecycle }, transport: held.transport })
+  if (held == null) {
+    return
   }
+  live.set(seatId, { seat: { ...held.seat, lifecycle }, transport: held.transport })
 }
 
 door function seatIdentified(seatId: string, agentId: string, externalSessionId: string) {
   const held = live.get(seatId)
-  if (held != null) {
-    live.set(seatId, { seat: { ...held.seat, agentId, externalSessionId }, transport: held.transport })
+  if (held == null) {
+    return
   }
+  live.set(seatId, { seat: { ...held.seat, agentId, externalSessionId }, transport: held.transport })
 }
 
 door function seatRenegotiated(seatId: string, protocol: string, revision: string, capabilities: crewCapabilities.CapabilitySetV1) {
   const held = live.get(seatId)
-  if (held != null) {
-    live.set(seatId, { seat: { ...held.seat, protocol, revision, capabilities, lifecycle: "connected" }, transport: held.transport })
+  if (held == null) {
+    return
   }
+  live.set(seatId, { seat: { ...held.seat, protocol, revision, capabilities, lifecycle: "connected" }, transport: held.transport })
 }
 
 door function droppedSeat(seatId: string) {

@@ -24,9 +24,10 @@ function isLastCleanupSentinelFresh(): bool uses files, shell, clock {
 
 function stampSentinel() uses files, shell, clock {
   const path = sentinelPath()
-  if (path != null) {
-    files.write(path, dates.format(clock.now()) ?? "") catch { }
+  if (path == null) {
+    return
   }
+  files.write(path, dates.format(clock.now()) ?? "") catch { }
 }
 
 type Cycle = { legacyDone: bool, legacyErrors: int }

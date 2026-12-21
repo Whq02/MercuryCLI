@@ -450,13 +450,14 @@ function innerFrameAt(mut w: sessionShapes.World, t: int, frame: string, point: 
     }
     const arg = point == null ? cdpPage.value("null") : cdpPage.value(`{"x":${cdp.floatText(point.x)},"y":${cdp.floatText(point.y)}}`)
     const inside = cdp.field(cdpElement.onElement(w, at.h, at.target, frame, holder, INNER_FRAME_AT, [arg], true, until), "value")
-    if (inside != null) {
-      let next: sessionShapes.Point | null = null
-      if (point != null) {
-        next = { x: cdp.number(inside, "x"), y: cdp.number(inside, "y") }
-      }
-      return { frame: child, point: next }
+    if (inside == null) {
+      continue
     }
+    let next: sessionShapes.Point | null = null
+    if (point != null) {
+      next = { x: cdp.number(inside, "x"), y: cdp.number(inside, "y") }
+    }
+    return { frame: child, point: next }
   }
   return null
 }

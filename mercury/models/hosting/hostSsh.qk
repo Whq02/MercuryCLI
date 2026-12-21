@@ -900,9 +900,10 @@ door function tunnelStopped(key: string): bool {
 
 door function tunnelFailed(key: string, words: string) {
   const state = tunnels.get(key)
-  if (state != null) {
-    tunnels.set(key, { stop: state.stop, failure: words })
+  if (state == null) {
+    return
   }
+  tunnels.set(key, { stop: state.stop, failure: words })
 }
 
 door function tunnelFailure(key: string): string {
@@ -915,9 +916,10 @@ door function forgetTunnel(key: string) {
 
 door function stopTunnel(key: string) {
   const state = tunnels.get(key)
-  if (state != null) {
-    tunnels.set(key, { stop: true, failure: state.failure })
+  if (state == null) {
+    return
   }
+  tunnels.set(key, { stop: true, failure: state.failure })
 }
 
 door function newTunnel(): string {
@@ -1025,9 +1027,10 @@ function openHostTunnel(id: string, target: SshTarget, preferredPort: int | null
 
 function closeHostTunnel(id: string) {
   const key = dropTunnel(id)
-  if (key != null) {
-    stopTunnel(key)
+  if (key == null) {
+    return
   }
+  stopTunnel(key)
 }
 
 function restartHostScript(target: SshTarget, recipe: recipes.HostRecipe, restore: bool, token: string) uses files, shell fails hostStore.HostFailed | HostTuneUnchanged {

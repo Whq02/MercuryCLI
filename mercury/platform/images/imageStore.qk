@@ -104,9 +104,10 @@ function storeImages(pastedContents: Map<int, configSchema.PastedContent>): Map<
       continue
     }
     const path = storeImage(content)
-    if (path != null) {
-      stored.set(content.id, path)
+    if (path == null) {
+      continue
     }
+    stored.set(content.id, path)
   }
   return stored
 }

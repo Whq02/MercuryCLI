@@ -151,10 +151,11 @@ door function settledTokens(): int[] {
   let out: int[] = []
   for (const id of finished) {
     const token = running.get(id)
-    if (token != null) {
-      out.push(token)
-      running.delete(id)
+    if (token == null) {
+      continue
     }
+    out.push(token)
+    running.delete(id)
   }
   finished = []
   return out
@@ -162,12 +163,13 @@ door function settledTokens(): int[] {
 
 door function reapedSend(token: int) uses files, shell, screen, network, clock, random, secrets {
   const job: Job<int> | null = jobs.taken(token)
-  if (job != null) {
-    try {
-      await job
-    } catch (e: Fault) {
-      debugLog.logForDebugging(`[phone-door] a notification failed: ${e.what} at ${e.at}`, "warn")
-    }
+  if (job == null) {
+    return
+  }
+  try {
+    await job
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`[phone-door] a notification failed: ${e.what} at ${e.at}`, "warn")
   }
 }
 

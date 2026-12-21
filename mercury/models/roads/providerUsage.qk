@@ -441,9 +441,10 @@ function openaiBalanceWords(balance: string): Figure {
 function openaiWindowViews(observed: openaiLimitState.OpenaiObservedUsage): UsageWindowView[] {
   let bands: openaiLimitState.OpenaiObservedWindow[] = []
   for (const band of [observed.primary, observed.secondary]) {
-    if (band != null && band.usedPct != null) {
-      bands.push(band)
+    if (band == null || band.usedPct == null) {
+      continue
     }
+    bands.push(band)
   }
   bands.sort((a, b) => {
     const first = a.windowMinutes ?? 0.0
@@ -1074,9 +1075,10 @@ function carriedSignOuts(modelId: string, signOuts: int | null): int | null uses
 
 function recordDefaultPickOf(modelId: string) uses files, shell, clock, random, screen, secrets {
   const counted = signOutCounted(modelId)
-  if (counted != null) {
-    signInLedger.recordDefaultPick(counted.name)
+  if (counted == null) {
+    return
   }
+  signInLedger.recordDefaultPick(counted.name)
 }
 
 function withdrawnRequestFamily(modelId: string, named: processState.ModelChoice | null): string | null uses files, shell, secrets {

@@ -129,10 +129,11 @@ door function chosen(value: string) {
 }
 
 door function measured(width: int, rowBudget: int) {
-  if (selector != null) {
-    selector.width = width
-    selector.rowBudget = rowBudget
+  if (selector == null) {
+    return
   }
+  selector.width = width
+  selector.rowBudget = rowBudget
 }
 
 door function pressed(key: keys.Key): string {

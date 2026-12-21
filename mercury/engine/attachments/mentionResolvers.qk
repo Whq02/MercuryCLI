@@ -71,12 +71,13 @@ door function readWithinCeiling(seat: string, wanted: Mentioned[], model: string
       continue
     }
     const job: Job<contextCapsule.Raw[]> | null = jobs.taken(tokens[i])
-    if (job != null) {
-      const rows = await job catch {
-        []
-      }
-      out = out.concat(rows)
+    if (job == null) {
+      continue
     }
+    const rows = await job catch {
+      []
+    }
+    out = out.concat(rows)
   }
   return out
 }

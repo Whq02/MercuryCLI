@@ -10,10 +10,11 @@ door function waiting(agentId: string): int {
 
 door function finished(agentId: string) {
   const ticket = callers.get(agentId)
-  if (ticket != null) {
-    callers.delete(agentId)
-    jobs.wake(ticket)
+  if (ticket == null) {
+    return
   }
+  callers.delete(agentId)
+  jobs.wake(ticket)
 }
 
 door function interrupted() {

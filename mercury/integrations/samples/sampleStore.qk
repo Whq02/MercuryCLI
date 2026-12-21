@@ -196,9 +196,10 @@ function listSamplesStrict(sessionId: string): sampleContracts.SampleRecordV1[] 
       continue
     }
     const record = readRecord(paths.join(filesPath.style(), root, name), sessionId, name)
-    if (record != null) {
-      out.push(record)
+    if (record == null) {
+      continue
     }
+    out.push(record)
   }
   out.sort(newestFirst)
   return out
@@ -363,9 +364,10 @@ function writeFallbackPage(sessionId: string, id: string): string | null uses fi
   let versionHtml: Map<int, string> = new Map()
   for (const version of record.versions) {
     const html = readVersion(sessionId, id, version.n)
-    if (html != null) {
-      versionHtml.set(version.n, html)
+    if (html == null) {
+      continue
     }
+    versionHtml.set(version.n, html)
   }
   const page = sampleShell.renderSampleShell({ record, versions: record.versions, token: null, inline: true, versionHtml })
   const path = fallbackPagePath(sessionId, record) catch {

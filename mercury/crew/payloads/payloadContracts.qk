@@ -703,9 +703,10 @@ function renderCrewPayloads(payloads: json.Value[]): string {
   let renderedOwn: string[] = []
   for (const payload of own) {
     const rendered = renderCrewPayload(payload)
-    if (rendered != null) {
-      renderedOwn.push(rendered)
+    if (rendered == null) {
+      continue
     }
+    renderedOwn.push(rendered)
   }
   if (renderedOwn.length > 0) {
     lines.push(own.every(payload => wirecore.text(payload, "origin") == "observed") ? OBSERVED_LEGEND : MIXED_LEGEND)

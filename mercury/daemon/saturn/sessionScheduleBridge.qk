@@ -33,9 +33,10 @@ door function scheduleEditDoor(): ScheduleEditDoor | null {
 
 door function latchScheduleRow(row: saturn.SaturnFactsRowV1) {
   const held = rosterCache
-  if (held != null) {
-    rosterCache = held.filter(r => r.id != row.id).concat([row])
+  if (held == null) {
+    return
   }
+  rosterCache = held.filter(r => r.id != row.id).concat([row])
 }
 
 door function markScheduleSeatObserved() {

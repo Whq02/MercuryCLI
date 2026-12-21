@@ -112,43 +112,47 @@ function metaCheck(schema: json.Value, path: string, mut out: string[]) {
   }
   for (const key of SCHEMA_MAPS) {
     const kids = schema.map.get(key)
-    if (kids != null) {
-      if (kids.kind != "map") {
-        out.push(`data${path}/${key} must be object`)
-      } else {
-        for (const [name, kid] of kids.map) {
-          metaCheck(kid, `${path}/${key}/${pointerWord(name)}`, out)
-        }
+    if (kids == null) {
+      continue
+    }
+    if (kids.kind != "map") {
+      out.push(`data${path}/${key} must be object`)
+    } else {
+      for (const [name, kid] of kids.map) {
+        metaCheck(kid, `${path}/${key}/${pointerWord(name)}`, out)
       }
     }
   }
   for (const key of SCHEMA_ONES) {
     const kid = schema.map.get(key)
-    if (kid != null) {
-      metaCheck(kid, `${path}/${key}`, out)
+    if (kid == null) {
+      continue
     }
+    metaCheck(kid, `${path}/${key}`, out)
   }
   for (const key of SCHEMA_LISTS) {
     const kids = schema.map.get(key)
-    if (kids != null) {
-      if (kids.kind != "list") {
-        out.push(`data${path}/${key} must be array`)
-      } else {
-        for (let i = 0; i < kids.list.length; i += 1) {
-          metaCheck(kids.list[i], `${path}/${key}/${i}`, out)
-        }
+    if (kids == null) {
+      continue
+    }
+    if (kids.kind != "list") {
+      out.push(`data${path}/${key} must be array`)
+    } else {
+      for (let i = 0; i < kids.list.length; i += 1) {
+        metaCheck(kids.list[i], `${path}/${key}/${i}`, out)
       }
     }
   }
   const items = schema.map.get("items")
-  if (items != null) {
-    if (items.kind == "list") {
-      for (let i = 0; i < items.list.length; i += 1) {
-        metaCheck(items.list[i], `${path}/items/${i}`, out)
-      }
-    } else {
-      metaCheck(items, `${path}/items`, out)
+  if (items == null) {
+    return
+  }
+  if (items.kind == "list") {
+    for (let i = 0; i < items.list.length; i += 1) {
+      metaCheck(items.list[i], `${path}/items/${i}`, out)
     }
+  } else {
+    metaCheck(items, `${path}/items`, out)
   }
 }
 
@@ -178,11 +182,12 @@ function strictCheck(schema: json.Value, at: string): string {
   }
   for (const key of SCHEMA_ONES) {
     const kid = schema.map.get(key)
-    if (kid != null) {
-      const found = strictCheck(kid, `${at}/${key}`)
-      if (found != "") {
-        return found
-      }
+    if (kid == null) {
+      continue
+    }
+    const found = strictCheck(kid, `${at}/${key}`)
+    if (found != "") {
+      return found
     }
   }
   for (const key of SCHEMA_LISTS) {
@@ -417,16 +422,18 @@ function anyType(mut w: Walk, s: Map<string, json.Value>, value: json.Value, pat
     }
   }
   const when = s.get("if")
-  if (when != null) {
-    const holds = passes(w, when, value, path).issues.length == 0
-    const branch = holds ? s.get("then") : s.get("else")
-    if (branch != null) {
-      const tried = passes(w, branch, value, path)
-      if (tried.issues.length > 0) {
-        w.issues = w.issues.concat(tried.issues)
-        issue(w, path, "if", `must match "${holds ? "then" : "else"}" schema`)
-      }
-    }
+  if (when == null) {
+    return
+  }
+  const holds = passes(w, when, value, path).issues.length == 0
+  const branch = holds ? s.get("then") : s.get("else")
+  if (branch == null) {
+    return
+  }
+  const tried = passes(w, branch, value, path)
+  if (tried.issues.length > 0) {
+    w.issues = w.issues.concat(tried.issues)
+    issue(w, path, "if", `must match "${holds ? "then" : "else"}" schema`)
   }
 }
 
@@ -449,11 +456,12 @@ function numberKeywords(mut w: Walk, s: Map<string, json.Value>, value: json.Val
     issue(w, path, "exclusiveMinimum", `must be > ${numberWords(above)}`)
   }
   const multiple = s.get("multipleOf")
-  if (multiple != null) {
-    const ratio = n / asNumber(multiple)
-    if (ratio != Math.floor(ratio)) {
-      issue(w, path, "multipleOf", `must be multiple of ${numberWords(multiple)}`)
-    }
+  if (multiple == null) {
+    return
+  }
+  const ratio = n / asNumber(multiple)
+  if (ratio != Math.floor(ratio)) {
+    issue(w, path, "multipleOf", `must be multiple of ${numberWords(multiple)}`)
   }
 }
 

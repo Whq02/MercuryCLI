@@ -100,11 +100,12 @@ door function delete(seat: string, path: string) uses files {
     return
   }
   const old = cache.states.get(key)
-  if (old != null) {
-    cache.bytes -= size(old)
-    cache.states.delete(key)
-    caches.set(seat, cache)
+  if (old == null) {
+    return
   }
+  cache.bytes -= size(old)
+  cache.states.delete(key)
+  caches.set(seat, cache)
 }
 
 door function clear(seat: string) {
@@ -119,9 +120,10 @@ door function keys(seat: string): string[] {
 function shownEntries(seat: string): string[] uses files {
   let out: string[] = []
   for (const key of keys(seat)) {
-    if (shownOf(get(seat, key)) != null) {
-      out.push(key)
+    if (shownOf(get(seat, key)) == null) {
+      continue
     }
+    out.push(key)
   }
   return out
 }

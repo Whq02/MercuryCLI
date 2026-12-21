@@ -247,9 +247,10 @@ function contradictionCandidates(text: string, dirs: string[], exclude: string[]
         continue
       }
       const found = contradictionBetween(text, entry.text)
-      if (found != null) {
-        out.push({ entry, overlap: found.overlap, flip: found.flip })
+      if (found == null) {
+        continue
       }
+      out.push({ entry, overlap: found.overlap, flip: found.flip })
     }
   }
   out.sort((a, b) => a.overlap > b.overlap ? -1 : a.overlap < b.overlap ? 1 : 0)

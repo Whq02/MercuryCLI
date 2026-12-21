@@ -43,9 +43,10 @@ function isPathAllowed(resolvedPath: string, context: permissions.ToolPermission
   const toolType = operationType == "read" ? "read" : "edit"
   for (const candidate of pathsToCheck) {
     const denyRule = filesystem.matchingRuleForInput(candidate, context, toolType, "deny")
-    if (denyRule != null) {
-      return { allowed: false, decisionReason: { type: "rule", rule: denyRule } }
+    if (denyRule == null) {
+      continue
     }
+    return { allowed: false, decisionReason: { type: "rule", rule: denyRule } }
   }
   const steering = operationType != "read" && (context.mode == "default" || context.mode == "flow") && filesystem.isInstructionEstatePath(resolvedPath, context.mode == "flow")
   if (operationType != "read") {
@@ -77,9 +78,10 @@ function isPathAllowed(resolvedPath: string, context: permissions.ToolPermission
   }
   for (const candidate of pathsToCheck) {
     const allowRule = filesystem.matchingRuleForInput(candidate, context, toolType, "allow")
-    if (allowRule != null) {
-      return { allowed: true, decisionReason: { type: "rule", rule: allowRule } }
+    if (allowRule == null) {
+      continue
     }
+    return { allowed: true, decisionReason: { type: "rule", rule: allowRule } }
   }
   return { allowed: false, decisionReason: null }
 }

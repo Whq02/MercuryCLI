@@ -52,9 +52,10 @@ door function closeWith(id: int, code: int, reason: string) {
 
 door function dropping(id: int) {
   const held = sockets.get(id)
-  if (held != null) {
-    sockets.set(id, { ...held, drop: true })
+  if (held == null) {
+    return
   }
+  sockets.set(id, { ...held, drop: true })
 }
 
 door function drained(id: int): Drained {
@@ -73,7 +74,10 @@ door function backlog(id: int): int {
 door function greetedCount(): int {
   let n = 0
   for (const socket of sockets.values()) {
-    if (socket.greeted != null) n += 1
+    if (socket.greeted == null) {
+      continue
+    }
+    n += 1
   }
   return n
 }
@@ -99,16 +103,18 @@ door function ungreet(id: int): Greeted | null {
 
 door function anotherWire(id: int) {
   const held = sockets.get(id)
-  if (held != null) {
-    sockets.set(id, { ...held, ofAnotherWire: true, greeted: null })
+  if (held == null) {
+    return
   }
+  sockets.set(id, { ...held, ofAnotherWire: true, greeted: null })
 }
 
 door function direct(id: int) {
   const held = sockets.get(id)
-  if (held != null) {
-    sockets.set(id, { ...held, directed: true })
+  if (held == null) {
+    return
   }
+  sockets.set(id, { ...held, directed: true })
 }
 
 door function forget(id: int): Socket | null {
@@ -231,9 +237,10 @@ function told(socket: Socket, out: json.Value) uses files, shell {
 
 function tell(id: int, out: json.Value) uses files, shell {
   const socket = socketOf(id)
-  if (socket != null) {
-    told(socket, out)
+  if (socket == null) {
+    return
   }
+  told(socket, out)
 }
 
 function tellEveryPhone(out: json.Value) uses files, shell {

@@ -17,9 +17,10 @@ door function store(next: Watch | null) {
 }
 
 door function clearTrees() {
-  if (current != null) {
-    current.trees = new Map()
+  if (current == null) {
+    return
   }
+  current.trees = new Map()
 }
 
 door function epochMoved(counter: int, epoch: int) {

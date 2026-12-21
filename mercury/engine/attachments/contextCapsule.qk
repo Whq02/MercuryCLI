@@ -148,28 +148,29 @@ function foldAttachmentsIntoCapsule(attachments: Raw[], history: dialog.Turn[], 
       baseAt = index
     }
     const kind = capsuleKinds.capsuleKind(attachments[index].type)
-    if (kind != null) {
-      const last = sections.length - 1
-      if (last < 0 || sections[last].name != kind.section) {
-        sections.push({ name: kind.section, kinds: [], content: [] })
-      }
-      const at = sections.length - 1
-      sections[at].kinds.push(attachments[index].type)
-      const blocks = attachments[index].blocks ?? [attachments[index].text]
-      for (const block of blocks) {
-        sections[at].content.push({ kind: "text", text: capsuleBody(block) })
-      }
-      const picture = attachments[index].picture
-      if (picture != null) {
-        sections[at].content.push({ kind: "image", media: picture.media, data: picture.data })
-      }
-      const ref = workingRefOf(attachments[index])
-      if (ref != null) {
-        workingSet.push(ref)
-      }
-      members.push(index)
-      hasEvent = hasEvent || kind.cadence == "event"
+    if (kind == null) {
+      continue
     }
+    const last = sections.length - 1
+    if (last < 0 || sections[last].name != kind.section) {
+      sections.push({ name: kind.section, kinds: [], content: [] })
+    }
+    const at = sections.length - 1
+    sections[at].kinds.push(attachments[index].type)
+    const blocks = attachments[index].blocks ?? [attachments[index].text]
+    for (const block of blocks) {
+      sections[at].content.push({ kind: "text", text: capsuleBody(block) })
+    }
+    const picture = attachments[index].picture
+    if (picture != null) {
+      sections[at].content.push({ kind: "image", media: picture.media, data: picture.data })
+    }
+    const ref = workingRefOf(attachments[index])
+    if (ref != null) {
+      workingSet.push(ref)
+    }
+    members.push(index)
+    hasEvent = hasEvent || kind.cadence == "event"
   }
   if (sections.length == 0) {
     return attachments
@@ -242,9 +243,10 @@ function latestUserTaskText(history: dialog.Turn[]): string | null {
       }
     }
     const task = taskTextOf(texts.join("\n"))
-    if (task != null) {
-      return task
+    if (task == null) {
+      continue
     }
+    return task
   }
   return null
 }

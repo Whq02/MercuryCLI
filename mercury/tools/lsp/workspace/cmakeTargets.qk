@@ -80,9 +80,10 @@ function codemodel(file: string, root: string, files: Set<string>, mut scope: wo
       current.sources = sources
       for (const dep of row.dependencies ?? []) {
         const name = names.get(dep.id)
-        if (name != null) {
-          current.deps.push(manifests.named(name))
+        if (name == null) {
+          continue
         }
+        current.deps.push(manifests.named(name))
       }
       targets.set(target.name, current)
     }

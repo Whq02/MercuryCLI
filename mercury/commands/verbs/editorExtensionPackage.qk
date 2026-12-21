@@ -67,9 +67,10 @@ function installedEditorExtensions(): InstalledEditorExtension[] uses files, she
     }
     const matches = names.filter(name => name.toLowerCase().startsWith(prefix)).sorted((a, b) => readRichFormats.numericCompare(a, b))
     const newest = matches.at(-1)
-    if (newest != null) {
-      out.push({ editor: row[0], version: newest.slice(prefix.length), dir: paths.join(style, extensionsDir, newest) })
+    if (newest == null) {
+      continue
     }
+    out.push({ editor: row[0], version: newest.slice(prefix.length), dir: paths.join(style, extensionsDir, newest) })
   }
   return out
 }

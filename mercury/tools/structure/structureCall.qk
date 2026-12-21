@@ -257,9 +257,10 @@ function validateInput(input: StructureTool.Input, offered: string[]): tool.Vali
   const globs = input.files ?? []
   for (const file of globs) {
     const pathRefusal = filesPath.controlCharacterPathRefusal(file)
-    if (pathRefusal != null) {
-      return pathRefusal
+    if (pathRefusal == null) {
+      continue
     }
+    return pathRefusal
   }
   if (!structureContracts.structureEnabled()) {
     return ideResult.report(ideResultWords.STRUCT_DISABLED)

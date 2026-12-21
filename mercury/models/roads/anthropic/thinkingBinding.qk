@@ -601,9 +601,10 @@ function thinkingFromOtherModels(history: dialog.Turn[], target: string, standin
 function modelSwitchReceipt(owner: string, history: dialog.Turn[], currentModel: string): Receipt | null uses files, shell {
   let previous: dialog.Turn | null = null
   for (let index = history.length - 1; index >= 0 && previous == null; index -= 1) {
-    if (servedModelOf(history[index]) != null) {
-      previous = history[index]
+    if (servedModelOf(history[index]) == null) {
+      continue
     }
+    previous = history[index]
   }
   if (previous == null) {
     return null

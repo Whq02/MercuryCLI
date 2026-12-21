@@ -632,9 +632,10 @@ door function askHeld(sessionId: string, record: string, now: int, busy: bool) u
 
 door function heldAnswered(sessionId: string) {
   const was = heldAsks.get(sessionId)
-  if (was != null) {
-    heldAsks.set(sessionId, { ...was, asking: false })
+  if (was == null) {
+    return
   }
+  heldAsks.set(sessionId, { ...was, asking: false })
 }
 
 door function forgetHeld(sessionId: string) {

@@ -36,9 +36,10 @@ function readAgyVersion(path: string): string | null uses files, shell {
 function findAgy(): AgyFound | null uses files, shell {
   for (const path of agyCandidates()) {
     const version = readAgyVersion(path)
-    if (version != null) {
-      return { path, version }
+    if (version == null) {
+      continue
     }
+    return { path, version }
   }
   return null
 }

@@ -172,15 +172,17 @@ door function declaredEnv(signIn: signInList.SignIn): Map<string, string> uses s
   let declared: Map<string, string> = new Map()
   for (const name of (signIn.env ?? []).concat(signIn.sharedEnv ?? [])) {
     const value = secrets.env(name)
-    if (value != null) {
-      declared.set(name, value)
+    if (value == null) {
+      continue
     }
+    declared.set(name, value)
   }
   for (const name of signIn.plainEnv ?? []) {
     const value = shell.env(name)
-    if (value != null) {
-      declared.set(name, value)
+    if (value == null) {
+      continue
     }
+    declared.set(name, value)
   }
   return declared
 }
@@ -297,9 +299,10 @@ function signInEndpoints(taken: (id: string) => bool): compatEndpoints.CompatEnd
       continue
     }
     const wire = taken(signIn.id) ? null : wireOf(signIn)
-    if (wire != null) {
-      endpoints.push({ name: signIn.id, named: true, builtIn: true, baseUrl: wire.baseUrl, label: signIn.label, models: [], dialect: wire.dialect, headers: wire.headers, sessionAffinityHeader: wire.sessionAffinityHeader })
+    if (wire == null) {
+      continue
     }
+    endpoints.push({ name: signIn.id, named: true, builtIn: true, baseUrl: wire.baseUrl, label: signIn.label, models: [], dialect: wire.dialect, headers: wire.headers, sessionAffinityHeader: wire.sessionAffinityHeader })
   }
   return endpoints
 }

@@ -192,9 +192,10 @@ function snapshotCreations(command: string, cwd: string): CreationSnapshot uses 
     }
     for (const operand of operands) {
       const created = topmostMissing(paths.join(system, here, operand))
-      if (created != null) {
-        snapshot.targets.push(created)
+      if (created == null) {
+        continue
       }
+      snapshot.targets.push(created)
     }
   }
   return snapshot

@@ -48,10 +48,11 @@ function sweptRoleSpellings(): string[] {
 function scrubDaemonRoleEnv(): string[] uses shell {
   let removed: string[] = []
   for (const name of sweptRoleSpellings()) {
-    if (shell.env(name) != null) {
-      shell.setenv(name, null)
-      removed.push(name)
+    if (shell.env(name) == null) {
+      continue
     }
+    shell.setenv(name, null)
+    removed.push(name)
   }
   return removed
 }

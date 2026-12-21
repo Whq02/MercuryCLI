@@ -85,9 +85,10 @@ door function darwinArguments(pids: int[]): Map<int, string[]> uses shell fails 
       continue
     }
     const args = countedArguments(memchr, block, length)
-    if (args != null) {
-      result.set(pid, args)
+    if (args == null) {
+      continue
     }
+    result.set(pid, args)
   }
   system.release(block)
   system.release(query)

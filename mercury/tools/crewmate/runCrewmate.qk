@@ -223,9 +223,10 @@ function argumentsFirstLine(name: string, text: string): string {
       pairs.push(`description: ${said == null ? "" : argumentWords(said)}`)
       for (const key of SHELL_INPUT_ORDER) {
         const value = given.map.get(key)
-        if (value != null) {
-          pairs.push(`${key}: ${argumentWords(value)}`)
+        if (value == null) {
+          continue
         }
+        pairs.push(`${key}: ${argumentWords(value)}`)
       }
     } else {
       for (const [key, value] of given.map) {

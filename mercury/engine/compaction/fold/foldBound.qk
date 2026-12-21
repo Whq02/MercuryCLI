@@ -16,7 +16,10 @@ door function dispatched(seat: string) uses files from readStream {
   if (record == null) return
   pendingSeals.delete(seat)
   const layout = sealPart.prepare(record)
-  if (layout != null) seals.set(seat, layout)
+  if (layout == null) {
+    return
+  }
+  seals.set(seat, layout)
 }
 
 door function preparedSeal(seat: string): sealPart.Prepared | null from foldConversation {
@@ -54,9 +57,10 @@ door function armFoldBound(seat: string, route: string, estTokens: int, now: int
 
 door function content(seat: string, now: int, chars: int) {
   const bound = bounds.get(seat)
-  if (bound != null) {
-    bounds.set(seat, { ...bound, lastAt: now, contentSeen: true, chars: bound.chars + chars })
+  if (bound == null) {
+    return
   }
+  bounds.set(seat, { ...bound, lastAt: now, contentSeen: true, chars: bound.chars + chars })
 }
 
 door function expired(seat: string, now: int): bool {

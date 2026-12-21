@@ -540,9 +540,10 @@ function mcpServersSkippedForApprovalLines(): SkippedLine[] uses files, shell {
       continue
     }
     const line = mcpServerSkippedForApprovalLine(name, config)
-    if (line != null) {
-      lines.push({ name, line })
+    if (line == null) {
+      continue
     }
+    lines.push({ name, line })
   }
   return lines
 }

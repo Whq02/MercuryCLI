@@ -532,9 +532,10 @@ function versionDirIntact(roots: LayoutRoots, version: string): bool uses files 
 function pruneSupersededVersions(roots: LayoutRoots, live: string): PruneReport uses files, shell, clock {
   let keep: string[] = []
   for (const pointer of [readCurrentVersion(roots), readPreviousVersion(roots)]) {
-    if (pointer != null) {
-      keep.push(pointer)
+    if (pointer == null) {
+      continue
     }
+    keep.push(pointer)
   }
   let report: PruneReport = { removed: [], kept: [], left: [] }
   for (const version of listInstalledVersions(roots)) {

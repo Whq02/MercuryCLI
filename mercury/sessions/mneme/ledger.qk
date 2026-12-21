@@ -116,9 +116,10 @@ function readLedger(path: string): Entry[] uses files {
   let entries: Entry[] = []
   for (const id of order) {
     const entry = found.get(id)
-    if (entry != null) {
-      entries.push(entry)
+    if (entry == null) {
+      continue
     }
+    entries.push(entry)
   }
   entries.sort((a, b) => a.ordinal - b.ordinal)
   return entries

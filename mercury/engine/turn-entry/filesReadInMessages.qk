@@ -104,12 +104,13 @@ function extractReadFilesFromMessages(seat: string, history: dialog.Turn[], cwd:
         continue
       }
       const editPath = edits.get(part.id)
-      if (editPath != null) {
-        try {
-          const disk = files.read(editPath)
-          fileStateCache.set(seat, editPath, fileStateCache.held(disk, files.stat(editPath).modified / 1000000, null, null, false, false))
-        } catch (e: NotFound | Denied) {
-        }
+      if (editPath == null) {
+        continue
+      }
+      try {
+        const disk = files.read(editPath)
+        fileStateCache.set(seat, editPath, fileStateCache.held(disk, files.stat(editPath).modified / 1000000, null, null, false, false))
+      } catch (e: NotFound | Denied) {
       }
     }
   }

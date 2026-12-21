@@ -83,9 +83,10 @@ function collectNamesFromPayload(value: json.Value, mut out: string[]) {
       }
       for (const field of ["channels", "results", "items", "data"]) {
         const inner = value.map.get(field)
-        if (inner != null) {
-          collectNamesFromPayload(inner, out)
+        if (inner == null) {
+          continue
         }
+        collectNamesFromPayload(inner, out)
       }
   }
 }

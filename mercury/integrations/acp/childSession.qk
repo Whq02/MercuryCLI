@@ -222,20 +222,22 @@ function offerOf(result: json.Value): ModelOffer | null {
 
 door function answeredStart(key: string, start: RunnerStart) {
   const found = children.get(key)
-  if (found != null) {
-    let c: ChildState = found
-    c.start = start
-    children.set(key, c)
+  if (found == null) {
+    return
   }
+  let c: ChildState = found
+  c.start = start
+  children.set(key, c)
 }
 
 door function initializedAs(key: string, state: "waiting" | "done" | "failed") {
   const found = children.get(key)
-  if (found != null) {
-    let c: ChildState = found
-    c.init = state
-    children.set(key, c)
+  if (found == null) {
+    return
   }
+  let c: ChildState = found
+  c.init = state
+  children.set(key, c)
 }
 
 function sessionNamed(key: string, sessionId: string) uses files, shell, screen, network, clock, random, secrets {
@@ -617,9 +619,10 @@ function withdraw(key: string, p: int, queued: string): int uses files, shell, s
 
 function requestInterrupt(key: string) uses files, shell, screen, network, clock, random, secrets {
   const c = childOf(key)
-  if (c != null) {
-    asking(c.peer, "turn/interrupt")
+  if (c == null) {
+    return
   }
+  asking(c.peer, "turn/interrupt")
 }
 
 door function asking(p: int, method: string) uses files, shell, screen, network, clock, random, secrets {

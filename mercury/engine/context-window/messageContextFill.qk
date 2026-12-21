@@ -29,13 +29,14 @@ function messageContextFillFor(turns: dialog.Turn[], model: string): ContextFill
   const boundary = systemMessages.findLastFoldBoundaryIndex(turns)
   for (let index = turns.length - 1; index > boundary; index -= 1) {
     const usage = getTokenUsage(turns[index])
-    if (usage != null) {
-      if (usageAnchorForeign(turns[index], model)) {
-        break
-      }
-      const tail = roughTokenEstimation.roughTokenCountEstimationForMessages(turns.slice(index + 1))
-      return { tokens: tokenUsage.getTokenCountFromUsage(usage) + tail, source: "usage" }
+    if (usage == null) {
+      continue
     }
+    if (usageAnchorForeign(turns[index], model)) {
+      break
+    }
+    const tail = roughTokenEstimation.roughTokenCountEstimationForMessages(turns.slice(index + 1))
+    return { tokens: tokenUsage.getTokenCountFromUsage(usage) + tail, source: "usage" }
   }
   return { tokens: roughTokenEstimation.roughTokenCountEstimationForMessages(boundary < 0 ? turns : turns.slice(boundary)), source: "estimate" }
 }

@@ -108,9 +108,10 @@ function stripExplicitNulls(value: json.Value): json.Value {
   }
   let out: Map<string, json.Value> = new Map()
   for (const [key, held] of value.map) {
-    if (held != null) {
-      out.set(key, stripExplicitNulls(held))
+    if (held == null) {
+      continue
     }
+    out.set(key, stripExplicitNulls(held))
   }
   return { kind: "map", map: out }
 }

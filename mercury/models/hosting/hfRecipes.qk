@@ -191,18 +191,19 @@ function repoFiles(id: string, base: string | null, token: string | null): HfRep
     const linked = regex.find(NEXT_LINK, response.headers.get("link") ?? "", 0)
     const link = linked == null ? null : regex.group(linked, response.headers.get("link") ?? "", 1)
     next = null
-    if (link != null) {
-      const root = base ?? HF_HUB
-      const absolute = link.startsWith("/") ? `${originOf(root)}${link}` : link
-      const origin = originOf(absolute)
-      const rest = absolute.slice(origin.length)
-      const query = rest.indexOf("?")
-      const pathname = query < 0 ? rest : rest.slice(0, query)
-      if (origin != originOf(root) || pathname != treePath) {
-        fail Unreachable { why: "File-list page changed repository or revision" }
-      }
-      next = rest
+    if (link == null) {
+      continue
     }
+    const root = base ?? HF_HUB
+    const absolute = link.startsWith("/") ? `${originOf(root)}${link}` : link
+    const origin = originOf(absolute)
+    const rest = absolute.slice(origin.length)
+    const query = rest.indexOf("?")
+    const pathname = query < 0 ? rest : rest.slice(0, query)
+    if (origin != originOf(root) || pathname != treePath) {
+      fail Unreachable { why: "File-list page changed repository or revision" }
+    }
+    next = rest
   }
   let config: Map<string, json.Value> = new Map()
   if (files.some(file => file.path == "config.json")) {
@@ -413,10 +414,11 @@ function complete(group: QuantGroup): bool {
   let totals: int[] = []
   for (const file of group.files) {
     const found = regex.find(SHARD_PARTS, file.path, 0)
-    if (found != null) {
-      parts.push(int(regex.group(found, file.path, 1) ?? "") ?? 0)
-      totals.push(int(regex.group(found, file.path, 2) ?? "") ?? 0)
+    if (found == null) {
+      continue
     }
+    parts.push(int(regex.group(found, file.path, 1) ?? "") ?? 0)
+    totals.push(int(regex.group(found, file.path, 2) ?? "") ?? 0)
   }
   if (parts.length == 0) {
     return group.files.length == 1
@@ -435,9 +437,10 @@ function chooseGgufQuant(listed: HfFile[]): QuantGroup | null {
   const groups = ggufQuantGroups(listed, false)
   for (const quant of FOUR_BIT_QUANTS) {
     const found = groups.find(group => group.quant == quant)
-    if (found != null) {
-      return found
+    if (found == null) {
+      continue
     }
+    return found
   }
   return groups.sorted((a, b) => b.bytes - a.bytes).at(0)
 }

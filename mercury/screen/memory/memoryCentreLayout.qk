@@ -255,9 +255,10 @@ function lineageRow(entries: ledger.Entry[], sessionId: string, zone: localtime.
   const last = previous[previous.length - 1]
   let lastNoted: ledger.Entry | null = null
   for (const entry of previous) {
-    if (entry.handoff != null) {
-      lastNoted = entry
+    if (entry.handoff == null) {
+      continue
     }
+    lastNoted = entry
   }
   return {
     id: "lineage",

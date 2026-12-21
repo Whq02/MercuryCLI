@@ -138,20 +138,21 @@ function readConfig(given: json.Value, source: string): ServerConfig | null {
   }
   for (const key of ["startupTimeout", "shutdownTimeout", "requestTimeout", "idleTimeoutMs"]) {
     const v = given.get(key) ?? null
-    if (v != null) {
-      const n = positive(v)
-      if (n < 0) {
-        return null
-      }
-      if (key == "startupTimeout") {
-        config.startupTimeout = n
-      } else if (key == "shutdownTimeout") {
-        config.shutdownTimeout = n
-      } else if (key == "requestTimeout") {
-        config.requestTimeout = n
-      } else {
-        config.idleTimeoutMs = n
-      }
+    if (v == null) {
+      continue
+    }
+    const n = positive(v)
+    if (n < 0) {
+      return null
+    }
+    if (key == "startupTimeout") {
+      config.startupTimeout = n
+    } else if (key == "shutdownTimeout") {
+      config.shutdownTimeout = n
+    } else if (key == "requestTimeout") {
+      config.requestTimeout = n
+    } else {
+      config.idleTimeoutMs = n
     }
   }
   const restarts = given.get("maxRestarts") ?? null
@@ -163,17 +164,18 @@ function readConfig(given: json.Value, source: string): ServerConfig | null {
   }
   for (const key of ["restartOnCrash", "disabled", "diagnosticsOnly"]) {
     const v = given.get(key) ?? null
-    if (v != null) {
-      if (v.kind != "bool") {
-        return null
-      }
-      if (key == "restartOnCrash") {
-        config.restartOnCrash = v
-      } else if (key == "disabled") {
-        config.disabled = v
-      } else {
-        config.diagnosticsOnly = v
-      }
+    if (v == null) {
+      continue
+    }
+    if (v.kind != "bool") {
+      return null
+    }
+    if (key == "restartOnCrash") {
+      config.restartOnCrash = v
+    } else if (key == "disabled") {
+      config.disabled = v
+    } else {
+      config.diagnosticsOnly = v
     }
   }
   const markers = given.get("rootMarkers") ?? null

@@ -151,9 +151,10 @@ function keyOfId(listed: modelPickerChoice.ModelChoice[], groups: modelPickerGro
       continue
     }
     const deep = (full.get(group.group) ?? []).find(m => m.id == id)
-    if (deep != null) {
-      return modelPickerGroups.rowKey(deep)
+    if (deep == null) {
+      continue
     }
+    return modelPickerGroups.rowKey(deep)
   }
   return null
 }
@@ -214,9 +215,10 @@ function fullRowsOf(props: Props, groups: modelPickerGroups.PickerGroup[]): Map<
   let full: Map<string, modelPickerChoice.ModelChoice[]> = new Map()
   const expand = props.expand
   for (const group of groups) {
-    if (group.door != null) {
-      full.set(group.group, expand == null ? [] : expand.get(group.group) ?? [])
+    if (group.door == null) {
+      continue
     }
+    full.set(group.group, expand == null ? [] : expand.get(group.group) ?? [])
   }
   return full
 }

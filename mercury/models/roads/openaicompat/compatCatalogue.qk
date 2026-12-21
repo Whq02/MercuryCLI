@@ -106,9 +106,10 @@ function wireReading(wire: slotSignIn.SignInWire): compatProbe.Reading {
       efforts.set(model.id, levels)
     }
     const images = model.images
-    if (images != null) {
-      capabilities.set(model.id, { images })
+    if (images == null) {
+      continue
     }
+    capabilities.set(model.id, { images })
   }
   return { models: wire.models.map(model => model.id), contextWindows, efforts, capabilities }
 }

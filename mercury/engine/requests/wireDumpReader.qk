@@ -195,10 +195,11 @@ function takeEvent(mut r: WireReader, data: string) {
           keep(r, content)
         }
         const finish = jsonvalue.textOf(wirecore.at(choice, "finish_reason"))
-        if (finish != null) {
-          r.stop = finish
-          r.stopSeen = true
+        if (finish == null) {
+          continue
         }
+        r.stop = finish
+        r.stopSeen = true
       }
       r.usage = merged(r.usage, wirecore.at(event, "usage"))
       const model = jsonvalue.textOf(wirecore.at(event, "model"))

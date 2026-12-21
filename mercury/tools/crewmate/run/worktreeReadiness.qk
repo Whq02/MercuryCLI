@@ -29,20 +29,22 @@ door function take(path: string): int | null {
 
 door function ready(path: string, token: int) uses files, shell, clock, random, screen {
   const placing: Job<bool> | null = jobs.taken(token)
-  if (placing != null) {
-    try {
-      await placing
-    } catch (e: Fault) {
-      debugLog.logForDebugging(`the folders of ${path} were not placed: ${e.what} at ${e.at}`, "warn")
-    }
+  if (placing == null) {
+    return
+  }
+  try {
+    await placing
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`the folders of ${path} were not placed: ${e.what} at ${e.at}`, "warn")
   }
 }
 
 function worktreeReadyOf(path: string) uses files, shell, clock, random, screen {
   const token = take(path)
-  if (token != null) {
-    ready(path, token)
+  if (token == null) {
+    return
   }
+  ready(path, token)
 }
 
 function waiting(seat: string): bool {

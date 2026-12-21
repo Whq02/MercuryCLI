@@ -104,9 +104,10 @@ function strictSubsetProblem(node: json.Value, at: string, depth: int): string |
   }
   for (const key of properties.map.keys()) {
     const problem = strictSubsetProblem(properties.map.get(key), `${at}/${key}`, depth + 1)
-    if (problem != null) {
-      return problem
+    if (problem == null) {
+      continue
     }
+    return problem
   }
   return null
 }

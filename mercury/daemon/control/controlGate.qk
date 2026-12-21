@@ -60,9 +60,10 @@ function runnerSessions(): Map<int, string> uses files, shell {
   for (const fact of roster.liveWorkerFacts()) {
     const pid = fact.pid
     const session = roster.sessionOfRunner(fact.short)
-    if (pid != null && session != null) {
-      sessions.set(pid, session)
+    if (pid == null || session == null) {
+      continue
     }
+    sessions.set(pid, session)
   }
   return sessions
 }

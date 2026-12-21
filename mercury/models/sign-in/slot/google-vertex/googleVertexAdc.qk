@@ -11,9 +11,10 @@ function readAdcFile(run: slotSignIn.Run): Read | null uses files, shell fails s
   let env: Map<string, string> = new Map()
   for (const name of ["GOOGLE_APPLICATION_CREDENTIALS", "APPDATA"]) {
     const value = shell.env(name)
-    if (value != null) {
-      env.set(name, value)
+    if (value == null) {
+      continue
     }
+    env.set(name, value)
   }
   for (const path of googleVertexSignIn.adcPaths(env, slotIo.home(), slotIo.windows())) {
     const read = slotIo.readFile(run, path)

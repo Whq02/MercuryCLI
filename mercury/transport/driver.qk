@@ -322,9 +322,10 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     let joined = headers
     for (const name of wired.keys()) {
       const value = wired.get(name)
-      if (value != null) {
-        joined.set(name, value)
+      if (value == null) {
+        continue
       }
+      joined.set(name, value)
     }
     for (const [name, value] of slotHeaders) {
       joined.set(name, value)
@@ -867,11 +868,12 @@ function closeHttp(mut s: Http) uses network {
     s.tls = c
   }
   const loop = s.loop
-  if (loop != null) {
-    let c = loop
-    loophttp.close(c)
-    s.loop = c
+  if (loop == null) {
+    return
   }
+  let c = loop
+  loophttp.close(c)
+  s.loop = c
 }
 
 function pull(mut s: Stream, cap: int): Pull uses clock, network {
@@ -929,11 +931,12 @@ function silenceGlance(watch: Silence, cap: int): int uses clock {
 
 function stopProbe(mut watch: Silence) uses network {
   const pending = watch.probe
-  if (pending != null) {
-    let http = pending.http
-    closeHttp(http)
-    watch.probe = null
+  if (pending == null) {
+    return
   }
+  let http = pending.http
+  closeHttp(http)
+  watch.probe = null
 }
 
 function heardFromServer(mut watch: Silence, now: int, idleMs: int, fence: bool) uses network {
@@ -1106,11 +1109,12 @@ function quieten(mut s: Stream, given: int) {
     s.http.tls = c
   }
   const loop = s.http.loop
-  if (loop != null) {
-    let c = loop
-    c.idle = ms
-    s.http.loop = c
+  if (loop == null) {
+    return
   }
+  let c = loop
+  c.idle = ms
+  s.http.loop = c
 }
 
 function view(body: int[], messages: events.Event[], status: string, done: bool, fault: string, error: string, http: httpwire.Response, system: string): Pull {
@@ -1264,9 +1268,10 @@ function shut(mut s: Stream) uses clock, network, random {
     s.silence = null
   }
   const socket = s.socket
-  if (socket != null) {
-    let w = socket
-    websocket.close(w)
-    s.socket = w
+  if (socket == null) {
+    return
   }
+  let w = socket
+  websocket.close(w)
+  s.socket = w
 }

@@ -24,9 +24,10 @@ door function capabilitiesOf(seatId: string): CapabilitySetV1 | null {
 
 door function invalidated(seatId: string, reason: string, now: int) {
   const set = sets.get(seatId)
-  if (set != null) {
-    sets.set(seatId, { ...set, invalidatedAt: now, invalidatedReason: reason })
+  if (set == null) {
+    return
   }
+  sets.set(seatId, { ...set, invalidatedAt: now, invalidatedReason: reason })
 }
 
 door function forgetCapabilities(seatId: string) {

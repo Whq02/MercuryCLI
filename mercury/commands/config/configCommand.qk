@@ -59,9 +59,10 @@ function call(command: commands.Command, chatting: chat.Chatting): processSlashC
   for (const field of configFields.GLOBAL_CONFIG_FIELDS) {
     const key = field.key
     const value = global.get(key)
-    if (value != null) {
-      config.set(key, value)
+    if (value == null) {
+      continue
     }
+    config.set(key, value)
   }
   mercuryModel.facts()
   localWindow.readLocalWindowSettings()

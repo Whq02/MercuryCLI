@@ -29,9 +29,10 @@ function restarted(mut w: lspServerManager.World, target: string): string uses f
     let outcomes: string[] = []
     for (const each of stopped) {
       const stop = each.stop
-      if (stop != null) {
-        outcomes.push(`${each.name} ${stopWords(stop)}`)
+      if (stop == null) {
+        continue
       }
+      outcomes.push(`${each.name} ${stopWords(stop)}`)
     }
     if (outcomes.length > 0) {
       return `Language services restarted \u{2014} ${outcomes.join("; ")}. Servers start on the next request.`

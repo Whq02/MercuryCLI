@@ -83,9 +83,10 @@ function fieldsOf(data: videoShapes.VideoOutput): json.Value {
   fields.set("outcome", data.outcome)
   fields.set("result", data.result)
   for (const [name, value] of [["jobId", data.jobId], ["path", data.path], ["framePath", data.framePath]]) {
-    if (value != null) {
-      fields.set(name, value)
+    if (value == null) {
+      continue
     }
+    fields.set(name, value)
   }
   const duration = data.duration
   if (duration != null) {
@@ -96,9 +97,10 @@ function fieldsOf(data: videoShapes.VideoOutput): json.Value {
     fields.set("usage", { kind: "map", map: usage })
   }
   for (const [name, value] of [["inlinePath", data.inlinePath], ["inlineMediaType", data.inlineMediaType]]) {
-    if (value != null) {
-      fields.set(name, value)
+    if (value == null) {
+      continue
     }
+    fields.set(name, value)
   }
   return { kind: "map", map: fields }
 }

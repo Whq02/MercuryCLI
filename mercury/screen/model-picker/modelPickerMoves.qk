@@ -4,9 +4,10 @@ function settle(mut s: MercuryModelPicker.State, props: MercuryModelPicker.Props
   s.windowTyping = null
   s.stopConfirm = null
   const row = MercuryModelPicker.rowAt(lines, n)
-  if (row != null) {
-    s.context1m = MercuryModelPicker.ctxStateOf(props, row.id)
+  if (row == null) {
+    return
   }
+  s.context1m = MercuryModelPicker.ctxStateOf(props, row.id)
 }
 
 function selectRow(mut s: MercuryModelPicker.State, props: MercuryModelPicker.Props, v: MercuryModelPicker.View, n: int) {

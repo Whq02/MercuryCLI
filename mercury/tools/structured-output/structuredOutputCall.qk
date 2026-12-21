@@ -30,7 +30,10 @@ door function turnResult(): json.Value | null {
 }
 
 door function recordResult(value: json.Value) {
-  if (required != null) supplied = value
+  if (required == null) {
+    return
+  }
+  supplied = value
 }
 
 function enabled(): bool {

@@ -115,9 +115,10 @@ door function readStore(): Map<string, LocalPaceRecord> uses files, shell {
     if (listed != null && listed.kind == "map") {
       for (const [id, raw] of listed.map) {
         const record = paceOf(raw)
-        if (record != null) {
-          models.set(id, record)
+        if (record == null) {
+          continue
         }
+        models.set(id, record)
       }
     }
   }

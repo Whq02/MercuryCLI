@@ -31,37 +31,42 @@ door function disarmed(name: string): Run | null {
 
 door function touched(name: string, now: int, events: int, declaredMs: int) {
   const run = runs.get(name)
-  if (run != null) {
-    runs.set(name, { ...run, eventsSeen: run.eventsSeen + events, touchedAt: max(run.touchedAt, now + min(max(0, declaredMs), DECLARED_RECOVERY_CAP_MS)) })
+  if (run == null) {
+    return
   }
+  runs.set(name, { ...run, eventsSeen: run.eventsSeen + events, touchedAt: max(run.touchedAt, now + min(max(0, declaredMs), DECLARED_RECOVERY_CAP_MS)) })
 }
 
 door function toolBegan(name: string, tool: string, now: int) {
   const run = runs.get(name)
-  if (run != null) {
-    runs.set(name, { ...run, toolUsesSeen: run.toolUsesSeen + 1, eventsSeen: run.eventsSeen + 1, touchedAt: max(run.touchedAt, now), lively: run.lively + (PROGRESS_TOOLS.includes(tool) ? 1 : 0) })
+  if (run == null) {
+    return
   }
+  runs.set(name, { ...run, toolUsesSeen: run.toolUsesSeen + 1, eventsSeen: run.eventsSeen + 1, touchedAt: max(run.touchedAt, now), lively: run.lively + (PROGRESS_TOOLS.includes(tool) ? 1 : 0) })
 }
 
 door function toolEnded(name: string, tool: string, now: int) {
   const run = runs.get(name)
-  if (run != null) {
-    runs.set(name, { ...run, eventsSeen: run.eventsSeen + 1, touchedAt: max(run.touchedAt, now), lively: max(0, run.lively - (PROGRESS_TOOLS.includes(tool) ? 1 : 0)) })
+  if (run == null) {
+    return
   }
+  runs.set(name, { ...run, eventsSeen: run.eventsSeen + 1, touchedAt: max(run.touchedAt, now), lively: max(0, run.lively - (PROGRESS_TOOLS.includes(tool) ? 1 : 0)) })
 }
 
 door function asking(name: string, pending: int, now: int) {
   const run = runs.get(name)
-  if (run != null) {
-    runs.set(name, { ...run, touchedAt: max(run.touchedAt, now), lively: max(0, run.lively + pending) })
+  if (run == null) {
+    return
   }
+  runs.set(name, { ...run, touchedAt: max(run.touchedAt, now), lively: max(0, run.lively + pending) })
 }
 
 door function opened(name: string, again: bool) {
   const run = runs.get(name)
-  if (run != null) {
-    runs.set(name, { ...run, inFlight: true, produced: false, retried: again && run.retried, stoppedAfterRetry: false, resend: false })
+  if (run == null) {
+    return
   }
+  runs.set(name, { ...run, inFlight: true, produced: false, retried: again && run.retried, stoppedAfterRetry: false, resend: false })
 }
 
 door function produced(name: string) {
@@ -73,9 +78,10 @@ door function produced(name: string) {
 
 door function closed(name: string) {
   const run = runs.get(name)
-  if (run != null) {
-    runs.set(name, { ...run, inFlight: false, resend: false })
+  if (run == null) {
+    return
   }
+  runs.set(name, { ...run, inFlight: false, resend: false })
 }
 
 door function resendOwed(name: string): bool {

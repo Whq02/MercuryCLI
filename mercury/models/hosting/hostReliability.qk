@@ -62,9 +62,10 @@ function hostLinkObservations(): HostLinkObservation[] uses files, shell {
       continue
     }
     const row = parsed(text)
-    if (row != null) {
-      rows.push(row)
+    if (row == null) {
+      continue
     }
+    rows.push(row)
   }
   return rows
 }

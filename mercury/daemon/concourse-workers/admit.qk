@@ -109,19 +109,21 @@ function claimOf(r: concourseRecord.ConcourseWorkerRecordV1): concourseAdmission
 }
 
 function carryBuildNotices(records: Map<string, concourseRecord.ConcourseWorkerRecordV1>, workspaceId: string, vacating: string | null, sessionId: string) uses files, shell, clock, random, screen {
-  if (vacating != null) {
-    const previous = records.values().find(row => row.sessionId == vacating && row.workspaceId == workspaceId)
-    const home = sessionStoragePortable.getProjectDir(workspaceId)
-    if (previous != null && home != null) {
-      try {
-        folders.make(home)
-        sessionReceipts.inheritBuildNotices(home, sessionId, vacating)
-        const facts = seatProjections.readSessionFacts(previous.sessionId, null)
-        sessionReceipts.carryClearModel(home, sessionId, previous.sessionId, (facts == null ? null : facts.model.setting) ?? previous.modelKey)
-      } catch (e: FileError) {
-        debugLog.logForDebugging(`[daemon] ${sessionId}: the notices of ${vacating} were not carried: ${e}`, "debug")
-      }
-    }
+  if (vacating == null) {
+    return
+  }
+  const previous = records.values().find(row => row.sessionId == vacating && row.workspaceId == workspaceId)
+  const home = sessionStoragePortable.getProjectDir(workspaceId)
+  if (previous == null || home == null) {
+    return
+  }
+  try {
+    folders.make(home)
+    sessionReceipts.inheritBuildNotices(home, sessionId, vacating)
+    const facts = seatProjections.readSessionFacts(previous.sessionId, null)
+    sessionReceipts.carryClearModel(home, sessionId, previous.sessionId, (facts == null ? null : facts.model.setting) ?? previous.modelKey)
+  } catch (e: FileError) {
+    debugLog.logForDebugging(`[daemon] ${sessionId}: the notices of ${vacating} were not carried: ${e}`, "debug")
   }
 }
 

@@ -66,9 +66,10 @@ function accountsOfThisHome(daemonDir: string, families: string[]): KeptAccounts
       const since = signInLedger.readSignInRecord(family)?.at ?? null
       const identity = (group?.identity ?? "").trim()
       const who = signedInAs(family, identity != "" ? identity : slot.signInEmail ?? null) ?? (since == null ? null : `at:${since}`)
-      if (who != null) {
-        of.set(SIGN_IN, { account_id: accountIdOf(secret, family, `${SIGN_IN}\0${who}`), since })
+      if (who == null) {
+        continue
       }
+      of.set(SIGN_IN, { account_id: accountIdOf(secret, family, `${SIGN_IN}\0${who}`), since })
     }
     if (of.size > 0) {
       kept.set(family, of)

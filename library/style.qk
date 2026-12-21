@@ -416,11 +416,12 @@ function refit(params: string, depth: Depth): string {
       c = { kind: "palette", value: code % 10 + 8 }
       base = code < 100 ? 30 : 40
     }
-    if (c != null) {
-      const drawn = colour(fitted(c, depth), base)
-      if (drawn != "") {
-        codes.push(drawn)
-      }
+    if (c == null) {
+      continue
+    }
+    const drawn = colour(fitted(c, depth), base)
+    if (drawn != "") {
+      codes.push(drawn)
     }
   }
   return codes.length == 0 ? "" : sgr(codes.join(";"))

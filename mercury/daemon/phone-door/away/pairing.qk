@@ -131,7 +131,10 @@ function readPhones(folder: string): Phone[] uses files {
   if (read != null && read.kind == "list") {
     for (const value of read.list) {
       const phone = phoneOf(value)
-      if (phone != null) found.push(phone)
+      if (phone == null) {
+        continue
+      }
+      found.push(phone)
     }
   }
   return found

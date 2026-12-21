@@ -174,9 +174,10 @@ function llamaEngineCandidates(): LlamaEngine[] uses files, shell, clock, random
   let found: LlamaEngine[] = []
   for (const row of llamaServerPaths()) {
     const engine = readLlamaEngine(row.path, row.where, "look again")
-    if (engine != null) {
-      found.push(engine)
+    if (engine == null) {
+      continue
     }
+    found.push(engine)
   }
   return found
 }

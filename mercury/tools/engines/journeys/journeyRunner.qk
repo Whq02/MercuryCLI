@@ -53,9 +53,10 @@ function listJourneys(owner: string): journeyContracts.JourneyRecord[] {
   }
   for (const id of owned.order) {
     const r = owned.records.get(id)
-    if (r != null) {
-      rows.push(r)
+    if (r == null) {
+      continue
     }
+    rows.push(r)
   }
   return rows
 }

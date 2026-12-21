@@ -168,9 +168,10 @@ function recentOf(ledger: Map<string, modelUseLedger.ModelUseRecord>): Map<strin
   let recentAt: Map<string, int> = new Map()
   for (const [family, record] of ledger) {
     const group = pickerHeadings.groupOfFamily(family)
-    if (group != null) {
-      recentAt.set(group, record.at)
+    if (group == null) {
+      continue
     }
+    recentAt.set(group, record.at)
   }
   return recentAt
 }

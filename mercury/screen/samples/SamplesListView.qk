@@ -59,9 +59,10 @@ function moved(model: Model, index: int): Model {
 
 function opened(sample: connectorTypes.SampleRowV1 | null) uses files, shell {
   const url = sample?.url
-  if (url != null) {
-    sampleOpen.openSampleUrl(url)
+  if (url == null) {
+    return
   }
+  sampleOpen.openSampleUrl(url)
 }
 
 function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settingsPopup.Body {

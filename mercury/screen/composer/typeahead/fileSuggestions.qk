@@ -291,9 +291,10 @@ function ignorePatterns(dirs: string[]): regex.Regex[] uses files {
           continue
         }
         const re = globToRegExp(line)
-        if (re != null) {
-          patterns.push(re)
+        if (re == null) {
+          continue
         }
+        patterns.push(re)
       }
     }
   }

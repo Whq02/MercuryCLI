@@ -32,9 +32,10 @@ function startedCommandsOf(given: json.Value): string | null {
       }
     }
     const text = bashAst.startedCommandText(command != null && command.kind == "string" ? command.string : null, words)
-    if (text != null) {
-      lines.push(text)
+    if (text == null) {
+      continue
     }
+    lines.push(text)
   }
   return lines.length == 0 ? null : lines.join("\n")
 }
@@ -62,9 +63,10 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
       continue
     }
     const command = bashAst.startedCommandText(step.command ?? null, step.args ?? [])
-    if (command != null) {
-      started.push({ command, cwd: step.kind == "command.run" ? step.cwd ?? null : null })
+    if (command == null) {
+      continue
     }
+    started.push({ command, cwd: step.kind == "command.run" ? step.cwd ?? null : null })
   }
   return started.length == 0 ? own : bashPermissions.startedCommandVerdict(started, context, own, true, seat)
 }

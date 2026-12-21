@@ -193,9 +193,10 @@ function handoverRewriter(rows: mnemeConsolidate.AssignedRow[], catalog: mnemeCo
   let draft = mnemeConsolidate.deterministicRewriter(rows, catalog)
   for (let i = 0; i < draft.blocks.length; i += 1) {
     const summary = HANDOVER_PAGES.get(draft.blocks[i].topicSlug)
-    if (summary != null) {
-      draft.blocks[i].summary = summary
+    if (summary == null) {
+      continue
     }
+    draft.blocks[i].summary = summary
   }
   return draft
 }

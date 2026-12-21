@@ -228,9 +228,10 @@ function enginePickerFactsOf(facts: EngineFacts): engineRows.EnginePickerFacts {
     const landed = facts.acts.get(row.repo)
     const quiet = row.outside == true && landed != null && (landed.kind == "tight" || landed.kind == "refused")
     const act = rowActOf(quiet ? null : landed, row, facts)
-    if (act != null) {
-      acts.set(row.repo, act)
+    if (act == null) {
+      continue
     }
+    acts.set(row.repo, act)
   }
   const installing = facts.acts.get("install")
   const plan = facts.install

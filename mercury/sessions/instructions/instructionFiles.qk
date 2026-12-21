@@ -86,10 +86,11 @@ door function forget(reason: string | null) {
   generation += 1
   loaded = null
   heldBeside = []
-  if (reason != null) {
-    nextEagerLoadReason = reason
-    nextLoadIsEager = true
+  if (reason == null) {
+    return
   }
+  nextEagerLoadReason = reason
+  nextLoadIsEager = true
 }
 
 door function sharesHeldBeside(): discovery.HeldShare[] {
@@ -172,9 +173,10 @@ function walkRootChain(conventions: instructionContracts.InstructionConvention[]
     out.fallbackComposed = true
     for (const convention of fallback.filter(c => c.nearestOnly)) {
       const holder = dirs.find(dir => [...adaptersIndex.guides(own, convention, dir), ...adaptersIndex.rules(own, convention, dir)].some(path => folders.exists(path)))
-      if (holder != null) {
-        out.nearestHolders.set(convention.id, holder)
+      if (holder == null) {
+        continue
       }
+      out.nearestHolders.set(convention.id, holder)
     }
     composeNamed(fallback, dirs, out, w)
   }
@@ -221,9 +223,10 @@ function walkConventions(conventions: instructionContracts.InstructionConvention
       push(out, discovery.processInstructionFile(convention, managedFile, "Managed", external, 0, null, [], w), convention.family, "managed", null)
     }
     const managedRulesDir = nativeSource.managedRulesDir(convention)
-    if (managedRulesDir != null) {
-      push(out, rulesOf(convention, managedRulesDir, "Managed", external, w), convention.family, "managed-rules", null)
+    if (managedRulesDir == null) {
+      continue
     }
+    push(out, rulesOf(convention, managedRulesDir, "Managed", external, w), convention.family, "managed-rules", null)
   }
   if (settingSources.isSettingSourceEnabled("userSettings")) {
     for (const convention of conventions) {
@@ -375,9 +378,10 @@ function getManagedAndUserConditionalInstructionRules(targetPath: string, mut pr
   let results: instructionContracts.InstructionSourceEntry[] = []
   for (const convention of conventions) {
     const managedRulesDir = nativeSource.managedRulesDir(convention)
-    if (managedRulesDir != null) {
-      results = results.concat(discovery.processConditionedRules(convention, targetPath, managedRulesDir, "Managed", "no", w))
+    if (managedRulesDir == null) {
+      continue
     }
+    results = results.concat(discovery.processConditionedRules(convention, targetPath, managedRulesDir, "Managed", "no", w))
   }
   if (settingSources.isSettingSourceEnabled("userSettings")) {
     for (const convention of conventions) {

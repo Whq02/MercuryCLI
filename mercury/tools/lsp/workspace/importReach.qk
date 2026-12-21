@@ -302,10 +302,11 @@ function mapped(map: json.Value, key: string): string[] {
   let out: string[] = []
   for (const [pattern, value] of entriesOf(map)) {
     const middle = starred(pattern, key)
-    if (middle != null) {
-      for (const target of leaves(value)) {
-        out.push(target.split("*").join(middle))
-      }
+    if (middle == null) {
+      continue
+    }
+    for (const target of leaves(value)) {
+      out.push(target.split("*").join(middle))
     }
   }
   return out
@@ -504,9 +505,10 @@ function aliased(mut r: Resolver, graph: workspaceGraph.Graph, mut scope: worksp
         for (const target of row.targets) {
           const star = target.indexOf("*")
           const file = script(r, star < 0 ? target : target.slice(0, star) + middle + target.slice(star + 1))
-          if (file != null) {
-            files.push(file)
+          if (file == null) {
+            continue
           }
+          files.push(file)
         }
       }
       if (files.length > 0) {
@@ -583,9 +585,10 @@ function python(r: Resolver, graph: workspaceGraph.Graph, from: string, specifie
   roots.push(graph.root)
   for (const root of unique(roots)) {
     const files = pythonModule(r, root, name)
-    if (files != null) {
-      return files
+    if (files == null) {
+      continue
     }
+    return files
   }
   return []
 }
@@ -602,9 +605,10 @@ function named(mut r: Resolver, graph: workspaceGraph.Graph, mut scope: workspac
   for (const unit of units) {
     for (const target of entryTargets(manifest(r, graph, scope, unit), subpath)) {
       const file = place(r, graph, unit, target)
-      if (file != null) {
-        files.push(file)
+      if (file == null) {
+        continue
       }
+      files.push(file)
     }
   }
   return { files: unique(files), unit: units[0] }

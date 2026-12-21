@@ -199,9 +199,10 @@ function foldersAfter(read: reading.ShellRead, at: int, cwd: string): FoldersRea
         continue
       }
       const named = layers.absolutePath(target, turnCwd, storeHomes.floorsWorld(turnCwd))
-      if (named != null) {
-        stayed.push(named)
+      if (named == null) {
+        continue
       }
+      stayed.push(named)
     }
   }
   if (stayed.length == 0) {

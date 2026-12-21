@@ -86,11 +86,12 @@ function loadDeclaredGates(cwd: string): DeclaredGate[] uses files, clock fails 
   for (const home of projectConfig.projectConfigDirs(cwd)) {
     const candidate = paths.join(filesPath.style(), home, "gates.json")
     const mark = fingerprintOf(candidate)
-    if (mark != null) {
-      winner = candidate
-      fingerprint = mark
-      break
+    if (mark == null) {
+      continue
     }
+    winner = candidate
+    fingerprint = mark
+    break
   }
   if (held != null && now - held.at < CACHE_TTL_MS && held.fingerprint == fingerprint) {
     return held.gates

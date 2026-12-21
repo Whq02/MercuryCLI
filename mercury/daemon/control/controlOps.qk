@@ -266,9 +266,10 @@ function dispatched(raw: Map<string, json.Value>, phone: keeperDispatch.KeeperEp
       }
       for (const key of ["state", "stateRevision", "heldReason", "heldByTitle", "moves"]) {
         const kept = all.get(key)
-        if (kept != null) {
-          fields.set(key, kept)
+        if (kept == null) {
+          continue
         }
+        fields.set(key, kept)
       }
       return json.stringify({ kind: "map", map: fields })
     }
@@ -280,9 +281,10 @@ function dispatched(raw: Map<string, json.Value>, phone: keeperDispatch.KeeperEp
     }
     for (const key of ["clientMessageId", "state", "stateRevision", "runnerId", "sessionId", "replay", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "kitSource", "liveHop"]) {
       const kept = all.get(key)
-      if (kept != null) {
-        fields.set(key, kept)
+      if (kept == null) {
+        continue
       }
+      fields.set(key, kept)
     }
     return json.stringify({ kind: "map", map: fields })
   } catch (e: concourseDispatch.NotYet) {
@@ -396,9 +398,10 @@ function admitted(raw: Map<string, json.Value>): string uses files, shell, scree
     const all = value != null && value.kind == "map" ? value.map : fields
     for (const key of ["runnerId", "sessionId", "workspaceId", "pid", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "note", "kitSource", "liveHop"]) {
       const kept = all.get(key)
-      if (kept != null) {
-        fields.set(key, kept)
+      if (kept == null) {
+        continue
       }
+      fields.set(key, kept)
     }
     return json.stringify({ kind: "map", map: fields })
   } catch (e: JsonError) {

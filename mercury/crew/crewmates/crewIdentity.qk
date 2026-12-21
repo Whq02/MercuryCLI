@@ -247,10 +247,11 @@ function linkAgentRoleLocked(agentId: string, role: AgentRole, ownerRef: string)
     let toDrop = roles.length - MAX_ROLES
     let dropped: int[] = []
     for (let i = 0; i < roles.length && toDrop > 0; i += 1) {
-      if (roles[i].activeUntil != null) {
-        dropped.push(i)
-        toDrop -= 1
+      if (roles[i].activeUntil == null) {
+        continue
       }
+      dropped.push(i)
+      toDrop -= 1
     }
     for (let i = 0; i < roles.length && toDrop > 0; i += 1) {
       if (!dropped.includes(i)) {

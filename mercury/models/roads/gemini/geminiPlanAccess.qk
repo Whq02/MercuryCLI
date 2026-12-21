@@ -55,9 +55,10 @@ function decodeLoadCodeAssist(raw: json.Value): GeminiPlanAccessAnswer {
   let allowed: GeminiPlanTier[] = []
   for (const each of wirecore.list(raw, "allowedTiers")) {
     const tier = tierOf(each)
-    if (tier != null) {
-      allowed.push(tier)
+    if (tier == null) {
+      continue
     }
+    allowed.push(tier)
   }
   let ineligible: GeminiPlanIneligibleTier[] = []
   for (const row of wirecore.list(raw, "ineligibleTiers")) {

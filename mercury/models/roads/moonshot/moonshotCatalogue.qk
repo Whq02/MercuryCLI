@@ -73,9 +73,10 @@ function moonshotListedModel(model: string): compatRoadCatalogue.Live | null {
   const wanted = model.trim().toLowerCase()
   for (const id of [wanted, wanted.startsWith("kimi-") ? wanted.slice(5) : ""]) {
     const live = id == "" ? null : snapshot.models.find(row => row.id.trim().toLowerCase() == id)
-    if (live != null) {
-      return live
+    if (live == null) {
+      continue
     }
+    return live
   }
   return null
 }

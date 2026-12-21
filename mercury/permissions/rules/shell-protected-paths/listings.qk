@@ -701,9 +701,10 @@ function keychainItemRead(layer: reading.Layer): string | null uses files, shell
   }
   let own: string[] = [macOsKeychainHelpers.getMacOsKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX), macOsKeychainHelpers.getMacOsKeychainStorageServiceName("")]
   for (const raw of [macOsKeychainHelpers.getRawSpellingKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX), macOsKeychainHelpers.getRawSpellingKeychainStorageServiceName("")]) {
-    if (raw != null) {
-      own.push(raw)
+    if (raw == null) {
+      continue
     }
+    own.push(raw)
   }
   for (const word of argv.slice(at + 1)) {
     if (own.includes(word) || regex.test(OWN_SERVICE, word)) {

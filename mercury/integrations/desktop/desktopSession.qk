@@ -82,10 +82,11 @@ function markCheckedActAsked(owner: string) {
     return
   }
   const held = state.checkedActApp
-  if (held != null) {
-    state.checkedActApp = { ...held, asked: true }
-    keepState(owner, state)
+  if (held == null) {
+    return
   }
+  state.checkedActApp = { ...held, asked: true }
+  keepState(owner, state)
 }
 
 function consumeCheckedAct(owner: string, action: string): DesktopCheckedAct | null {

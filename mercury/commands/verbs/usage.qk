@@ -48,9 +48,10 @@ function iso(ms: int | null): string | null {
 }
 
 function put(mut fields: Map<string, json.Value>, key: string, value: string | null) {
-  if (value != null) {
-    fields.set(key, value)
+  if (value == null) {
+    return
   }
+  fields.set(key, value)
 }
 
 function usageResetWords(zone: localtime.Zone, resetsAtMs: int | null, now: int): string | null {

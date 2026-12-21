@@ -816,9 +816,10 @@ function frameJoined(mut w: sessionShapes.World, h: int, p: int, session: string
     cdp.post(w, h, session, "Network.setExtraHTTPHeaders", `{"headers":${headersJson(headers)}}`)
   }
   const conditions = w.holds[h].pages[p].emulatedNetwork
-  if (conditions != null) {
-    cdp.post(w, h, session, "Network.emulateNetworkConditions", networkJson(conditions))
+  if (conditions == null) {
+    return
   }
+  cdp.post(w, h, session, "Network.emulateNetworkConditions", networkJson(conditions))
 }
 
 function setViewport(mut w: sessionShapes.World, h: int, p: int, v: sessionShapes.Viewport): bool uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted

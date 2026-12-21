@@ -432,7 +432,10 @@ door function note(changes: { transport?: string, localId?: string, owner?: stri
   if (changes.localId != null) localId = changes.localId ?? ""
   if (changes.owner != null) owner = changes.owner ?? ""
   if (changes.clearOwner == true) owner = ""
-  if (changes.enabled != null) enabled = changes.enabled ?? false
+  if (changes.enabled == null) {
+    return
+  }
+  enabled = changes.enabled ?? false
 }
 
 door function settled(glance: phoneDoorGlance.PhoneGlance, now: int) {
@@ -467,9 +470,10 @@ function switchTo(next: Serve | null) uses files, shell, clock, random, network 
     requests.dropOrigin(was.address)
     pairing.disconnected()
   }
-  if (next != null) {
-    requests.ownOrigin(next.address, next.kind, next.id, next.login)
+  if (next == null) {
+    return
   }
+  requests.ownOrigin(next.address, next.kind, next.id, next.login)
 }
 
 function forwarderOf(sourcePort: int): Forwarder uses files, shell {

@@ -31,9 +31,10 @@ function stripCwdChangePrefix(command: string, cwd: string): string uses files {
 
 function carried(mut into: Map<string, json.Value>, from: Map<string, json.Value>, key: string) {
   const value = from.get(key)
-  if (value != null) {
-    into.set(key, value)
+  if (value == null) {
+    return
   }
+  into.set(key, value)
 }
 
 function normalizeToolInput(t: tool.Tool, input: Map<string, json.Value>, seat: string): json.Value uses files, shell {

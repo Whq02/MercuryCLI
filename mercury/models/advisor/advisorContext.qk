@@ -66,9 +66,10 @@ function parseAdvisorContextLines(agentId: string, text: string): AdvisorRow[] u
 function lastCursor(rows: AdvisorRow[]): string | null {
   for (let i = rows.length - 1; i >= 0; i -= 1) {
     const cursor = rows[i].cursor
-    if (cursor != null) {
-      return cursor
+    if (cursor == null) {
+      continue
     }
+    return cursor
   }
   return null
 }
@@ -206,7 +207,8 @@ function maybeFoldAdvisorContext(agentId: string, model: string) uses files, she
     return
   }
   const refused = foldAdvisorContext(context, model).refused
-  if (refused != null) {
-    debugLog.logForDebugging(`advisor: ${agentId} memory fold refused \u{2014} ${refused}`, "debug")
+  if (refused == null) {
+    return
   }
+  debugLog.logForDebugging(`advisor: ${agentId} memory fold refused \u{2014} ${refused}`, "debug")
 }

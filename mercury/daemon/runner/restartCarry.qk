@@ -61,7 +61,10 @@ function pendingQueueLogRows(rows: Queued[]): Queued[] {
   let ordered: Queued[] = []
   for (let i = head; i < rows.length; i += 1) {
     const line = pending.get(i)
-    if (line != null) ordered.push(line)
+    if (line == null) {
+      continue
+    }
+    ordered.push(line)
   }
   return ordered
 }

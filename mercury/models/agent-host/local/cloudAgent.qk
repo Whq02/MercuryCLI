@@ -273,9 +273,10 @@ function leaseRuns(id: string, operatorToo: bool): bool uses files, shell {
 
 function ledgerSaved(id: string, ledger: relayServer.RelayLedger) uses files, shell, clock, random {
   const record = held(id)
-  if (record != null) {
-    save(id, { ...record, calls: ledger.calls, spentUsd: ledger.spentUsd }) catch {
-    }
+  if (record == null) {
+    return
+  }
+  save(id, { ...record, calls: ledger.calls, spentUsd: ledger.spentUsd }) catch {
   }
 }
 
@@ -353,9 +354,10 @@ function follow(place: runnerSession.RunnerPlace, io: AgentIo, key: string, stop
           }
         }
         const now = held(id)
-        if (now != null) {
-          save(id, { ...now, offset: now.offset + bytes }) catch {
-          }
+        if (now == null) {
+          return
+        }
+        save(id, { ...now, offset: now.offset + bytes }) catch {
         }
       }
     }, stopped)
@@ -380,9 +382,10 @@ function openAgent(args: string[], io: AgentIo, key: string): Opened | null uses
   const plan = parse(args)
   for (const model of plan.models) {
     const refusal = modelRefusal(model)
-    if (refusal != null) {
-      fail refused(refusal)
+    if (refusal == null) {
+      continue
     }
+    fail refused(refusal)
   }
   const spec = plan.spec
   const repo = computeTransport.checked("git", ["rev-parse", "--show-toplevel"], { cwd: io.cwd, inputFile: null, outputFile: null }, io.stopped)

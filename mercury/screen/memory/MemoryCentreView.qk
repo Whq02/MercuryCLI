@@ -68,10 +68,11 @@ door function snapshot(): Centre {
 }
 
 door function measured(inner: int, rowBudget: int) {
-  if (centre != null) {
-    centre.width = inner
-    centre.rowBudget = rowBudget
+  if (centre == null) {
+    return
   }
+  centre.width = inner
+  centre.rowBudget = rowBudget
 }
 
 function want(kind: WantKind): Want {

@@ -96,9 +96,10 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
     if (names != null) {
       for (const name of names) {
         const found = w.ids.get(name)
-        if (found != null) {
-          order.push(found.id)
+        if (found == null) {
+          continue
         }
+        order.push(found.id)
       }
     }
     while (root < t.roots.length && syntax.unit(t, t.nodes[t.roots[root]].tok) == unit) {

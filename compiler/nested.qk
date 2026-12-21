@@ -205,12 +205,13 @@ function lift(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int)
   }
   for (const edge of g.edges) {
     const held = g.captures.get(edge.target)
-    if (held != null) {
-      for (const decl of held) {
-        const arg = ast.add(t, tag.NAME, alias(decl), t.nodes[edge.call].tok, [])
-        if (edge.owner < 0) { t.nodes[arg].ref = decl }
-        t.nodes[edge.call].kids.push(arg)
-      }
+    if (held == null) {
+      continue
+    }
+    for (const decl of held) {
+      const arg = ast.add(t, tag.NAME, alias(decl), t.nodes[edge.call].tok, [])
+      if (edge.owner < 0) { t.nodes[arg].ref = decl }
+      t.nodes[edge.call].kids.push(arg)
     }
   }
   typekey.settle(t, b)

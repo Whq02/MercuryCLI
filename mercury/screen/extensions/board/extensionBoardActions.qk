@@ -125,17 +125,19 @@ function factsOf(set: activeExtensions.ActiveSet, pending: bool): ExtensionsBoar
   let health: Map<string, extensionHealth.Health> = new Map()
   for (const row of set.healthById) {
     const h = row.health
-    if (h != null) {
-      health.set(row.id, h)
+    if (h == null) {
+      continue
     }
+    health.set(row.id, h)
   }
   const sources = extensionSources.listSources(now)
   let blocked: Map<string, string> = new Map()
   for (const row of sources) {
     const match = extensionBlocklist.matchBlock([row.label, extensionRecords.text(row.record, "where")])
-    if (match != null) {
-      blocked.set(row.label, match.by)
+    if (match == null) {
+      continue
     }
+    blocked.set(row.label, match.by)
   }
   const session = focusedConnector.focusedSessionId()
   const states = session != "" ? daemonConnector.stampedKit(session)?.extensions ?? new Map() : kitStore.extensionStatesForWorkspace(processState.getOriginalCwd())

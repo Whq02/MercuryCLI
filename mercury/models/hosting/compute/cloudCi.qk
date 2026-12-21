@@ -276,10 +276,11 @@ function ciRecordPath(id: string): string uses files, shell { return hostStore.j
 
 function saveCi(id: string) uses files, shell, clock, random fails computeTransport.ComputeFailed {
   const record = heldCi(id)
-  if (record != null) {
-    fileStore.publishAtomicSync(ciRecordPath(id), `${json.stringify(record)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
-      fail failed(e.message)
-    }
+  if (record == null) {
+    return
+  }
+  fileStore.publishAtomicSync(ciRecordPath(id), `${json.stringify(record)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+    fail failed(e.message)
   }
 }
 

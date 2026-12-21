@@ -237,17 +237,18 @@ function pulled(mut w: lspServerManager.World, written: string[]): string[] uses
   for (const path of written) {
     const fileKey = hostPaths.documentPath(path)
     const write = lspDiagnosticRegistry.pullDue(w, fileKey)
-    if (write != null) {
-      asked.push(path)
-      for (const i of publishedDiagnostics.pullServersOf(w, path)) {
-        const name = w.servers[i].name
-        const before = lspDiagnosticRegistry.newestReport(w, name, fileKey)
-        const answer = lspServerInstance.sendRequest(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(hostPaths.documentUri(path))}}}`) catch (e: lspServerManager.LspError) {
-          continue
-        }
-        if (wirecore.text(answer, "kind") == "full") {
-          lspDiagnosticRegistry.landPulledReport(w, name, fileKey, write, before, publishedDiagnostics.convertDiagnostics(wirecore.list(answer, "items")))
-        }
+    if (write == null) {
+      continue
+    }
+    asked.push(path)
+    for (const i of publishedDiagnostics.pullServersOf(w, path)) {
+      const name = w.servers[i].name
+      const before = lspDiagnosticRegistry.newestReport(w, name, fileKey)
+      const answer = lspServerInstance.sendRequest(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(hostPaths.documentUri(path))}}}`) catch (e: lspServerManager.LspError) {
+        continue
+      }
+      if (wirecore.text(answer, "kind") == "full") {
+        lspDiagnosticRegistry.landPulledReport(w, name, fileKey, write, before, publishedDiagnostics.convertDiagnostics(wirecore.list(answer, "items")))
       }
     }
   }

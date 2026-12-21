@@ -46,9 +46,10 @@ function heldReads(seat: string): HeldReads uses files {
   let reads: HeldRead[] = []
   for (const key of [...fileStateCache.keys(seat)]) {
     const state = fileStateCache.get(seat, key)
-    if (state != null) {
-      reads.push({ key, state })
+    if (state == null) {
+      continue
     }
+    reads.push({ key, state })
   }
   return { reads, nested: nestedInstructions.loaded(seat) }
 }

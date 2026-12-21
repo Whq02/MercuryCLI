@@ -511,9 +511,10 @@ function sealedRecord(repository: Repository, listed: string[]): RepositoryConse
       continue
     }
     const text = readText(path)
-    if (text != null) {
-      approve(record, place.at, text)
+    if (text == null) {
+      continue
     }
+    approve(record, place.at, text)
   }
   return record
 }

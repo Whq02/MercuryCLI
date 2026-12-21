@@ -171,9 +171,10 @@ function rawChanges(output: string): TreeChange[] {
   let changes: TreeChange[] = []
   for (let at = 0; at + 1 < fields.length; at += 2) {
     const change = changeOf(fields[at], fields[at + 1])
-    if (change != null) {
-      changes.push(change)
+    if (change == null) {
+      continue
     }
+    changes.push(change)
   }
   return changes
 }
@@ -521,10 +522,11 @@ function mergeUnderWay(facts: WorktreeFacts): Map<string, string> | null uses fi
 function resumeMerge(facts: WorktreeFacts, kept: Map<string, string>) uses files fails foldContracts.Stopped {
   for (const name of MERGE_FILES) {
     const text = kept.get(name)
-    if (text != null) {
-      files.write(join(facts.gitDir, name), text) catch {
-        fail foldContracts.Stopped { words: `${join(facts.gitDir, name)} could not be written` }
-      }
+    if (text == null) {
+      continue
+    }
+    files.write(join(facts.gitDir, name), text) catch {
+      fail foldContracts.Stopped { words: `${join(facts.gitDir, name)} could not be written` }
     }
   }
 }
@@ -577,9 +579,10 @@ function sidesOf(staged: string[]): Sides[] {
   let out: Sides[] = []
   for (const path of order) {
     const sides = byPath.get(path)
-    if (sides != null) {
-      out.push(sides)
+    if (sides == null) {
+      continue
     }
+    out.push(sides)
   }
   return out
 }

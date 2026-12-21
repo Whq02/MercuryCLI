@@ -125,9 +125,10 @@ function transactionsFor(owner: string): transaction.TransactionRecord[] {
   }
   for (const id of owned.order) {
     const record = owned.records.get(id)
-    if (record != null) {
-      out.push(record)
+    if (record == null) {
+      continue
     }
+    out.push(record)
   }
   return out
 }

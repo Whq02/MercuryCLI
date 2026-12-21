@@ -128,7 +128,10 @@ function placedIn(order: string): Placed[] uses files {
   try {
     for (const line of chatJournal.wholeLinesOf(order)) {
       const placed = placedOf(line)
-      if (placed != null) found.push(placed)
+      if (placed == null) {
+        continue
+      }
+      found.push(placed)
     }
   } catch (e: Denied) {
     return found

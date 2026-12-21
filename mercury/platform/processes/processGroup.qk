@@ -21,9 +21,10 @@ function listPosixProcessTable(): PosixTableRow[] uses shell {
     const pid = parseInt(parts[0])
     const ppid = parseInt(parts[1])
     const pgid = parseInt(parts[2])
-    if (pid != null && ppid != null && pgid != null) {
-      rows.push({ pid, ppid, pgid })
+    if (pid == null || ppid == null || pgid == null) {
+      continue
     }
+    rows.push({ pid, ppid, pgid })
   }
   return rows
 }

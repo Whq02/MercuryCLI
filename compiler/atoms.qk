@@ -181,7 +181,7 @@ function lambda(mut t: schema.Tree): int {
   t.nodes[params].kids = names
   const result = syntax.eat(t, lex.COLON) ? declparse.typeName(t) : -1
   const tok = syntax.want(t, lex.ARROW)
-  const body = syntax.sees(t, lex.LC) ? stmtparse.block(t) : exprparse.expr(t, 0)
+  const body = syntax.sees(t, lex.LC) ? stmtparse.routine(t) : exprparse.expr(t, 0)
   return ast.branch(t, tag.ARROW, tok, result < 0 ? [params, body] : [params, body, result])
 }
 

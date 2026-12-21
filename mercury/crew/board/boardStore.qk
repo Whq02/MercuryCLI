@@ -966,10 +966,11 @@ function boundaryOf(b: Board, agent: string, seen: string[], pending: int[]): Bo
     let waits: json.Value[] = []
     let words: string[] = []
     for (const seat of seatsOf(b)) {
-      if (seat.wait != null) {
-        waits.push({ seat: seat.name, event: waitWords(seat.wait.predicate) })
-        words.push(crewFrames.proseForCaller(`${seat.name}${itemGap.GAP}waiting on ${waitWords(seat.wait.predicate)}`))
+      if (seat.wait == null) {
+        continue
       }
+      waits.push({ seat: seat.name, event: waitWords(seat.wait.predicate) })
+      words.push(crewFrames.proseForCaller(`${seat.name}${itemGap.GAP}waiting on ${waitWords(seat.wait.predicate)}`))
     }
     const id = `waits:${hash.sha256Hex(json.stringify(waits))}`
     if (waits.length > 0 && !seen.includes(id)) {
@@ -1166,14 +1167,15 @@ function enrolling(mut b: Board, agent: string, name: string, id: string) {
     appoint(b, team, agent, id)
   }
   let cloud = b.cloud
-  if (cloud != null) {
-    for (const seat of cloud.seats) {
-      if (seat.agent != agent && !cloud.joinNotices.some(notice => notice.agent == seat.agent && notice.recipient == agent)) {
-        cloud.joinNotices.push({ agent: seat.agent, recipient: agent, id: `cloud-join:${seat.agent}`, text: cloudDoor.cloudJoinNoticeText(nameOf(b, seat.agent), seat.target), presented: false })
-      }
-    }
-    b.cloud = cloud
+  if (cloud == null) {
+    return
   }
+  for (const seat of cloud.seats) {
+    if (seat.agent != agent && !cloud.joinNotices.some(notice => notice.agent == seat.agent && notice.recipient == agent)) {
+      cloud.joinNotices.push({ agent: seat.agent, recipient: agent, id: `cloud-join:${seat.agent}`, text: cloudDoor.cloudJoinNoticeText(nameOf(b, seat.agent), seat.target), presented: false })
+    }
+  }
+  b.cloud = cloud
 }
 
 door function open(sessionId: string, waveId: string) {
@@ -1721,14 +1723,15 @@ function seatJson(seat: Seat): json.Value {
 
 function includeChannel(mut fields: Map<string, json.Value>, event: Event) {
   const channel = event.channel
-  if (channel != null) {
-    let value: Map<string, json.Value> = new Map()
-    value.set("kind", channel.kind)
-    if (channel.kind != "general") {
-      value.set("target", channel.target)
-    }
-    fields.set("channel", { kind: "map", map: value })
+  if (channel == null) {
+    return
   }
+  let value: Map<string, json.Value> = new Map()
+  value.set("kind", channel.kind)
+  if (channel.kind != "general") {
+    value.set("target", channel.target)
+  }
+  fields.set("channel", { kind: "map", map: value })
 }
 
 function eventJson(e: Event, sessionId: string, waveId: string): json.Value {

@@ -58,9 +58,10 @@ function createDefaultGlobalConfig(): Map<string, json.Value> {
   let out: Map<string, json.Value> = new Map()
   for (const key of DEFAULT_ORDER) {
     const one = fieldOf(key)
-    if (one != null && one.fallback != null) {
-      out.set(key, fallbackOf(one))
+    if (one == null || one.fallback == null) {
+      continue
     }
+    out.set(key, fallbackOf(one))
   }
   for (const one of configFields.GLOBAL_CONFIG_FIELDS) {
     if (one.fallback != null && !out.has(one.key)) {
@@ -274,9 +275,10 @@ function keepUnreadable(file: string) uses files, shell, clock {
 function typedOf(raw: Map<string, json.Value>): configSchema.GlobalConfig {
   let known: Map<string, json.Value> = new Map()
   for (const [key, value] of raw) {
-    if (fieldOf(key) != null) {
-      known.set(key, value)
+    if (fieldOf(key) == null) {
+      continue
     }
+    known.set(key, value)
   }
   const typed = json.parse<configSchema.GlobalConfig>(json.stringify({ kind: "map", map: known })) catch {
     return { numStartups: 0, fileCheckpointingEnabled: true, theme: "true-black", toolOutput: "compact", showTurnDuration: true, terminalProgressBarEnabled: true, autoCompactEnabled: true, tipsHistory: new Map() }

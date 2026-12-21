@@ -6,9 +6,10 @@ function texts(given: workspaceEditApply.FileEdits[], snapshots: Map<string, str
   let out: Map<string, string> = new Map()
   for (const file of given) {
     const held = snapshots.get(opsShared.uriToFilePath(file.uri)) ?? null
-    if (held != null) {
-      out.set(file.uri, held)
+    if (held == null) {
+      continue
     }
+    out.set(file.uri, held)
   }
   return out
 }

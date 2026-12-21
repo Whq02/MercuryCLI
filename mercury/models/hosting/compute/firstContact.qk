@@ -27,9 +27,10 @@ function savedKey(name: string): string | null uses files, shell {
   }
   for (const line of found.stdout.split("\n")) {
     const m = regex.find(SAVED_KEY, line, 0)
-    if (m != null) {
-      return `${regex.group(m, line, 1) ?? ""} ${regex.group(m, line, 2) ?? ""}`
+    if (m == null) {
+      continue
     }
+    return `${regex.group(m, line, 1) ?? ""} ${regex.group(m, line, 2) ?? ""}`
   }
   return null
 }

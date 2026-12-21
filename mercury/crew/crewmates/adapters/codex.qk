@@ -34,9 +34,10 @@ door function stateOf(cid: int): CodexState | null {
 
 door function childSet(cid: int, child: int) {
   const found = states.get(cid)
-  if (found != null) {
-    states.set(cid, { ...found, child })
+  if (found == null) {
+    return
   }
+  states.set(cid, { ...found, child })
 }
 
 door function childCleared(cid: int, child: int): bool {
@@ -50,9 +51,10 @@ door function childCleared(cid: int, child: int): bool {
 
 door function bound(cid: int, seatId: string) {
   const found = states.get(cid)
-  if (found != null) {
-    states.set(cid, { ...found, seatId })
+  if (found == null) {
+    return
   }
+  states.set(cid, { ...found, seatId })
 }
 
 door function nextEvent(cid: int): int {
@@ -79,10 +81,11 @@ function lineHeard(cid: int, line: string) uses files, shell, screen, network, c
   const seq = nextEvent(cid)
   const state = stateOf(cid)
   const seatId = state?.seatId
-  if (seatId != null) {
-    seatBridge.seatEvent(seatId, { sourceEventId: `${method.string}-${seq}`, kind: method.string, payload: wirecore.at(parsed, "params"), atMs: clock.now() }) catch (e: files.Denied | files.NotFound) {
-      note(`[crew/codex] activity not kept: ${e.kind}`)
-    }
+  if (seatId == null) {
+    return
+  }
+  seatBridge.seatEvent(seatId, { sourceEventId: `${method.string}-${seq}`, kind: method.string, payload: wirecore.at(parsed, "params"), atMs: clock.now() }) catch (e: files.Denied | files.NotFound) {
+    note(`[crew/codex] activity not kept: ${e.kind}`)
   }
 }
 
@@ -90,10 +93,11 @@ function exited(cid: int, child: int) uses files, shell, screen, network, clock,
   childCleared(cid, child)
   const state = stateOf(cid)
   const seatId = state?.seatId
-  if (seatId != null) {
-    seatBridge.seatLifecycle(seatId, "exited") catch (e: files.Denied | files.NotFound) {
-      note(`[crew/codex] seat lifecycle not kept: ${e.kind}`)
-    }
+  if (seatId == null) {
+    return
+  }
+  seatBridge.seatLifecycle(seatId, "exited") catch (e: files.Denied | files.NotFound) {
+    note(`[crew/codex] seat lifecycle not kept: ${e.kind}`)
   }
 }
 

@@ -720,9 +720,10 @@ function charged(mut state: Stream, chunk: json.Value, family: string) {
   let stated: Map<string, json.Value> = new Map()
   for (const name of ["billing_cost", "environment_impact"]) {
     const value = wirecore.at(chunk, name)
-    if (value != null) {
-      stated.set(name, value)
+    if (value == null) {
+      continue
     }
+    stated.set(name, value)
   }
   state.usage = { ...state.usage, stated: json.stringify(stated) }
 }

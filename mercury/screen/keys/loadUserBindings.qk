@@ -251,16 +251,17 @@ function assemble(user: ParsedLayer | null, project: ParsedLayer | null, system:
       warnings.push(found)
     }
     const blocks = layer.blocks
-    if (blocks != null) {
-      for (const binding of keysParser.parseBindings(blocks)) {
-        bindings.push(binding)
-      }
-      for (const block of blocks) {
-        userBlocks.push(block)
-      }
-      for (const block of layer.raw) {
-        rawBlocks.push(block)
-      }
+    if (blocks == null) {
+      continue
+    }
+    for (const binding of keysParser.parseBindings(blocks)) {
+      bindings.push(binding)
+    }
+    for (const block of blocks) {
+      userBlocks.push(block)
+    }
+    for (const block of layer.raw) {
+      rawBlocks.push(block)
     }
   }
   if (userBlocks.length > 0) {

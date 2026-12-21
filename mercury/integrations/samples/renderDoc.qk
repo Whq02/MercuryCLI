@@ -163,9 +163,10 @@ function rawOf(v: json.Value): Raw {
 function pick(raw: Raw, names: string[]): json.Value {
   for (const name of names) {
     const v = raw.get(name)
-    if (v != null) {
-      return v
+    if (v == null) {
+      continue
     }
+    return v
   }
   return null
 }

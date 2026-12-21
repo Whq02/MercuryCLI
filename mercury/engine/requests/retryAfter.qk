@@ -154,9 +154,10 @@ function compatRetryHeaderMs(headers: Map<string, string> | null, includeResets:
       continue
     }
     const delay = rateLimitResetDelayMs(headerValue(headers, `x-ratelimit-reset-${bucket}`), nowMs)
-    if (delay != null) {
-      resets.push(delay)
+    if (delay == null) {
+      continue
     }
+    resets.push(delay)
   }
   if (resets.length > 0) {
     let most = resets[0]

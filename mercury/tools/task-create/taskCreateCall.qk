@@ -2,9 +2,10 @@ function pendingTask(args: Map<string, json.Value>): Map<string, json.Value> {
   let task: Map<string, json.Value> = new Map()
   for (const key of ["subject", "description", "activeForm"]) {
     const value = args.get(key)
-    if (value != null) {
-      task.set(key, value)
+    if (value == null) {
+      continue
     }
+    task.set(key, value)
   }
   task.set("status", { kind: "string", string: "pending" })
   task.set("blocks", { kind: "list", list: [] })

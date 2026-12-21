@@ -37,9 +37,10 @@ door function isFree(file: string, key: string): bool {
 
 door function markFree(file: string, key: string) {
   const known = handles.get(file)
-  if (known != null) {
-    handles.set(file, { ...known, free: known.free.length > FREE_LIMIT ? [key] : known.free.concat([key]) })
+  if (known == null) {
+    return
   }
+  handles.set(file, { ...known, free: known.free.length > FREE_LIMIT ? [key] : known.free.concat([key]) })
 }
 
 function storeOf(route: leaseRoutes.StoreRoute): leaseDb.Store | null uses files fails leaseDb.StoreFault {
@@ -286,9 +287,10 @@ function refusalAmong(root: string, targetPaths: string[], acting: leaseHolders.
   const fence = fenced ? fenceOf(holder, acting.directory) : null
   for (const target of targetPaths) {
     const refusal = verdictFor(absoluteTarget(root, target), holder, owned, fence, reach)
-    if (refusal != null) {
-      return refusal
+    if (refusal == null) {
+      continue
     }
+    return refusal
   }
   return null
 }
@@ -301,9 +303,10 @@ function leaseFenceRefusalFor(directories: string[], acting: leaseHolders.Acting
   for (const directory of directories) {
     const absolute = absoluteTarget(acting.directory, directory)
     const escaped = fenceRefusal(absolute, leaseRoutes.storeRoutesOf(absolute), fence, "written")
-    if (escaped != null) {
-      return escaped
+    if (escaped == null) {
+      continue
     }
+    return escaped
   }
   return null
 }
@@ -366,9 +369,10 @@ function leaseRefusalForHolder(root: string, targetPaths: string[], holder: leas
   const owned: Owned | null = home == null ? null : { home, scratchpad: null }
   for (const target of targetPaths) {
     const refusal = verdictFor(absoluteTarget(root, target), holder, owned, null, "written")
-    if (refusal != null) {
-      return refusal
+    if (refusal == null) {
+      continue
     }
+    return refusal
   }
   return null
 }

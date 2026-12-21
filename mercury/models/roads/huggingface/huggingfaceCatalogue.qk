@@ -31,9 +31,10 @@ function decodeHuggingfaceModel(raw: json.Value): compatRoadCatalogue.Live | nul
   let providers: compatRoadCatalogue.Provider[] = []
   for (const row of wirecore.list(raw, "providers")) {
     const provider = catalogueBody.str(wirecore.at(row, "provider"))
-    if (provider != null) {
-      providers.push({ provider, status: catalogueBody.str(wirecore.at(row, "status")) ?? "unknown", contextLength: catalogueBody.positive(row, "context_length"), supportsTools: catalogueBody.flag(row, "supports_tools") })
+    if (provider == null) {
+      continue
     }
+    providers.push({ provider, status: catalogueBody.str(wirecore.at(row, "status")) ?? "unknown", contextLength: catalogueBody.positive(row, "context_length"), supportsTools: catalogueBody.flag(row, "supports_tools") })
   }
   return { id, created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), inputModalities: strings(wirecore.at(wirecore.at(raw, "architecture"), "input_modalities")), providers }
 }
@@ -47,9 +48,10 @@ function huggingfaceList(signed: compatRoadCatalogue.ListRoad | null): compatRoa
   let models: compatRoadCatalogue.Live[] = []
   for (const raw of wirecore.list(got.parsed, "data")) {
     const model = decodeHuggingfaceModel(raw)
-    if (model != null) {
-      models.push(model)
+    if (model == null) {
+      continue
     }
+    models.push(model)
   }
   return { models, tally: 0, error: catalogueBody.checkCatalogueRows("Hugging Face", data != null && data.kind == "list", wirecore.list(got.parsed, "data").length, models.length), status: got.status }
 }
@@ -118,9 +120,10 @@ function huggingfaceLiveSupportsTools(wireSlug: string): bool | null {
   let stated: bool[] = []
   for (const row of reachable(model, huggingfacePins.splitHuggingfaceSlug(wireSlug).suffix)) {
     const tools = row.supportsTools
-    if (tools != null) {
-      stated.push(tools)
+    if (tools == null) {
+      continue
     }
+    stated.push(tools)
   }
   return stated.length == 0 ? null : stated.includes(true)
 }

@@ -33,9 +33,10 @@ function getAncestorPids(pid: int, maxDepth: int): int[] uses files, shell {
     }
     for (const entry of result.stdout.split(",").join("\n").split("\n")) {
       const ancestor = int(entry.trim())
-      if (ancestor != null) {
-        ancestors.push(ancestor)
+      if (ancestor == null) {
+        continue
       }
+      ancestors.push(ancestor)
     }
   } catch (e: shell.TimedOut | shell.NotStarted) {
     return ancestors

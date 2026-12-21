@@ -127,9 +127,10 @@ function duoModels(run: slotSignIn.Run, token: string): slotSignIn.SignInModel[]
   let selectable: string[] = []
   for (const model of rowsOf(wirecore.at(models, "selectableModels"))) {
     const ref = textOf(wirecore.at(model, "ref"))
-    if (ref != null) {
-      selectable.push(ref)
+    if (ref == null) {
+      continue
     }
+    selectable.push(ref)
   }
   const fallback = textOf(wirecore.at(wirecore.at(models, "defaultModel"), "ref"))
   const refs = pinned != null ? [pinned] : selectable.length > 0 ? selectable : fallback != null ? [fallback] : []

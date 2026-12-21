@@ -79,12 +79,13 @@ function run(source: string, input: string, timeoutMs: int, seat?: string, pack?
       }
       const waitMs = timeoutMs > 0 ? min(left, 100) : 100
       const done = shell.wait(child, waitMs)
-      if (done != null) {
-        if (done.code != 0) {
-          fail Failed { message: done.stderr.trim() }
-        }
-        return done.stdout
+      if (done == null) {
+        continue
       }
+      if (done.code != 0) {
+        fail Failed { message: done.stderr.trim() }
+      }
+      return done.stdout
     }
   } finally {
     shell.stop(child)

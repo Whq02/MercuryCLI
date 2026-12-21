@@ -33,9 +33,10 @@ function changedFilesOf(owner: string): ChangedFile[] uses files {
       }
       const root = gitRoot.findGitRoot(paths.dirname(style, absolute)) ?? workspace
       const path = observedPayloads.repositoryPath(root, absolute)
-      if (path != null) {
-        found.push({ absolute, root, path, receipts: [receipt.id] })
+      if (path == null) {
+        continue
       }
+      found.push({ absolute, root, path, receipts: [receipt.id] })
     }
   }
   return found

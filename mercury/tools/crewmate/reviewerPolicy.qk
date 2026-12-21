@@ -275,11 +275,12 @@ function plainGitSpelling(command: string, cwd: string, depth: int): string uses
       continue
     }
     const script = commandAnalysis.extractShellCScript(simple)
-    if (script != null) {
-      const plain = plainGitSpelling(script, cwd, depth + 1)
-      if (plain != script) {
-        spans.push({ start: node.start, end: node.end, text: bashAst.shellCommandText([simple.argv[0], simple.argv[1], plain]) })
-      }
+    if (script == null) {
+      continue
+    }
+    const plain = plainGitSpelling(script, cwd, depth + 1)
+    if (plain != script) {
+      spans.push({ start: node.start, end: node.end, text: bashAst.shellCommandText([simple.argv[0], simple.argv[1], plain]) })
     }
   }
   let plain = command
@@ -417,9 +418,10 @@ function removeScratch(scratch: string) uses files {
 
 function shellTaskEnded(taskId: string) uses files {
   const scratch = takeScratch(taskId)
-  if (scratch != null) {
-    removeScratch(scratch)
+  if (scratch == null) {
+    return
   }
+  removeScratch(scratch)
 }
 
 function call(t: tool.Tool, given: json.Value, use: tool.Use, receipt: string, worktreePath: string): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {

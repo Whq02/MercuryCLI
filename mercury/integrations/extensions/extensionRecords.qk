@@ -77,9 +77,10 @@ function installedProblem(value: json.Value): string | null {
   const record = value.map
   for (const key of ["name", "label", "version"]) {
     const problem = checkText(record, key, false, false)
-    if (problem != null) {
-      return problem
+    if (problem == null) {
+      continue
     }
+    return problem
   }
   const commit = checkText(record, "commit", true, false)
   if (commit != null) {
@@ -87,9 +88,10 @@ function installedProblem(value: json.Value): string | null {
   }
   for (const key of ["contentHash", "contributionsHash", "installedAt", "updatedAt", "path"]) {
     const problem = checkText(record, key, false, false)
-    if (problem != null) {
-      return problem
+    if (problem == null) {
+      continue
     }
+    return problem
   }
   for (const key of ["previous", "approval"]) {
     const nested = record.get(key)

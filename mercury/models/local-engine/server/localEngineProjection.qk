@@ -55,11 +55,12 @@ function parseLlamaProjection(text: string): LlamaProjection | null {
       break
     }
     const row = regex.find(DEVICE_ROW, line, 0)
-    if (row != null) {
-      tags.push(regex.group(row, line, 1) ?? "")
-      devices.push(regex.group(row, line, 2) ?? "")
-      totalMib += int(regex.group(row, line, 3) ?? "") ?? 0
+    if (row == null) {
+      continue
     }
+    tags.push(regex.group(row, line, 1) ?? "")
+    devices.push(regex.group(row, line, 2) ?? "")
+    totalMib += int(regex.group(row, line, 3) ?? "") ?? 0
   }
   if (tags.length == 0) {
     return null

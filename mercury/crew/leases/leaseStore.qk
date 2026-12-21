@@ -38,9 +38,10 @@ door function setLifetime(key: string, lifetime: LaneLifetime) {
 
 door function leasesGranted(key: string, strict: bool, untilSettled: bool) {
   const held = lifetimes.get(key)
-  if (held != null) {
-    lifetimes.set(key, { ...held, strict, untilSettled })
+  if (held == null) {
+    return
   }
+  lifetimes.set(key, { ...held, strict, untilSettled })
 }
 
 door function nextRun(): int {

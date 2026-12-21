@@ -24,9 +24,10 @@ function entriesOf(output: json.Value): string[][] {
       continue
     }
     const answer = metaAskUserQuestion.lookupFor(answers, id, text)
-    if (answer != null) {
-      entries.push([text, answer])
+    if (answer == null) {
+      continue
     }
+    entries.push([text, answer])
   }
   if (discussing && !entries.some(entry => entry[1] == metaAskUserQuestion.DISCUSS_OPTION_LABEL)) {
     entries.push([discussionId, metaAskUserQuestion.DISCUSS_OPTION_LABEL])

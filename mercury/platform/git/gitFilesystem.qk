@@ -218,9 +218,10 @@ function getCachedDefaultBranch(cwd: string): string uses files {
   }
   for (const candidate of ["main", "master"]) {
     let seen: string[] = []
-    if (resolveRefInDir(refsDir, `refs/remotes/origin/${candidate}`, seen) != null) {
-      return candidate
+    if (resolveRefInDir(refsDir, `refs/remotes/origin/${candidate}`, seen) == null) {
+      continue
     }
+    return candidate
   }
   return "main"
 }

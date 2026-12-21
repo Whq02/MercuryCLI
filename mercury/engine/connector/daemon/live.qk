@@ -159,7 +159,10 @@ function turnFacts(s: State): seatLive.LiveTurnFactsV1 {
   let hooks: Map<string, hookWait.HookWait> = new Map()
   for (const [id, entry] of s.progress) {
     const hook = entry.hookWait
-    if (hook != null) hooks.set(id, hook)
+    if (hook == null) {
+      continue
+    }
+    hooks.set(id, hook)
   }
   return {
     hooks,
@@ -211,9 +214,10 @@ function recomputeLive(mut s: State, x: Inputs): Effects {
         continue
       }
       inProgress.push(id)
-      if (at != null) {
-        started.set(id, at)
+      if (at == null) {
+        continue
       }
+      started.set(id, at)
     }
   }
   const turnStartedAtMs: int | null = x.factsBusy ? (x.factsTurnStartedAt ?? x.transcriptLive.turnStartedAtMs) : null

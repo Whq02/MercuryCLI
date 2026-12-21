@@ -257,9 +257,10 @@ function collectValidAstVerdicts(given: json.Value, trimmed: string, parsed: pow
   }
   for (const cmd of allCommands) {
     const subVerdict = subcommandRuleVerdict(cmd, context)
-    if (subVerdict != null) {
-      collected.push(subVerdict)
+    if (subVerdict == null) {
+      continue
     }
+    collected.push(subVerdict)
   }
   if (hasCd && hasGit) {
     collected.push({ behavior: "ask", message: "A compound that mixes a directory change with a git invocation needs approval, because the pairing is the shape of a bare-repository attack." })
@@ -483,9 +484,10 @@ function fragmentDenyScan(command: string, context: permissions.ToolPermissionCo
       }
     }
     const deny = matchRules(fragment, context, "deny", "prefix")
-    if (deny != null) {
-      return ruledVerdict(context, command, deny, "deny")
+    if (deny == null) {
+      continue
     }
+    return ruledVerdict(context, command, deny, "deny")
   }
   return null
 }

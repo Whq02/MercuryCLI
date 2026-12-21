@@ -80,9 +80,10 @@ function detectFixedPrefixOverflow(history: dialog.Turn[], s: autoFoldWindow.Sea
   let totalInput = -1
   for (let index = history.length - 1; index >= 0 && totalInput < 0; index -= 1) {
     const usage = messageContextFill.getTokenUsage(history[index])
-    if (usage != null) {
-      totalInput = dialog.inputTokens(usage)
+    if (usage == null) {
+      continue
     }
+    totalInput = dialog.inputTokens(usage)
   }
   if (totalInput < 0) {
     return null

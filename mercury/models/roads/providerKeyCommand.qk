@@ -88,9 +88,10 @@ function configuredProviderKeyCommand(family: string): string | null uses files,
   let command: string | null = null
   for (const source of allowedSources(family)) {
     const value = commandFromSettings(settings.getSettingsForSource(source), family)
-    if (value != null) {
-      command = value
+    if (value == null) {
+      continue
     }
+    command = value
   }
   return command
 }

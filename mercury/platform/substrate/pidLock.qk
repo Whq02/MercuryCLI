@@ -332,9 +332,10 @@ function acquirePidLock(path: string, owner: string, liveness: LivenessPolarity,
     }
     const settled = reapAndClaim(path, payload, judged, liveness)
     releasePidLock(reclaimPath, reclaimOwner)
-    if (settled != null) {
-      return settled
+    if (settled == null) {
+      continue
     }
+    return settled
   }
   const by = readHolder(path)
   return { held: false, fresh: false, by }

@@ -11,9 +11,10 @@ function questionsOf(session: interviewContracts.InterviewSessionState): intervi
   let out: interviewContracts.InterviewQuestion[] = []
   for (const id of session.questionOrder) {
     const qs = session.questions.get(id)
-    if (qs != null) {
-      out.push(qs.question)
+    if (qs == null) {
+      continue
     }
+    out.push(qs.question)
   }
   return out
 }
@@ -51,11 +52,12 @@ function answersOf(session: interviewContracts.InterviewSessionState, questions:
   let out: Map<string, string> = new Map()
   for (const q of questions) {
     const committed = session.questions.get(q.id)?.committed
-    if (committed != null) {
-      const rendered = displayAnswer(committed, q)
-      if (rendered != "") {
-        out.set(q.text, rendered)
-      }
+    if (committed == null) {
+      continue
+    }
+    const rendered = displayAnswer(committed, q)
+    if (rendered != "") {
+      out.set(q.text, rendered)
     }
   }
   return out
@@ -167,7 +169,10 @@ function imageIds(session: interviewContracts.InterviewSessionState, questionId:
   for (const ref of session.context) {
     if (ref.kind != "image" || (session.contextScope.get(ref.refId) ?? questionId) != questionId) continue
     const id = interviewController.imageRefNumericId(ref.refId)
-    if (id != null) ids.push(id)
+    if (id == null) {
+      continue
+    }
+    ids.push(id)
   }
   return ids
 }

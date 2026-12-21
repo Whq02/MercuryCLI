@@ -308,11 +308,12 @@ function mergeAnthropicLiveRows(options: ModelOption[], live: anthropicCatalogue
       if (!isAnthropicModelRow(merged[index])) {
         continue
       }
-      if (twin != null) {
-        if (resolvedOf(merged[index]) == twin) {
-          at = index
-          break
-        }
+      if (twin == null) {
+        continue
+      }
+      if (resolvedOf(merged[index]) == twin) {
+        at = index
+        break
       }
     }
     if (at < 0) {
@@ -403,9 +404,10 @@ function getQualifiedGptOptions(): ModelOption[] {
       continue
     }
     const why = openaiCatalogue.evaluateGptCandidate(pin.id, kind).why
-    if (why != null) {
-      out.push(unavailableGptRow(pin, gptDisqualificationCopy(why, source, pin.availabilityNote)))
+    if (why == null) {
+      continue
     }
+    out.push(unavailableGptRow(pin, gptDisqualificationCopy(why, source, pin.availabilityNote)))
   }
   return out
 }

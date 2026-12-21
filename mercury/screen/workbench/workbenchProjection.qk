@@ -150,9 +150,10 @@ function gatherWorkbenchInputs(now: int): Gathered uses files, shell, clock, ran
     richTasks.set(agent.id, richTaskOf(agent))
     crewmateMeta.set(agent.id, crewmateMetaFor(agent))
     const run = pickRunFacts(runCoordinator.getRunSnapshot(resolveOwner.processOwnerForLane(agent.id)))
-    if (run != null) {
-      laneRuns.set(agent.id, run)
+    if (run == null) {
+      continue
     }
+    laneRuns.set(agent.id, run)
   }
   let mainRunSnap = runCoordinator.getRunSnapshot(owner)
   if (mainRunSnap == null) {

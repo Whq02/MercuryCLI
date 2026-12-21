@@ -342,32 +342,33 @@ function checkModel(model: json.Value, files: json.Value[], recipes: json.Value[
   }
   const recipeId = text(model, "recipe") ?? id
   const family = recipes.find(recipe => text(recipe, "id") == recipeId)
-  if (family != null) {
-    const familyId = text(family, "id") ?? ""
-    const declared = list(family, "slots").map(slot => text(slot, "id") ?? "")
-    let problems: string[] = []
-    for (const slot of slotNames) {
-      if (!declared.includes(slot)) {
-        problems.push(`unknown slot ${slot}`)
-      }
+  if (family == null) {
+    return
+  }
+  const familyId = text(family, "id") ?? ""
+  const declared = list(family, "slots").map(slot => text(slot, "id") ?? "")
+  let problems: string[] = []
+  for (const slot of slotNames) {
+    if (!declared.includes(slot)) {
+      problems.push(`unknown slot ${slot}`)
     }
-    for (const slot of list(family, "slots")) {
-      if (flagAt(slot, "required") == true && text(slots, text(slot, "id") ?? "") == null) {
-        problems.push(`missing slot ${text(slot, "id") ?? ""}`)
-      }
+  }
+  for (const slot of list(family, "slots")) {
+    if (flagAt(slot, "required") == true && text(slots, text(slot, "id") ?? "") == null) {
+      problems.push(`missing slot ${text(slot, "id") ?? ""}`)
     }
-    if (problems.length > 0) {
-      fail failed(prompts.mediaRecipeFit(id, familyId, problems.join(", ")))
+  }
+  if (problems.length > 0) {
+    fail failed(prompts.mediaRecipeFit(id, familyId, problems.join(", ")))
+  }
+  for (const group of list(family, "required_any")) {
+    const ids = jsonvalue.strings(group)
+    if (!ids.some(slot => text(slots, slot) != null)) {
+      fail failed(prompts.mediaRequiredAny(id, ids.join(", "), familyId))
     }
-    for (const group of list(family, "required_any")) {
-      const ids = jsonvalue.strings(group)
-      if (!ids.some(slot => text(slots, slot) != null)) {
-        fail failed(prompts.mediaRequiredAny(id, ids.join(", "), familyId))
-      }
-    }
-    if (runtime.families.includes(familyId) && !runtime.componentFamilies.includes(familyId) && at(family, "checkpoint") == null) {
-      fail failed(prompts.mediaComponentLoading(familyId))
-    }
+  }
+  if (runtime.families.includes(familyId) && !runtime.componentFamilies.includes(familyId) && at(family, "checkpoint") == null) {
+    fail failed(prompts.mediaComponentLoading(familyId))
   }
 }
 
@@ -376,21 +377,24 @@ function typed(runtime: json.Value, models: json.Value[], files: json.Value[], r
   let out: mediaCatalogue.MediaCatalogue = { runtime: mediaCatalogue.runtimeOf(reading, runtime), models: [], files: [], recipes: [] }
   for (const row of models) {
     const model = mediaCatalogue.modelOf(reading, row, "models", false)
-    if (model != null) {
-      out.models.push(model)
+    if (model == null) {
+      continue
     }
+    out.models.push(model)
   }
   for (const row of files) {
     const file = mediaCatalogue.fileOf(reading, row, "files")
-    if (file != null) {
-      out.files.push(file)
+    if (file == null) {
+      continue
     }
+    out.files.push(file)
   }
   for (const row of recipes) {
     const recipe = mediaCatalogue.recipeOf(reading, row, "recipes")
-    if (recipe != null) {
-      out.recipes.push(recipe)
+    if (recipe == null) {
+      continue
     }
+    out.recipes.push(recipe)
   }
   return out
 }

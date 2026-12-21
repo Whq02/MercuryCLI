@@ -203,9 +203,10 @@ function updateInto(mut out: Map<string, json.Value>, result: updateService.Upda
     }
   }
   const receipt = result.receiptPath
-  if (receipt != null) {
-    out.set("receiptPath", receipt)
+  if (receipt == null) {
+    return
   }
+  out.set("receiptPath", receipt)
 }
 
 function daemonJson(moved: handshake.DaemonMoveReceipt): Map<string, json.Value> {

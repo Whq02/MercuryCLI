@@ -48,10 +48,11 @@ function foldedEarlierReleases(text: string, verbose: bool, system: string): Fol
   const lines = text.split("\n")
   let at = -1
   for (let i = 0; i < lines.length; i += 1) {
-    if (releaseNotes.earlierReleasesCount(lines[i]) != null) {
-      at = i
-      break
+    if (releaseNotes.earlierReleasesCount(lines[i]) == null) {
+      continue
     }
+    at = i
+    break
   }
   if (at < 0) {
     return { shown: text, fold: null }

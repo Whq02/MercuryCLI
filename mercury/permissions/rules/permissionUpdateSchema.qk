@@ -74,9 +74,10 @@ function permissionUpdatesOf(values: json.Value[]): permissions.PermissionUpdate
   let updates: permissions.PermissionUpdate[] = []
   for (const value of values) {
     const update = permissionUpdateOf(value)
-    if (update != null) {
-      updates.push(update)
+    if (update == null) {
+      continue
     }
+    updates.push(update)
   }
   return updates
 }

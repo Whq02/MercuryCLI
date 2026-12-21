@@ -478,9 +478,10 @@ function ownSettingsDenyReads(sourceRoot: string): bool uses files, shell, clock
       }
     }
     const context = permissionDoor.applyPermissionRulesToPermissionContext(permissions.getEmptyToolPermissionContext(), rules)
-    if (filesystem.ruleMatcherFor(context, "read", "deny", null) != null) {
-      return true
+    if (filesystem.ruleMatcherFor(context, "read", "deny", null) == null) {
+      continue
     }
+    return true
   }
   return false
 }
@@ -1140,11 +1141,12 @@ function cleanupWorktree() uses files, shell, clock, random, screen fails Worktr
   session.restoreWorktreeSession(null)
   persistWorktreeSession(null)
   const branch = current.worktreeBranch
-  if (branch != null) {
-    const deleted = worktreeGit.git(["branch", "-D", branch], repoCwd)
-    if (deleted.code != 0) {
-      log(`worktree branch delete failed: ${deleted.stderr.trim()}`, "warn")
-    }
+  if (branch == null) {
+    return
+  }
+  const deleted = worktreeGit.git(["branch", "-D", branch], repoCwd)
+  if (deleted.code != 0) {
+    log(`worktree branch delete failed: ${deleted.stderr.trim()}`, "warn")
   }
 }
 

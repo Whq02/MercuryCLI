@@ -33,35 +33,38 @@ door function connectionOf(short: string): Connection | null {
 
 door function initializedAs(short: string, result: json.Value, ok: bool) {
   const found = connections.get(short)
-  if (found != null) {
-    let c: Connection = found
-    c.initialized = result
-    c.initState = ok ? "done" : "failed"
-    connections.set(short, c)
+  if (found == null) {
+    return
   }
+  let c: Connection = found
+  c.initialized = result
+  c.initState = ok ? "done" : "failed"
+  connections.set(short, c)
 }
 
 door function loadedAs(short: string, state: "waiting" | "yes" | "no", now: int) {
   const found = connections.get(short)
-  if (found != null) {
-    let c: Connection = found
-    c.loaded = state
-    if (state == "waiting") {
-      c.loadStartedAt = now
-    }
-    connections.set(short, c)
+  if (found == null) {
+    return
   }
+  let c: Connection = found
+  c.loaded = state
+  if (state == "waiting") {
+    c.loadStartedAt = now
+  }
+  connections.set(short, c)
 }
 
 door function exitedAs(short: string, code: int) {
   const found = connections.get(short)
-  if (found != null) {
-    let c: Connection = found
-    c.exited = code
-    c.closed = true
-    connections.set(short, c)
-    peer.wakeOutput(c.peer)
+  if (found == null) {
+    return
   }
+  let c: Connection = found
+  c.exited = code
+  c.closed = true
+  connections.set(short, c)
+  peer.wakeOutput(c.peer)
 }
 
 door function forget(short: string) {
@@ -72,12 +75,13 @@ door function forget(short: string) {
 
 door function noteLog(short: string, line: string) {
   const found = connections.get(short)
-  if (found != null) {
-    let c: Connection = found
-    c.logs.push(line)
-    connections.set(short, c)
-    peer.wakeOutput(c.peer)
+  if (found == null) {
+    return
   }
+  let c: Connection = found
+  c.logs.push(line)
+  connections.set(short, c)
+  peer.wakeOutput(c.peer)
 }
 
 door function takeLogs(short: string): string[] {
@@ -94,22 +98,24 @@ door function takeLogs(short: string): string[] {
 
 door function markBoot(short: string, since: int, wait: string) {
   const found = connections.get(short)
-  if (found != null) {
-    let c: Connection = found
-    c.mark = { since, wait, marks: 0 }
-    connections.set(short, c)
-    peer.wakeOutput(c.peer)
+  if (found == null) {
+    return
   }
+  let c: Connection = found
+  c.mark = { since, wait, marks: 0 }
+  connections.set(short, c)
+  peer.wakeOutput(c.peer)
 }
 
 door function clearBootMark(short: string) {
   const found = connections.get(short)
-  if (found != null) {
-    let c: Connection = found
-    c.mark = null
-    connections.set(short, c)
-    peer.wakeOutput(c.peer)
+  if (found == null) {
+    return
   }
+  let c: Connection = found
+  c.mark = null
+  connections.set(short, c)
+  peer.wakeOutput(c.peer)
 }
 
 door function dueMark(short: string, now: int): string | null {
@@ -328,9 +334,10 @@ function request(short: string, method: string, params: json.Value, deadlineMs: 
 
 function notify(short: string, method: string, params: json.Value) {
   const c = connectionOf(short)
-  if (c != null) {
-    peer.notify(c.peer, method, params)
+  if (c == null) {
+    return
   }
+  peer.notify(c.peer, method, params)
 }
 
 function deliver(short: string, row: json.Value, confirmWritten: bool): QueueAck uses clock {
@@ -362,9 +369,10 @@ function deliver(short: string, row: json.Value, confirmWritten: bool): QueueAck
 
 function close(short: string, reason: string) {
   const c = connectionOf(short)
-  if (c != null) {
-    peer.close(c.peer, reason)
+  if (c == null) {
+    return
   }
+  peer.close(c.peer, reason)
 }
 
 function askWithdrawn(short: string, requestId: int): string | null {

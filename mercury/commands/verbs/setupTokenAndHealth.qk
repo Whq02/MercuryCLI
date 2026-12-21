@@ -258,14 +258,15 @@ function mintRound(warned: bool, mut drawn: Drawn, mut reader: keys.Reader): Min
       caught = { fd, code: answer.code, state, manual: false }
     }
     const got = caught
-    if (got != null) {
-      const done = mintExchange(got.code, got.state, verifier, listener.port, got.manual) catch (e: oauthClient.ExchangeFailed) {
-        signInResultSlot.complete(slot, listener.fd, got.fd, signInResultSlot.failureOf(e.why, false))
-        return { ...m, phase: "error", error: anthropicLoginModel.exchangeFailureMessage(e.why) }
-      }
-      signInResultSlot.complete(slot, listener.fd, got.fd, { outcome: "connected", accountLabel: null, planBadge: null, credentialsSaved: false })
-      return done
+    if (got == null) {
+      continue
     }
+    const done = mintExchange(got.code, got.state, verifier, listener.port, got.manual) catch (e: oauthClient.ExchangeFailed) {
+      signInResultSlot.complete(slot, listener.fd, got.fd, signInResultSlot.failureOf(e.why, false))
+      return { ...m, phase: "error", error: anthropicLoginModel.exchangeFailureMessage(e.why) }
+    }
+    signInResultSlot.complete(slot, listener.fd, got.fd, { outcome: "connected", accountLabel: null, planBadge: null, credentialsSaved: false })
+    return done
   }
   signInResultSlot.finished(slot, listener.fd)
   return { ...m, phase: "error", error: `No sign-in reply came in ${MINT_WAIT_MS / 60000} minutes.` }

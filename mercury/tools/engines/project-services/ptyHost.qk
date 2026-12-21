@@ -50,12 +50,13 @@ function feed(child: int, inputFile: string, from: int): int uses files, shell {
       continue
     }
     const bytes = bytesOf(frame)
-    if (bytes != null) {
-      try {
-        shell.write(child, bytes)
-      } catch (e: shell.Closed) {
-        return end
-      }
+    if (bytes == null) {
+      continue
+    }
+    try {
+      shell.write(child, bytes)
+    } catch (e: shell.Closed) {
+      return end
     }
   }
   return end

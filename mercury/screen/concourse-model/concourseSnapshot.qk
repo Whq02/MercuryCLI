@@ -629,9 +629,10 @@ function draftRaw(): Map<string, json.Value> uses files, shell {
 
 function writeDraftRaw(raw: Map<string, json.Value>) uses files, shell {
   const path = draftPath()
-  if (path != null) {
-    files.write(path, json.stringify(entryCodec.value(raw)))
+  if (path == null) {
+    return
   }
+  files.write(path, json.stringify(entryCodec.value(raw)))
 }
 
 type PendingHandback = { kind: "detach" | "valve-resume" | "grant-workflows", sessionId: string, mintedAtMs: int }

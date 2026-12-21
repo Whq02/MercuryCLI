@@ -494,9 +494,10 @@ function envTable(): Table uses shell {
     }
     for (const [key, value] of parsed) {
       const decoded = decodeRow(value)
-      if (decoded != null) {
-        rows.set(key, decoded)
+      if (decoded == null) {
+        continue
       }
+      rows.set(key, decoded)
     }
     return { rows, errors: [] }
   } catch (e: json.BadJson) {
@@ -526,9 +527,10 @@ function fileTable(): Table uses files, shell {
     }
     for (const [key, value] of parsed) {
       const decoded = decodeRow(value)
-      if (decoded != null) {
-        rows.set(key, decoded)
+      if (decoded == null) {
+        continue
       }
+      rows.set(key, decoded)
     }
     return { rows, errors: [] }
   } catch (e: json.BadJson) {

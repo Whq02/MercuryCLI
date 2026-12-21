@@ -313,9 +313,10 @@ function composeMemoryAtStart(prompt: string, sessionId: string, root: string, n
     const zone = localtime.load()
     for (const entry of eligible) {
       const note = noteCandidate(entry, zone)
-      if (note != null) {
-        notes.push(note)
+      if (note == null) {
+        continue
       }
+      notes.push(note)
     }
   }
   const state = facts.length + notes.length > 0 ? entryState.readProjectState(previous, root, now) : null

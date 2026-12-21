@@ -272,9 +272,10 @@ door function mediaAsked(): Media.Asked | null {
 }
 
 door function mediaAnswered(reply: Media.MediaAnswer) {
-  if (view != null) {
-    Media.answered(view, reply)
+  if (view == null) {
+    return
   }
+  Media.answered(view, reply)
 }
 
 door function ripe(now: int): bool {
@@ -383,9 +384,10 @@ door function serverStale(): bool {
 }
 
 door function serverRead(truth: localServerTruth.LocalServerTruth, now: int) uses files, shell {
-  if (view != null) {
-    view.server = LocalServer.withTruth(view.server, truth, now)
+  if (view == null) {
+    return
   }
+  view.server = LocalServer.withTruth(view.server, truth, now)
 }
 
 function watching(): int uses files, shell, screen, clock, memory, random, network {

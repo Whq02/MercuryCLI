@@ -511,11 +511,12 @@ door function typedNow(next: input.Input) {
 
 door function chose(next: Select.State, kind: issueForms.IssueKind | null) {
   kinds = next
-  if (kind != null) {
-    form = issueForms.ISSUE_FORMS[kind]
-    askIndex = 0
-    step = "ask"
+  if (kind == null) {
+    return
   }
+  form = issueForms.ISSUE_FORMS[kind]
+  askIndex = 0
+  step = "ask"
 }
 
 door function scrolled(next: int) {
@@ -557,9 +558,10 @@ function working() uses files, shell, screen, network, clock, random, secrets {
       note = `${note ?? ""}\n${action.url} could not be opened (could not open browser) \u{2014} open it yourself`
     }
   }
-  if (note != null) {
-    chat.note(note)
+  if (note == null) {
+    return
   }
+  chat.note(note)
 }
 
 function done(request: settingsPopup.SettingsPopupRequest, message: string): settingsPopup.Pressed {

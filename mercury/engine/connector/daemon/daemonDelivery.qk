@@ -14,21 +14,22 @@ function imageBlocksOf(pastes: Map<int, configSchema.PastedContent>): json.Value
   let blocks: json.Value[] = []
   for (const id of ids.sort((a, b) => a - b)) {
     const paste = pastes.get(id)
-    if (paste != null) {
-      const ref = imageStore.storedImageRefBlock(paste)
-      if (ref != null) {
-        blocks.push(ref)
-        continue
-      }
-      let source: Map<string, json.Value> = new Map()
-      source.set("type", "base64")
-      source.set("media_type", paste.mediaType ?? "image/png")
-      source.set("data", paste.content)
-      let block: Map<string, json.Value> = new Map()
-      block.set("type", "image")
-      block.set("source", entryCodec.value(source))
-      blocks.push(entryCodec.value(block))
+    if (paste == null) {
+      continue
     }
+    const ref = imageStore.storedImageRefBlock(paste)
+    if (ref != null) {
+      blocks.push(ref)
+      continue
+    }
+    let source: Map<string, json.Value> = new Map()
+    source.set("type", "base64")
+    source.set("media_type", paste.mediaType ?? "image/png")
+    source.set("data", paste.content)
+    let block: Map<string, json.Value> = new Map()
+    block.set("type", "image")
+    block.set("source", entryCodec.value(source))
+    blocks.push(entryCodec.value(block))
   }
   return blocks
 }

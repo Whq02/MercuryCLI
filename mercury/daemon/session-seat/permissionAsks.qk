@@ -97,16 +97,18 @@ door function pendingCount(): int {
 
 door function known(requestId: string) {
   const ask = pending.get(requestId)
-  if (ask != null) {
-    pending.set(requestId, { ...ask, heldUnknown: false })
+  if (ask == null) {
+    return
   }
+  pending.set(requestId, { ...ask, heldUnknown: false })
 }
 
 door function obliged(requestId: string, obligationId: string) {
   const ask = pending.get(requestId)
-  if (ask != null) {
-    pending.set(requestId, { ...ask, obligationId })
+  if (ask == null) {
+    return
   }
+  pending.set(requestId, { ...ask, obligationId })
 }
 
 door function rememberRetired(requestId: string, cause: string) {
@@ -147,9 +149,10 @@ door function settledCloudSeat(requestId: string, answer: json.Value): PendingCl
 
 door function knownCloudSeat(requestId: string) {
   const ask = pendingCloudSeat.get(requestId)
-  if (ask != null) {
-    pendingCloudSeat.set(requestId, { ...ask, heldUnknown: false })
+  if (ask == null) {
+    return
   }
+  pendingCloudSeat.set(requestId, { ...ask, heldUnknown: false })
 }
 
 door function allCloudSeat(): PendingCloudSeatAsk[] {

@@ -309,9 +309,10 @@ function variantOf(mut r: Reading, row: json.Value, path: string): RuntimeVarian
   const given = listAt(r, row, path, "files", true)
   for (let i = 0; i < given.length; i += 1) {
     const file = runtimeFileOf(r, given[i], `${path}.files.${i}`)
-    if (file != null) {
-      found.push(file)
+    if (file == null) {
+      continue
     }
+    found.push(file)
   }
   let source: { revision: string, fallback: string } | null = null
   const sourceRow = objectAt(r, row, path, "source")
@@ -355,9 +356,10 @@ function runtimeOf(mut r: Reading, row: json.Value): MediaRuntime {
       }
       for (let i = 0; i < given.length; i += 1) {
         const variant = variantOf(r, given[i], `runtime.platforms.${name}.${i}`)
-        if (variant != null) {
-          rows.push(variant)
+        if (variant == null) {
+          continue
         }
+        rows.push(variant)
       }
       platforms.set(name, rows)
     }
@@ -452,23 +454,26 @@ function parseMediaCatalogue(bundled: json.Value, custom: json.Value): MediaCata
   const models = listAt(r, bundled, "", "models", true)
   for (let i = 0; i < models.length; i += 1) {
     const model = modelOf(r, models[i], `models.${i}`, false)
-    if (model != null) {
-      base.models.push(model)
+    if (model == null) {
+      continue
     }
+    base.models.push(model)
   }
   const fileRows = listAt(r, bundled, "", "files", true)
   for (let i = 0; i < fileRows.length; i += 1) {
     const file = fileOf(r, fileRows[i], `files.${i}`)
-    if (file != null) {
-      base.files.push(file)
+    if (file == null) {
+      continue
     }
+    base.files.push(file)
   }
   const recipeRows = listAt(r, bundled, "", "recipes", false)
   for (let i = 0; i < recipeRows.length; i += 1) {
     const recipe = recipeOf(r, recipeRows[i], `recipes.${i}`)
-    if (recipe != null) {
-      base.recipes.push(recipe)
+    if (recipe == null) {
+      continue
     }
+    base.recipes.push(recipe)
   }
   settled(r)
   if (custom != null) {
@@ -479,25 +484,28 @@ function parseMediaCatalogue(bundled: json.Value, custom: json.Value): MediaCata
     const customModels = listAt(r, custom, "", "models", false)
     for (let i = 0; i < customModels.length; i += 1) {
       const model = modelOf(r, customModels[i], `models.${i}`, true)
-      if (model != null) {
-        extraModels.push(model)
+      if (model == null) {
+        continue
       }
+      extraModels.push(model)
     }
     let extraFiles: MediaFile[] = []
     const customFiles = listAt(r, custom, "", "files", false)
     for (let i = 0; i < customFiles.length; i += 1) {
       const file = fileOf(r, customFiles[i], `files.${i}`)
-      if (file != null) {
-        extraFiles.push(file)
+      if (file == null) {
+        continue
       }
+      extraFiles.push(file)
     }
     let extraRecipes: MediaRecipe[] = []
     const customRecipes = listAt(r, custom, "", "recipes", false)
     for (let i = 0; i < customRecipes.length; i += 1) {
       const recipe = recipeOf(r, customRecipes[i], `recipes.${i}`)
-      if (recipe != null) {
-        extraRecipes.push(recipe)
+      if (recipe == null) {
+        continue
       }
+      extraRecipes.push(recipe)
     }
     const customRuntime = objectAt(r, custom, "", "runtime")
     let families: string[] = []

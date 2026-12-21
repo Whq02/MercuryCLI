@@ -65,9 +65,10 @@ door function noteMemoryOffered(query: string, ids: string[], dir: string) {
       let features: Map<string, SignalFeatures> = new Map()
       for (const hit of offered) {
         const known = scored.get(hit)
-        if (known != null) {
-          features.set(hit, known)
+        if (known == null) {
+          continue
         }
+        features.set(hit, known)
       }
       drafts[i].queries.push({ query: id, offered, features })
       return

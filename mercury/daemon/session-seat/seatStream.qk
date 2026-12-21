@@ -323,10 +323,11 @@ function clearSeatProgress(mut seat: seatState.SeatState, now: int) uses files, 
 function onSeatToolCall(mut seat: seatState.SeatState, row: json.Value) {
   const callId = text(row, "call_id")
   const tool = text(row, "tool")
-  if (callId != null && tool != null) {
-    const input = wirecore.at(row, "input")
-    seat.calls.set(callId, { tool, input: input == null ? "{}" : json.stringify(input) })
+  if (callId == null || tool == null) {
+    return
   }
+  const input = wirecore.at(row, "input")
+  seat.calls.set(callId, { tool, input: input == null ? "{}" : json.stringify(input) })
 }
 
 function onSeatToolStart(mut seat: seatState.SeatState, row: json.Value, now: int) uses files, shell, clock, random, screen {

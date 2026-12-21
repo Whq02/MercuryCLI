@@ -256,9 +256,10 @@ function recallQuery(query: string, limit: int, readings: mnemeRetrieval.Library
     const used = pool.map(c => ({ ...c, useCount: c.seq >= 0 && c.dir == own ? usage.get(`${c.seq}`)?.count ?? 0 : c.useCount }))
     for (const id of mnemeLinks.liftRulingLinks(mnemeLookup.fuseRecallRankings(query, used, hits.map(hit => hit.id), now, own), used, primary, mnemeFootnotes.currentLedger(), processState.getSessionId())) {
       const hit = byId.get(id)
-      if (hit != null) {
-        ordered.push(hit)
+      if (hit == null) {
+        continue
       }
+      ordered.push(hit)
     }
     hits = ordered
   }

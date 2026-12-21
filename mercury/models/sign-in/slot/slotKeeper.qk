@@ -13,9 +13,10 @@ function out<T>(mut k: Keeper<T>, key: string) uses network {
   k.held.delete(key)
   k.bytes -= entry.bytes
   const drop = entry.drop
-  if (drop != null) {
-    drop()
+  if (drop == null) {
+    return
   }
+  drop()
 }
 
 function take<T>(mut k: Keeper<T>, key: string): T | null {

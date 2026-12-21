@@ -182,12 +182,13 @@ function setupAlacritty(paint: Paint): SetupResult uses files, shell, random fai
     const raw = readExistingText(candidate) catch {
       fail SetupFailed { message: failed }
     }
-    if (raw != null) {
-      target = candidate
-      content = raw
-      existed = true
-      break
+    if (raw == null) {
+      continue
     }
+    target = candidate
+    content = raw
+    existed = true
+    break
   }
   if (!existed) {
     folders.make(paths.dirname(style, target)) catch {

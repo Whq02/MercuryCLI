@@ -239,9 +239,10 @@ function matchesInstructionExcludes(filePath: string, patterns: string[]): bool 
   let twins: string[] = []
   for (const pattern of normalized) {
     const twin = canonicalExcludeTwin(pattern)
-    if (twin != null) {
-      twins.push(twin)
+    if (twin == null) {
+      continue
     }
+    twins.push(twin)
   }
   if (twins.length > 0 && globMatches(twins, lexical)) {
     return true
@@ -271,11 +272,12 @@ function tryImportRecognizedRule(includePath: string, parentPath: string, extern
   let matchedLoc: nativeSource.RulePlace | null = null
   for (const format of compositionOrder.sharedRuleFormats()) {
     const loc = nativeSource.ruleAt(format, cleanPath)
-    if (loc != null) {
-      matchedFormat = format
-      matchedLoc = loc
-      break
+    if (loc == null) {
+      continue
     }
+    matchedFormat = format
+    matchedLoc = loc
+    break
   }
   if (matchedFormat == null || matchedLoc == null) {
     return null

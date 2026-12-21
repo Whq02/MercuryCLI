@@ -27,7 +27,10 @@ function open(cwd: string): Session uses files, shell, network, clock fails lspS
 function stop(mut w: lspServerManager.World) uses shell, network {
   let s = w.compiler
   w.compiler = null
-  if (s != null) rpcChild.close(s.channel)
+  if (s == null) {
+    return
+  }
+  rpcChild.close(s.channel)
 }
 
 function take(mut w: lspServerManager.World): Session uses files, shell, network, clock fails lspServerManager.LspError {

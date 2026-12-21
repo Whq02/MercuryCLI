@@ -132,7 +132,10 @@ door function compile(source: string, plan: computePlan.Plan): Pipeline | null u
       const ptr = system.memory(256)
       const ok = create(p, plan, device, source, ptr)
       system.release(ptr)
-      if (ok != null) { return ok }
+      if (ok == null) {
+        continue
+      }
+      return ok
     }
   }
   return null

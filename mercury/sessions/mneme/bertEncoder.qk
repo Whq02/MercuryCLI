@@ -22,9 +22,10 @@ door function embed(model: ggufBert.Model, ids: int[], dst: int) uses files, she
     }
   }
   const types = model.types
-  if (types != null) {
-    f32.bias(dst, types.data, ids.length, d)
+  if (types == null) {
+    return
   }
+  f32.bias(dst, types.data, ids.length, d)
 }
 
 door function rotate(row: int, half: int, sin: float, cos: float) uses shell {

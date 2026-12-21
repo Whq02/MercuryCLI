@@ -81,9 +81,10 @@ function share(path: string, top: string) fails Refused {
 
 function refuse(path: string, name: string) fails Refused {
   const reason = fault(name)
-  if (reason != null) {
-    fail Refused { path, part: name, reason }
+  if (reason == null) {
+    return
   }
+  fail Refused { path, part: name, reason }
 }
 
 function fault(name: string): Reason | null {

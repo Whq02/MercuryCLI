@@ -151,9 +151,10 @@ function listArtifacts(scope: string): ArtifactMeta[] uses files, shell {
       continue
     }
     const meta = validMeta(raw)
-    if (meta != null) {
-      metas.push(meta)
+    if (meta == null) {
+      continue
     }
+    metas.push(meta)
   }
   return metas.sort((a, b) => a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)
 }

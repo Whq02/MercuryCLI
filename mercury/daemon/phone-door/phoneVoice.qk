@@ -55,9 +55,10 @@ door function begin(device: string, op: string, digest: string, from: int): Runn
 
 door function joined(from: int) {
   const r = running
-  if (r != null) {
-    running = { ...r, from }
+  if (r == null) {
+    return
   }
+  running = { ...r, from }
 }
 
 door function stopAsked(serial: int): bool {
@@ -67,9 +68,10 @@ door function stopAsked(serial: int): bool {
 
 door function stopRunning(from: int) {
   const r = running
-  if (r != null) {
-    running = { ...r, from, stopped: true }
+  if (r == null) {
+    return
   }
+  running = { ...r, from, stopped: true }
 }
 
 door function finished(serial: int): Running | null {

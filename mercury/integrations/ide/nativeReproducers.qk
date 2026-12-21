@@ -254,9 +254,10 @@ function cargoLibrary(input: NativeReproducerInput): Subject uses files {
       section = (regex.group(heading, line, 1) ?? "").trim()
     }
     const entry = regex.find(CARGO_ENTRY, line, 0)
-    if (entry != null) {
-      fields.set(`${section}.${regex.group(entry, line, 1) ?? ""}`, regex.group(entry, line, 2) ?? regex.group(entry, line, 3) ?? regex.group(entry, line, 4) ?? "")
+    if (entry == null) {
+      continue
     }
+    fields.set(`${section}.${regex.group(entry, line, 1) ?? ""}`, regex.group(entry, line, 2) ?? regex.group(entry, line, 3) ?? regex.group(entry, line, 4) ?? "")
   }
   if (fields.get("package.autotests") == "false") {
     return { subject: "", refused: "Cargo.toml disables automatic discovery of integration tests" }

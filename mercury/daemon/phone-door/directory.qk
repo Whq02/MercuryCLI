@@ -282,7 +282,10 @@ function faced(listed: concourseRecord.ConcourseWorkerRecordV1[]): [concourseRec
   let taken: string[] = []
   for (const rec of listed) {
     const kept = deityOf(rec.phoneFace ?? null)
-    if (kept != null) taken.push(kept)
+    if (kept == null) {
+      continue
+    }
+    taken.push(kept)
   }
   let out: [concourseRecord.ConcourseWorkerRecordV1, string][] = []
   for (const rec of listed) {
@@ -305,7 +308,10 @@ function facedRecords(profile: Profile, previous: json.Value): [concourseRecord.
       const rec = listed[i]
       if (deityOf(rec.phoneFace ?? null) != null) continue
       const face = deityOf(wirecore.text(previous, `${profile.id}.${rec.sessionId}`))
-      if (face != null) listed[i] = { ...rec, phoneFace: face }
+      if (face == null) {
+        continue
+      }
+      listed[i] = { ...rec, phoneFace: face }
     }
     return faced(listed)
   }

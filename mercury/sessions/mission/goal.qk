@@ -42,13 +42,14 @@ function readItemisedClose(closing: string, goal: GoalStatement): CloseReading {
   let found: Map<int, string> = new Map()
   for (const line of lines.slice(0, lines.length - 1)) {
     const match = regex.find(CRITERION_LINE, line, 0)
-    if (match != null) {
-      const digits = regex.group(match, line, 1) ?? ""
-      const n = parseInt(digits, 10) ?? 0
-      const words = (regex.group(match, line, 2) ?? "").trim()
-      if (n >= 1 && n <= criteria.length && words != "" && !found.has(n)) {
-        found.set(n, words)
-      }
+    if (match == null) {
+      continue
+    }
+    const digits = regex.group(match, line, 1) ?? ""
+    const n = parseInt(digits, 10) ?? 0
+    const words = (regex.group(match, line, 2) ?? "").trim()
+    if (n >= 1 && n <= criteria.length && words != "" && !found.has(n)) {
+      found.set(n, words)
     }
   }
   if (found.size == 0) {

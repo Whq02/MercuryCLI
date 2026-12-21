@@ -559,9 +559,10 @@ function handlePaste(wanted: chat.Imaging, generation: int) uses files, shell, c
 
 function attachImage(image: imagePaste.ImageWithDimensions, filename: string | null, path: string | null) uses files, shell, clock, random, screen {
   const paste = chat.imagePasted(image, filename, path, clock.now())
-  if (paste != null) {
-    imageStore.storeImage(paste)
+  if (paste == null) {
+    return
   }
+  imageStore.storeImage(paste)
 }
 
 function pastedImages(wanted: chat.Imaging, generation: int) uses files, shell, clock, random, screen {
@@ -661,10 +662,11 @@ function imageParts(pastes: Map<int, configSchema.PastedContent>): dialog.Part[]
   let parts: dialog.Part[] = []
   for (const id of ids.sort((a, b) => a - b)) {
     const paste = pastes.get(id)
-    if (paste != null) {
-      const stored = imageStore.storedImageRefBlock(paste)
-      parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: stored == null ? paste.content : "", stored, pasteId: id, sourcePath: paste.sourcePath })
+    if (paste == null) {
+      continue
     }
+    const stored = imageStore.storedImageRefBlock(paste)
+    parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: stored == null ? paste.content : "", stored, pasteId: id, sourcePath: paste.sourcePath })
   }
   return parts
 }
@@ -976,9 +978,10 @@ function headMoves(dir: string): int uses files, shell, screen, clock {
 
 door function watchHead(cwd: string) uses files, shell, screen, clock {
   const dir = gitFilesystem.resolveGitDir(cwd)
-  if (dir != null) {
-    jobs.kept(spawn headMoves(dir))
+  if (dir == null) {
+    return
   }
+  jobs.kept(spawn headMoves(dir))
 }
 
 function pacingPullRequests(): int uses files, shell, screen, clock {

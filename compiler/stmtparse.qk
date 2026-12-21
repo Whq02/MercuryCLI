@@ -8,6 +8,60 @@ function block(mut t: schema.Tree): int {
   return sequence(t, false)
 }
 
+function routine(mut t: schema.Tree): int {
+  return early(t, block(t), "return")
+}
+
+function early(mut t: schema.Tree, body: int, leave: string): int {
+  const items = t.nodes[body].kids
+  const last = items.length == 0 ? -1 : items[items.length - 1]
+  if (t.error != "" || last < 0 || t.nodes[last].tag != tag.IF_STMT || t.nodes[last].kids[2] != -1 || !t.files[t.file].supplied) {
+    return body
+  }
+  const at = (t.nodes[last].tok >> 3) - t.start
+  let flips: int[] = []
+  if (t.src.slice(at, at + 2) != "if" || lexer.word(t.src.charCodeAt(at + 2)) || !presence(t, t.nodes[last].kids[0], flips)) {
+    return body
+  }
+  let from = at + 2
+  while (t.src.charCodeAt(from) != 40) {
+    from += 1
+  }
+  let close = (t.nodes[t.nodes[last].kids[1]].tok >> 3) - t.start - 1
+  while (t.src.charCodeAt(close) != 41) {
+    close -= 1
+  }
+  let turned = ""
+  let gap = false
+  for (let i = from + 1; i < close; i += 1) {
+    const c = t.src.charCodeAt(i)
+    if (c == 32 || c == 10 || c == 13 || c == 9) {
+      gap = turned != ""
+    } else {
+      turned += (gap ? " " : "") + (flips.indexOf(i + t.start) >= 0 ? (c == 33 ? "=" : "|") : t.src[i])
+      gap = false
+    }
+  }
+  diag.located(t, t.nodes[last].tok, `write if (${turned}) { ${leave} } and the body of this if after it, one level out: a ${leave == "return" ? "function returns" : "loop continues"} early instead of holding its whole work inside a check for null`)
+  return body
+}
+
+function presence(t: schema.Tree, id: int, mut flips: int[]): bool {
+  const node = t.nodes[id]
+  const at = node.tok >> 3
+  if (node.tag == tag.BINARY && node.text == "&&") {
+    flips.push(at)
+    flips.push(at + 1)
+    return presence(t, node.kids[0], flips) && presence(t, node.kids[1], flips)
+  }
+  flips.push(at)
+  return node.tag == tag.BINARY && node.text == "!=" && (nothing(t, node.kids[0]) || nothing(t, node.kids[1]))
+}
+
+function nothing(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.NONE_LIT || t.nodes[id].tag == tag.NAME && t.nodes[id].text == "undefined"
+}
+
 function sequence(mut t: schema.Tree, arm: bool): int {
   const at = syntax.want(t, arm ? lex.COLON : lex.LC)
   const giving = t.giving
@@ -152,7 +206,7 @@ function branch(mut t: schema.Tree): int {
   const condition = guard(t)
   const body = clause(t)
   if ((t.tokens[at] & 16777215) == lex.WHILE) {
-    return ast.branch(t, tag.WHILE_STMT, at, [condition, body])
+    return ast.branch(t, tag.WHILE_STMT, at, [condition, early(t, body, "continue")])
   }
   const otherwise = !syntax.eat(t, lex.ELSE) ? -1 : syntax.text(t) == "if" ? branch(t) : clause(t)
   return ast.branch(t, tag.IF_STMT, at, [condition, body, otherwise])
@@ -160,7 +214,7 @@ function branch(mut t: schema.Tree): int {
 
 function repeat(mut t: schema.Tree): int {
   const at = syntax.take(t)
-  const body = block(t)
+  const body = early(t, block(t), "continue")
   syntax.want(t, lex.WHILE)
   const condition = guard(t)
   const first = ast.at(t, tag.LET_DECL, "do", at, [-1, ast.leaf(t, tag.BOOL_LIT, "true", at)])
@@ -181,7 +235,7 @@ function iteration(mut t: schema.Tree): int {
   syntax.want(t, lex.SEMI)
   const step = syntax.sees(t, lex.RP) ? -1 : simple(t)
   syntax.want(t, lex.RP)
-  const body = clause(t)
+  const body = early(t, clause(t), "continue")
   return ast.branch(t, tag.FOR_STMT, at, [init, condition, step, body])
 }
 
@@ -200,7 +254,7 @@ function each(mut t: schema.Tree): int {
   const subject = exprparse.expr(t, 0)
   const iterable = keyed && t.error == "" ? ast.put(t, tag.CALL, "", -1, t.nodes[subject].tok, [ast.at(t, tag.MEMBER, "keys", at, [ast.at(t, tag.NAME, "Object", at, t.emptyKids)]), subject]) : subject
   syntax.want(t, lex.RP)
-  const body = clause(t)
+  const body = early(t, clause(t), "continue")
   return ast.word(t, tag.FOR_OF, at, [iterable, body])
 }
 

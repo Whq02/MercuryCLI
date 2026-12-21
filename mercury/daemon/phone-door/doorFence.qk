@@ -34,9 +34,10 @@ function judge(doorPort: int, remotePort: int): Judged uses files, shell, clock 
   }
   for (const holder of end.holders) {
     const why = whyNot(controlGate.standingOfPeer({ kind: "process", process: holder }))
-    if (why != null) {
-      return { kind: "refused", words: notTaken(why) }
+    if (why == null) {
+      continue
     }
+    return { kind: "refused", words: notTaken(why) }
   }
   return { kind: "admitted", unnamed: end.holders.length == 0 ? notTaken(NOBODY_OF_YOURS) : null }
 }

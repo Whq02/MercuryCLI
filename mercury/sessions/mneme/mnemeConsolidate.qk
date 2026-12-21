@@ -48,9 +48,10 @@ function deterministicRewriter(rows: AssignedRow[], _catalog: CatalogRow[]): Mne
   let blocks: MnemeDraftBlock[] = []
   for (const slug of order) {
     const block = bySlug.get(slug)
-    if (block != null) {
-      blocks.push(block)
+    if (block == null) {
+      continue
     }
+    blocks.push(block)
   }
   return { blocks }
 }
@@ -87,31 +88,32 @@ function validateDraft(draft: MnemeDraft, rows: AssignedRow[], libraryLiveSeqs: 
         return `seq ${e.seq} signature cues rewritten (time/source must move with the entry)`
       }
       const supersedes = e.supersedes
-      if (supersedes != null) {
-        const targets = mnemeTopicDocs.expandSeqRange(supersedes)
-        if (targets.length == 0) {
-          return `seq ${e.seq} has unparseable supersedes '${supersedes}'`
+      if (supersedes == null) {
+        continue
+      }
+      const targets = mnemeTopicDocs.expandSeqRange(supersedes)
+      if (targets.length == 0) {
+        return `seq ${e.seq} has unparseable supersedes '${supersedes}'`
+      }
+      for (const t of targets) {
+        if (userAsked.includes(t)) {
+          return `seq ${t} is a rule the user asked for \u{2014} only the user changes it, in /memory`
         }
-        for (const t of targets) {
-          if (userAsked.includes(t)) {
-            return `seq ${t} is a rule the user asked for \u{2014} only the user changes it, in /memory`
+        if (assignedOf(rows, t) != null) {
+          if (t == e.seq) {
+            return `seq ${e.seq} supersedes itself`
           }
-          if (assignedOf(rows, t) != null) {
-            if (t == e.seq) {
-              return `seq ${e.seq} supersedes itself`
-            }
-            if (supersededBatch.includes(t)) {
-              return `batch seq ${t} superseded twice`
-            }
-            supersededBatch.push(t)
-          } else if (!libraryLiveSeqs.includes(t)) {
-            return `supersedes target ${t} is neither in this batch nor live in the library`
-          } else {
-            if (supersededLib.includes(t)) {
-              return `library seq ${t} superseded twice in one draft`
-            }
-            supersededLib.push(t)
+          if (supersededBatch.includes(t)) {
+            return `batch seq ${t} superseded twice`
           }
+          supersededBatch.push(t)
+        } else if (!libraryLiveSeqs.includes(t)) {
+          return `supersedes target ${t} is neither in this batch nor live in the library`
+        } else {
+          if (supersededLib.includes(t)) {
+            return `library seq ${t} superseded twice in one draft`
+          }
+          supersededLib.push(t)
         }
       }
     }
@@ -376,9 +378,10 @@ function replayLandedPins(dir: string, landedPins: ManifestRow[], now: int) uses
     live = live.concat(mnemeTopicDocs.liveSeqs(d))
     for (const e of d.history) {
       const by = e.supersededBy
-      if (by != null) {
-        supersededBy.set(String(e.seq), by)
+      if (by == null) {
+        continue
       }
+      supersededBy.set(String(e.seq), by)
     }
   }
   for (const pin of mnemeUsage.readPins(dir)) {
@@ -577,15 +580,17 @@ function tidyUp(dir: string, now: int, mut alreadyTouched: string[]): mnemeArchi
   }
   for (const slug of result.touchedTopics) {
     const doc = topics.get(slug)
-    if (doc != null) {
-      mnemeLibrary.writeDoc(doc, dir)
+    if (doc == null) {
+      continue
     }
+    mnemeLibrary.writeDoc(doc, dir)
   }
   for (const slug of result.touchedArchives) {
     const doc = archives.get(slug)
-    if (doc != null) {
-      mnemeLibrary.writeDoc(doc, dir)
+    if (doc == null) {
+      continue
     }
+    mnemeLibrary.writeDoc(doc, dir)
   }
   for (const slug of result.removedTopics) {
     removeFile(paths.join(gitRoot.style(), dir, mnemeTopicDocs.docFileName(slug)))
@@ -733,9 +738,10 @@ function consolidateLocked(dir: string, now: int, rewriter: MnemeRewriter | null
   for (const block of draft.blocks) {
     for (const e of block.entries) {
       for (const t of mnemeTopicDocs.expandSeqRange(e.supersedes ?? "")) {
-        if (assignedOf(assigned, t) != null) {
-          supersededBatchSeqs.push(t)
+        if (assignedOf(assigned, t) == null) {
+          continue
         }
+        supersededBatchSeqs.push(t)
       }
     }
   }

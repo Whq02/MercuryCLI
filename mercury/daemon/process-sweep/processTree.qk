@@ -65,9 +65,10 @@ function readLinuxProcessTree(): LinuxTable | null uses files {
       continue
     }
     const row = parseLinuxProcessStat(stat)
-    if (row != null) {
-      rows.push(row)
+    if (row == null) {
+      continue
     }
+    rows.push(row)
   }
   return { rows, notedSecond: Math.floor(seconds) }
 }

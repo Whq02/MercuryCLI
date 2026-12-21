@@ -205,9 +205,10 @@ function stagedOf(content: json.Value[] | null): stagedImages.StagedImageBlock[]
   let blocks: stagedImages.StagedImageBlock[] = []
   for (const block of content ?? []) {
     const staged = stagedImages.stagedImageOf(block)
-    if (staged != null) {
-      blocks.push(staged)
+    if (staged == null) {
+      continue
     }
+    blocks.push(staged)
   }
   return blocks
 }
@@ -508,9 +509,10 @@ function heldOpOf(req: ConcourseDispatchRequest): json.Value {
   words.set("priority", req.priority)
   words.set("sentAt", req.sentAt)
   for (const [key, value] of words) {
-    if (value != null) {
-      op.set(key, jsonvalue.text(value))
+    if (value == null) {
+      continue
     }
+    op.set(key, jsonvalue.text(value))
   }
   const seatsMax = launch.seatsMax
   if (seatsMax != null) {

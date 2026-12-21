@@ -35,9 +35,10 @@ function keep(name: string, text: string) uses files, shell {
 
 function drop(name: string) uses files, shell {
   const at = path(name)
-  if (at != null) {
-    files.remove(at) catch { }
+  if (at == null) {
+    return
   }
+  files.remove(at) catch { }
 }
 
 function loadKept() uses files, shell, clock, random, screen, secrets {

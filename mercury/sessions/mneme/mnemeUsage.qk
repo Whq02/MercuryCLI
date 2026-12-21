@@ -75,9 +75,10 @@ function readUsage(dir: string): Map<string, UsageRecord> uses files {
   }
   for (const [key, value] of rows) {
     const row = entryCodec.object(value)
-    if (row != null) {
-      out.set(key, { last: entryCodec.str(row.get("last")), count: transcriptMessages.number(row.get("count")) })
+    if (row == null) {
+      continue
     }
+    out.set(key, { last: entryCodec.str(row.get("last")), count: transcriptMessages.number(row.get("count")) })
   }
   return out
 }
@@ -199,9 +200,10 @@ function bumpUsage(seqs: int[], dir: string, now: int, opened: bool) uses files,
   let rows: Map<string, json.Value> = new Map()
   for (const key of usage.keys()) {
     const row = usage.get(key)
-    if (row != null) {
-      rows.set(key, usageValue(row))
+    if (row == null) {
+      continue
     }
+    rows.set(key, usageValue(row))
   }
   for (const seq of distinct) {
     const prior = usage.get(String(seq))

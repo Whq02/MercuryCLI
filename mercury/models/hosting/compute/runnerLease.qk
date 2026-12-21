@@ -118,9 +118,10 @@ door function exceeded(id: string, error: vastNetworkWatch.NetworkLimitError) {
 
 door function created(id: string, instance: string, rate: float) {
   const held = lives.get(id)
-  if (held != null) {
-    lives.set(id, { ...held, created: instance, actualRate: rate > 0.0 ? rate : null })
+  if (held == null) {
+    return
   }
+  lives.set(id, { ...held, created: instance, actualRate: rate > 0.0 ? rate : null })
 }
 
 door function unhook(id: string) {
@@ -157,10 +158,11 @@ door function entered(id: string): "in" | "stopped" | "detached" {
 
 door function left(id: string, now: int) {
   const held = lives.get(id)
-  if (held != null) {
-    const scopes = held.scopes - 1
-    lives.set(id, { ...held, scopes, idleAt: held.attached && scopes == 0 ? now + held.idleMs : held.idleAt })
+  if (held == null) {
+    return
   }
+  const scopes = held.scopes - 1
+  lives.set(id, { ...held, scopes, idleAt: held.attached && scopes == 0 ? now + held.idleMs : held.idleAt })
 }
 
 door function armed(id: string, now: int) {
@@ -187,9 +189,10 @@ door function claimed(id: string, reason: Reason): "ours" | "theirs" | "nothing"
 
 door function ended(id: string, failure: string | null) {
   const held = lives.get(id)
-  if (held != null) {
-    lives.set(id, { ...held, ending: failure == null ? "done" : "failed", failure: failure ?? "" })
+  if (held == null) {
+    return
   }
+  lives.set(id, { ...held, ending: failure == null ? "done" : "failed", failure: failure ?? "" })
 }
 
 door function retried(id: string, on: bool): bool {

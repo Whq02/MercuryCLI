@@ -125,9 +125,10 @@ function compatProviderIssue(value: json.Value): CompatIssue | null {
       return { path: [name], message: "endpoint names must match [a-z0-9-]{1,32}" }
     }
     const named = endpointIssue(value.map.get(name) ?? null, [name], true)
-    if (named != null) {
-      return named
+    if (named == null) {
+      continue
     }
+    return named
   }
   return null
 }

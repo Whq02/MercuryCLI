@@ -468,9 +468,10 @@ function runtimeProcessRefusal(commands: string[][], ends: int[]): string | null
     let filterPids: string[] = []
     for (const value of filters) {
       const found = regex.find(PID_FILTER, value, 0)
-      if (found != null) {
-        filterPids.push(value.slice(found.groups[2], found.groups[3]))
+      if (found == null) {
+        continue
       }
+      filterPids.push(value.slice(found.groups[2], found.groups[3]))
     }
     if (command == "kill" || command == "taskkill" || command == "stop-process" || command == "spps" || (hasPipedKill && ["get-process", "gps"].includes(command))) {
       if (command == "kill" && (args.some(arg => regex.test(KILL_LISTS, arg)) || optionValues(args, KILL_SIGNAL).some(value => regex.test(NULL_SIGNAL, value)))) {
@@ -526,9 +527,10 @@ function runtimeProcessRefusal(commands: string[][], ends: int[]): string | null
     let images = selectedImages(argv, end)
     for (const value of filters) {
       const found = regex.find(IMAGE_FILTER, value, 0)
-      if (found != null) {
-        images.push(value.slice(found.groups[2], found.groups[3]))
+      if (found == null) {
+        continue
       }
+      images.push(value.slice(found.groups[2], found.groups[3]))
     }
     for (const image of images) {
       const exact = byRegex && args.some(arg => regex.test(EXACT_FLAG, arg))

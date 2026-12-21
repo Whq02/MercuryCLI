@@ -166,9 +166,10 @@ function caught(run: slotSignIn.Run, listener: Waiting, path: string, state: str
       fail slotSignIn.Failed { message: `${run.label}'s sign-in listener closed; start the sign-in again.` }
     }
     const code = arrived(run, fd, path, state)
-    if (code != null) {
-      return code
+    if (code == null) {
+      continue
     }
+    return code
   }
 }
 

@@ -130,9 +130,10 @@ function folderAbove(filePath: string, relative: string): string | null uses fil
 function ownerOf(convention: instructionContracts.InstructionConvention, source: string): string | null uses files {
   for (const relative of convention.ruleSources) {
     const folder = folderHolding(source, relative)
-    if (folder != null) {
-      return folder
+    if (folder == null) {
+      continue
     }
+    return folder
   }
   return null
 }
@@ -153,9 +154,10 @@ function ruleAt(convention: instructionContracts.InstructionConvention, path: st
   }
   for (const relative of convention.ruleSources) {
     const folder = folderAbove(path, relative)
-    if (folder != null) {
-      return { owner: folder, source: false }
+    if (folder == null) {
+      continue
     }
+    return { owner: folder, source: false }
   }
   return null
 }
@@ -173,9 +175,10 @@ function folderOf(convention: instructionContracts.InstructionConvention, filePa
   }
   for (const guide of [...convention.guides, ...convention.locals]) {
     const folder = folderHolding(filePath, guide)
-    if (folder != null) {
-      return folder
+    if (folder == null) {
+      continue
     }
+    return folder
   }
   const place = ruleAt(convention, filePath)
   return place == null ? null : place.owner

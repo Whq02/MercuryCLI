@@ -286,12 +286,14 @@ function tableRefusal(given: json.Value, framed: bool): resultText.Pair | null u
     }
   }
   for (const selector of [input.target, input.toTarget, rootTarget(input)]) {
-    if (selector != null) {
-      const refusal = selectorRefusal(selector)
-      if (refusal != null) {
-        return refusal
-      }
+    if (selector == null) {
+      continue
     }
+    const refusal = selectorRefusal(selector)
+    if (refusal == null) {
+      continue
+    }
+    return refusal
   }
   if (input.target != null && (input.x != null || input.y != null)) {
     return computerResultWords.POINT

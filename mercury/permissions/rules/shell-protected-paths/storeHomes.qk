@@ -126,9 +126,10 @@ function secretsHeld(home: string): string[] uses files, shell {
   }
   let held: string[] = []
   for (const entry of entries) {
-    if (shellWordPaths.mercurySecretPath(`${home}/${entry.name}`, home) != null) {
-      held.push(entry.name.toLowerCase())
+    if (shellWordPaths.mercurySecretPath(`${home}/${entry.name}`, home) == null) {
+      continue
     }
+    held.push(entry.name.toLowerCase())
   }
   return held
 }

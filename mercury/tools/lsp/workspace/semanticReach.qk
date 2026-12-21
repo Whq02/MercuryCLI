@@ -468,9 +468,10 @@ function page(mut w: lspServerManager.World, mut st: Reach, limit: int): Page {
   let shown: Use[] = []
   for (const key of closed.shown) {
     const use = st.uses.get(key)
-    if (use != null) {
-      shown.push(use)
+    if (use == null) {
+      continue
     }
+    shown.push(use)
   }
   const descriptions = st.projects.map(row => `${row.label}: ${row.state}${row.state == prompts.IMPACT_NOT_READ_YET ? `: ${next.today}` : ""}`)
   return { shown, continuing: closed.continuing, gaps: st.gaps, projects: descriptions }

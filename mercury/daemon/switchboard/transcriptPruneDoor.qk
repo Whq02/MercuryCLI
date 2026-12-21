@@ -127,14 +127,15 @@ function pruneOne(candidate: PruneCandidate, mut receipt: PruneReceipt) uses fil
     receipt.bytesFreed += snapBytes
   }
   const sessionDir = safeSessionDir(candidate.transcriptPath, candidate.sessionId)
-  if (sessionDir != null) {
-    const subagentsDir = `${sessionDir}/subagents`
-    if (kindOf(subagentsDir) == "folder") {
-      const subagentsBytes = folderBytes(subagentsDir)
-      folders.remove(subagentsDir) catch {}
-      receipt.bytesFreed += subagentsBytes
-      files.remove(sessionDir) catch { }
-    }
+  if (sessionDir == null) {
+    return
+  }
+  const subagentsDir = `${sessionDir}/subagents`
+  if (kindOf(subagentsDir) == "folder") {
+    const subagentsBytes = folderBytes(subagentsDir)
+    folders.remove(subagentsDir) catch {}
+    receipt.bytesFreed += subagentsBytes
+    files.remove(sessionDir) catch { }
   }
 }
 

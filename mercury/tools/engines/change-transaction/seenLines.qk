@@ -526,9 +526,10 @@ function handedResultIds(owner: string, request: string): string[] {
     }
     ids.push(toolUseId)
     const earlier = use.earlier
-    if (earlier != null) {
-      ids.push(earlier)
+    if (earlier == null) {
+      continue
     }
+    ids.push(earlier)
   }
   return ids
 }
@@ -795,9 +796,10 @@ function shownLinesOf(text: string): Map<int, string> {
       continue
     }
     const number = int(line.slice(found.groups[2], found.groups[3]))
-    if (number != null) {
-      shown.set(number, line.slice(found.end))
+    if (number == null) {
+      continue
     }
+    shown.set(number, line.slice(found.end))
   }
   return shown
 }

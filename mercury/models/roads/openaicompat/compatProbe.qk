@@ -339,18 +339,19 @@ function inspectCompatServer(endpoint: compatEndpoints.CompatEndpoint, key: stri
     const defaultLevel = wirecore.at(row, "default_reasoning_level") ?? wirecore.at(reasoning, "default_effort") ?? wirecore.at(capabilitiesOfModel, "defaultReasoningEffort") ?? wirecore.at(metadata, "default_reasoning_level")
     const unlisted = (options != null && options.kind == "list" && effortOption == null) || boolAt(capabilitiesOfModel, "supportsReasoningEffort") == false
     const values: json.Value[] | null = levels != null && levels.kind == "list" ? levels.list : unlisted ? [] : defaultLevel != null && defaultLevel.kind == "string" ? [defaultLevel] : null
-    if (values != null) {
-      let found: string[] = []
-      for (const value of values) {
-        const level = levelOf(value)
-        if (level != "" && !found.includes(level)) {
-          found.push(level)
-        }
+    if (values == null) {
+      continue
+    }
+    let found: string[] = []
+    for (const value of values) {
+      const level = levelOf(value)
+      if (level != "" && !found.includes(level)) {
+        found.push(level)
       }
-      efforts.set(id, found)
-      if (found.length > 0) {
-        capabilities.set(id, { ...(capabilities.get(id) ?? NONE), reasoning: true })
-      }
+    }
+    efforts.set(id, found)
+    if (found.length > 0) {
+      capabilities.set(id, { ...(capabilities.get(id) ?? NONE), reasoning: true })
     }
   }
   const sglang = detect || endpoint.dialect == "sglang" ? sglangModelInfo(endpoint, key, root) : null
@@ -420,9 +421,10 @@ function inspectCompatServer(endpoint: compatEndpoints.CompatEndpoint, key: stri
         contextWindows.set(id, tokens)
       }
       const perModel = windowTokens(wirecore.at(props, "total_slots"))
-      if (perModel != null) {
-        rememberSlots(`${llamacppEndpointKey(endpoint, base)}?model=${percent.encode(id)}`, perModel)
+      if (perModel == null) {
+        return
       }
+      rememberSlots(`${llamacppEndpointKey(endpoint, base)}?model=${percent.encode(id)}`, perModel)
     }
     if (models.length == 1 && (vision != null || slots != null)) {
       fill(models[0], llama)
@@ -468,9 +470,10 @@ function inspectCompatServer(endpoint: compatEndpoints.CompatEndpoint, key: stri
           }
         }
       }
-      if (tokens != null) {
-        contextWindows.set(id, tokens)
+      if (tokens == null) {
+        continue
       }
+      contextWindows.set(id, tokens)
     }
   }
   rememberImages(base, { projector: dialect == "llamacpp" ? imagesAt(base)?.projector : null, models: capabilities })

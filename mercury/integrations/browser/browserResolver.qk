@@ -41,10 +41,11 @@ function detectInstalledBrowsers(): InstalledBrowser[] uses files, shell {
     if (system == "linux") {
       for (const bin of fam.linuxBinaries) {
         const p = which(bin)
-        if (p != null) {
-          found.push({ family: fam.family, label: fam.label, executablePath: p })
-          break
+        if (p == null) {
+          continue
         }
+        found.push({ family: fam.family, label: fam.label, executablePath: p })
+        break
       }
     } else {
       for (const p of system == "macos" ? fam.darwin : fam.win32) {

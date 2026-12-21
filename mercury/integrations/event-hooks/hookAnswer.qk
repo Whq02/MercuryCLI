@@ -188,9 +188,10 @@ function answerJson(answer: HookAnswer): json.Value {
   const words: [string, string | null][] = [["block", answer.block], ["stop", answer.stop], ["context", answer.context], ["notice", answer.notice], ["permission", answer.permission]]
   for (const pair of words) {
     const value = pair[1]
-    if (value != null) {
-      out.set(pair[0], value)
+    if (value == null) {
+      continue
     }
+    out.set(pair[0], value)
   }
   const input = answer.input
   if (input != null) {
@@ -205,9 +206,10 @@ function answerJson(answer: HookAnswer): json.Value {
   }
   for (const pair of [["instructions", answer.instructions], ["prompt", answer.prompt]]) {
     const value = pair[1]
-    if (value != null) {
-      out.set(pair[0], value)
+    if (value == null) {
+      continue
     }
+    out.set(pair[0], value)
   }
   const watch = answer.watch
   if (watch != null) {

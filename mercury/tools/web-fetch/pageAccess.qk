@@ -104,9 +104,10 @@ function gatedNode(root: json.Value): bool {
       }
     }
     const graph = object.get("@graph")
-    if (graph != null) {
-      pending.push(graph)
+    if (graph == null) {
+      continue
     }
+    pending.push(graph)
   }
   return false
 }

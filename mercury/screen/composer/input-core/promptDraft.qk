@@ -71,9 +71,10 @@ function sanitizeDraft(raw: json.Value): PromptDraft | null {
     for (const [key, value] of stored.map) {
       const id = int(key)
       const paste = pasteOf(value)
-      if (id != null && paste != null) {
-        pastes.set(id, paste)
+      if (id == null || paste == null) {
+        continue
       }
+      pastes.set(id, paste)
     }
   }
   let missing: string[] = []

@@ -104,10 +104,11 @@ function decidePosix(roots: installLayout.LayoutRoots): Decision uses files, she
   } else if (name == "bash") {
     let login = join(home, ".profile")
     for (const candidate of BASH_LOGIN_FILES) {
-      if (filesFile.readFileSafe(join(home, candidate)) != null) {
-        login = join(home, candidate)
-        break
+      if (filesFile.readFileSafe(join(home, candidate)) == null) {
+        continue
       }
+      login = join(home, candidate)
+      break
     }
     targets = [join(home, ".bashrc"), login]
   } else if (name == "fish") {

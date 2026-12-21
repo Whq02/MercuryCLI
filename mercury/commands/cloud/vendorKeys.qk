@@ -5,9 +5,10 @@ type Entered = { key: string, client: hostVendors.HostVendor }
 function vendorKeyRows(): llmHost.LlmHostRow[] uses files, shell, secrets {
   let rows: llmHost.LlmHostRow[] = []
   for (const id of hostVendors.HOST_VENDORS) {
-    if (hostVendors.vendorKey(id) != null) {
-      rows.push({ value: `key:${id}`, label: `${hostVendors.vendorLabel(id)}${itemGap.GAP}${hostVendor.vendorInfo(id).signIn?.keys ?? "Replace key / Remove key"}` })
+    if (hostVendors.vendorKey(id) == null) {
+      continue
     }
+    rows.push({ value: `key:${id}`, label: `${hostVendors.vendorLabel(id)}${itemGap.GAP}${hostVendor.vendorInfo(id).signIn?.keys ?? "Replace key / Remove key"}` })
   }
   return rows
 }

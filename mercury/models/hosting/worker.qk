@@ -326,9 +326,10 @@ function hostWatchFailed(ctx: JobCtx, watch: WatchRun, message: string) uses fil
   const words = created != null ? `${created.id} was created but could not be recorded${itemGap.GAP}${detail}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for` : `stock watch stopped${itemGap.GAP}${detail}${detail.includes("no pod was created") ? "" : `${itemGap.GAP}no pod was created`}`
   const failed = patch(ctx.id, row => ({ ...row, jobState: "failed", error: words }))
   log(ctx, words)
-  if (failed != null) {
-    hostNotices.hostNotice(failed, "failed", `${failed.name}${itemGap.GAP}${words}`)
+  if (failed == null) {
+    return
   }
+  hostNotices.hostNotice(failed, "failed", `${failed.name}${itemGap.GAP}${words}`)
 }
 
 function hostPausedByEngineDeath(ctx: JobCtx, death: hostSsh.HostEngineDeath, failedSetup: hostStore.HostRecord) uses files, shell, clock, random {
@@ -898,10 +899,11 @@ function watchJob(ctx: JobCtx, recipe: recipes.HostRecipe) uses files, shell, ne
   let clients: Map<hostVendors.HostVendorId, hostVendors.HostVendor> = new Map()
   for (const name of vendors) {
     const key = name == "huggingface" ? huggingfaceKey(ctx) : hostVendors.vendorKey(name)
-    if (key != null) {
-      addSecret(ctx.id, key)
-      clients.set(name, hostVendors.vendorClient(name, key, name == ctx.vendor ? initial.apiBaseUrl : null))
+    if (key == null) {
+      continue
     }
+    addSecret(ctx.id, key)
+    clients.set(name, hostVendors.vendorClient(name, key, name == ctx.vendor ? initial.apiBaseUrl : null))
   }
   if (clients.size == 0) {
     fail hostStore.HostFailed { message: `The saved ${vendors.map(hostVendors.vendorLabel).join(", ")} key is unavailable.` }

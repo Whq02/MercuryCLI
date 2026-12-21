@@ -116,9 +116,10 @@ function rulingRecords(docs: mnemeTopicDocs.MnemeTopicDoc[], pins: mnemeUsage.Pi
   for (const s of sessions) {
     for (const id of s.rulings) {
       const entry = resolveRulingId(id, entries)
-      if (entry != null) {
-        add(entry, s.ordinal)
+      if (entry == null) {
+        continue
       }
+      add(entry, s.ordinal)
     }
   }
   let records: RulingRecord[] = []

@@ -22,9 +22,10 @@ function readMachines(folder: string): Map<string, Machine> uses files {
   }
   for (const key of reach.keysOf(read)) {
     const one = machineOf(wirecore.at(read, key))
-    if (one != null) {
-      found.set(key, one)
+    if (one == null) {
+      continue
     }
+    found.set(key, one)
   }
   return found
 }

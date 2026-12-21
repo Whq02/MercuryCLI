@@ -88,10 +88,11 @@ door function fdOf(mux: int, id: int): int | null {
 
 door function holdStream(mux: int, id: int, fd: int) {
   let kept = muxes.get(mux)
-  if (kept != null) {
-    kept.streams.set(id, fd)
-    muxes.set(mux, kept)
+  if (kept == null) {
+    return
   }
+  kept.streams.set(id, fd)
+  muxes.set(mux, kept)
 }
 
 door function dropStream(mux: int, id: int): int | null {
@@ -106,11 +107,12 @@ door function dropStream(mux: int, id: int): int | null {
 
 door function heard(mux: int, text: string) {
   let kept = muxes.get(mux)
-  if (kept != null) {
-    const said = kept.said + text
-    kept.said = said.length > SAID_BYTES ? said.slice(said.length - SAID_BYTES) : said
-    muxes.set(mux, kept)
+  if (kept == null) {
+    return
   }
+  const said = kept.said + text
+  kept.said = said.length > SAID_BYTES ? said.slice(said.length - SAID_BYTES) : said
+  muxes.set(mux, kept)
 }
 
 door function lastWords(mux: int): string {
@@ -142,10 +144,11 @@ door function settledTokens(): int[] {
   let out: int[] = []
   for (const worker of finished) {
     const token = working.get(worker)
-    if (token != null) {
-      out.push(token)
-      working.delete(worker)
+    if (token == null) {
+      continue
     }
+    out.push(token)
+    working.delete(worker)
   }
   finished = []
   return out
@@ -153,12 +156,13 @@ door function settledTokens(): int[] {
 
 door function reaped(token: int) uses files, shell, screen, network, clock, random {
   const job: Job<int> | null = jobs.taken(token)
-  if (job != null) {
-    try {
-      await job
-    } catch (e: Fault) {
-      debugLog.logForDebugging(`relay mux: a stream failed \u{2014} ${e.what} at ${e.at}`, "warn")
-    }
+  if (job == null) {
+    return
+  }
+  try {
+    await job
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`relay mux: a stream failed \u{2014} ${e.what} at ${e.at}`, "warn")
   }
 }
 

@@ -40,7 +40,7 @@ function each(mut t: schema.Tree): int {
   syntax.want(t, lex.OF)
   const iterable = exprparse.expr(t, 0)
   syntax.want(t, lex.RP)
-  const body = stmtparse.clause(t)
+  const body = stmtparse.early(t, stmtparse.clause(t), "continue")
   if (t.error != "" || rest >= 0 || reads.length != 2) {
     own.push(body)
     return ast.at(t, tag.FOR_OF, `[${open}]`, open, [iterable, ast.at(t, tag.BLOCK, "", open, own)])

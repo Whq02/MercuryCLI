@@ -140,9 +140,10 @@ function checkMove(mut w: lspServerManager.World, name: string, s: goSnapshot.Go
   const source = goSnapshot.importPath(s, paths.dirname(filesPath.style(), from))
   let imports: string[] = []
   for (const path of [source, goSnapshot.importPath(s, paths.dirname(filesPath.style(), to))]) {
-    if (path != null) {
-      imports.push(`"${path}"`)
+    if (path == null) {
+      continue
     }
+    imports.push(`"${path}"`)
   }
   let folders: string[] = []
   for (const file of changed.values()) {
@@ -394,9 +395,10 @@ function prepareGoMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, sourc
       }
       for (const path of check.donors) {
         const donor = goSnapshot.fileOf(copy, path)
-        if (donor != null) {
-          donors.push(donor)
+        if (donor == null) {
+          continue
         }
+        donors.push(donor)
       }
       confinedCodeAction.closeSnapshotSession(w, session)
     } catch (e: GoRefused) {

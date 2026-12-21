@@ -78,12 +78,13 @@ function jsonQuerySourceLines(path: string, origins: string[], shown: int, array
       }
     }
     wanted.push(line)
-    if (line != null) {
-      if (!targets.includes(line)) {
-        targets.push(line)
-      }
-      last = math.max(last, line)
+    if (line == null) {
+      continue
     }
+    if (!targets.includes(line)) {
+      targets.push(line)
+    }
+    last = math.max(last, line)
   }
   if (targets.length == 0) {
     return wanted

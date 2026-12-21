@@ -186,9 +186,10 @@ function activityRows(state: ActivityFeedState): AgentActivityV1[] {
   let out: AgentActivityV1[] = []
   for (const id of state.order) {
     const row = state.rows.get(id)
-    if (row != null) {
-      out.push(row)
+    if (row == null) {
+      continue
     }
+    out.push(row)
   }
   return out
 }

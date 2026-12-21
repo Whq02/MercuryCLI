@@ -339,9 +339,10 @@ function workedInProjects(excludeSessionId: string, nowMs: int): BootProjectFact
   let perDir: StoreDirFacts[] = []
   for (const d of capDirsByRecency(root, names)) {
     const facts = readStoreDirFacts(paths.join(filesPath.style(), root, d), skip, true, null, false, held, nowMs)
-    if (facts != null) {
-      perDir.push(facts)
+    if (facts == null) {
+      continue
     }
+    perDir.push(facts)
   }
   perDir.sort((a, b) => sessionIndex.compareSessionRecency(dirRecency(a), dirRecency(b)))
   const tmp = shell.env("TMPDIR") ?? ""

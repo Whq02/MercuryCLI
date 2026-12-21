@@ -501,9 +501,10 @@ function markRecordDirty(owner: string, hold: bool) uses files, shell, clock, ra
     return
   }
   const take = markDirty({ owner, sessionId: processState.getSessionId() }, hold)
-  if (take != null) {
-    scheduleRecordWrite(take)
+  if (take == null) {
+    return
   }
+  scheduleRecordWrite(take)
 }
 
 function noteRequestOnWire(owner: string) uses files, shell, clock, random, screen {
@@ -514,9 +515,10 @@ function noteRequestOnWire(owner: string) uses files, shell, clock, random, scre
     cleanupRegistry.registerCleanup(() => flushPrefixLedger())
   }
   const take = releaseForWire()
-  if (take != null) {
-    reaped(land(take))
+  if (take == null) {
+    return
   }
+  reaped(land(take))
 }
 
 function scheduleRecordWrite(take: PendingRecordWrite) uses files, shell, clock, random, screen {
@@ -528,12 +530,13 @@ function scheduleRecordWrite(take: PendingRecordWrite) uses files, shell, clock,
 
 door function reaped(token: int) uses files, shell, clock, random, screen {
   const job: Job<int> | null = jobs.taken(token)
-  if (job != null) {
-    try {
-      await job
-    } catch (e: Fault) {
-      debugLog.logForDebugging(`prefix ledger: a record write failed \u{2014} ${e.what} at ${e.at}`, "warn")
-    }
+  if (job == null) {
+    return
+  }
+  try {
+    await job
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`prefix ledger: a record write failed \u{2014} ${e.what} at ${e.at}`, "warn")
   }
 }
 
@@ -586,9 +589,10 @@ function writeSessionRecord(take: PendingRecordWrite) uses files, shell, clock, 
 function requestsBehind(recorded: (string | null)[], sent: (string | null)[]): int {
   let known: Set<string> = new Set()
   for (const id of recorded) {
-    if (id != null) {
-      known.add(id)
+    if (id == null) {
+      continue
     }
+    known.add(id)
   }
   let fresh: Set<string> = new Set()
   for (const id of sent) {

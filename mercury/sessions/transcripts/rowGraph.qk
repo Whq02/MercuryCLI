@@ -278,9 +278,10 @@ function removeSnipped(mut g: Graph) {
   let parents: Map<string, string> = new Map()
   for (const id of removed) {
     const row = g.rows.get(id)
-    if (row != null) {
-      parents.set(id, parentOf(row))
+    if (row == null) {
+      continue
     }
+    parents.set(id, parentOf(row))
   }
   for (const id of removed) {
     g.rows.delete(id)

@@ -71,19 +71,20 @@ function validateInput(input: Input, cwd: string) uses files, shell fails tools.
     fail ideResult.refusal(ideResultWords.AST_OFFSET_NEGATIVE)
   }
   const path = input.path
-  if (path != null) {
-    if (path.startsWith("\\\\") || path.startsWith("//")) {
-      return
-    }
-    const expanded = filesPath.expandPath(path, cwd)
-    try {
-      files.stat(expanded)
-    } catch (e: files.NotFound) {
-      const suggestion = filesFile.suggestPathUnderCwd(expanded, cwd)
-      fail tools.Refused { why: prompts.pathDoesNotExist(path, cwd, suggestion != "" ? suggestion : filesFile.findSimilarFile(expanded)) }
-    } catch (e: files.Denied) {
-      return
-    }
+  if (path == null) {
+    return
+  }
+  if (path.startsWith("\\\\") || path.startsWith("//")) {
+    return
+  }
+  const expanded = filesPath.expandPath(path, cwd)
+  try {
+    files.stat(expanded)
+  } catch (e: files.NotFound) {
+    const suggestion = filesFile.suggestPathUnderCwd(expanded, cwd)
+    fail tools.Refused { why: prompts.pathDoesNotExist(path, cwd, suggestion != "" ? suggestion : filesFile.findSimilarFile(expanded)) }
+  } catch (e: files.Denied) {
+    return
   }
 }
 

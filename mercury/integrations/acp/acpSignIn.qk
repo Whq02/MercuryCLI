@@ -56,9 +56,10 @@ door function storedSignIn(): bool uses secrets, files, shell {
       return true
     }
     for (const name of STORED_SIGN_INS) {
-      if (secureStorage.get(name) != null) {
-        return true
+      if (secureStorage.get(name) == null) {
+        continue
       }
+      return true
     }
   } catch (e: secrets.Exposed | secrets.Denied) {
   }

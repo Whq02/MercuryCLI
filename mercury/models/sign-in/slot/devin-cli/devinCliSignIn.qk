@@ -6,9 +6,10 @@ function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network
   let env: Map<string, string> = new Map()
   for (const name of ["APPDATA", "XDG_DATA_HOME"]) {
     const value = shell.env(name)
-    if (value != null) {
-      env.set(name, value)
+    if (value == null) {
+      continue
     }
+    env.set(name, value)
   }
   const named = devinCliCredentials.credentialPaths(env, slotIo.home(), slotIo.windows())
   for (const file of named) {

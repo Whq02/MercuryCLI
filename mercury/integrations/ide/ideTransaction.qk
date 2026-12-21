@@ -346,9 +346,10 @@ function listTransactions(from: string): TxListRow[] uses files, shell, clock, r
       continue
     }
     const record = readRecordFile(dir, file, root)
-    if (record != null) {
-      rows.push({ id: record.id, intent: record.intent.slice(0, INTENT_ROW_MAX), verdict: record.verdict, openedAt: record.openedAt })
+    if (record == null) {
+      continue
     }
+    rows.push({ id: record.id, intent: record.intent.slice(0, INTENT_ROW_MAX), verdict: record.verdict, openedAt: record.openedAt })
   }
   return rows.sorted((a, b) => b.openedAt - a.openedAt).slice(0, LIST_MAX)
 }

@@ -44,9 +44,10 @@ function AddPermissionRules(ruleValues: permissions.PermissionRuleValue[], choic
   for (const ruleValue of ruleValues) {
     rows.push(style.paint(permissionRuleParser.permissionRuleValueToString(ruleValue), { ...style.plain(), bold: true }))
     const described = PermissionRuleDescription.PermissionRuleDescription(ruleValue)
-    if (described != null) {
-      rows.push(described)
+    if (described == null) {
+      continue
     }
+    rows.push(described)
   }
   for (const row of Select.view(choice, Select.props(destinations), columns, inner)) {
     rows.push(row)

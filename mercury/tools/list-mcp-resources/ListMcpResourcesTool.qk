@@ -54,9 +54,10 @@ function row(resource: json.Value, server: string): string {
   let out: Map<string, json.Value> = new Map()
   for (const field of RESOURCE_FIELDS) {
     const value = wirecore.at(resource, field)
-    if (value != null) {
-      out.set(field, value)
+    if (value == null) {
+      continue
     }
+    out.set(field, value)
   }
   out.set("server", { kind: "string", string: server })
   return json.stringify({ kind: "map", map: out })

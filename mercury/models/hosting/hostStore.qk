@@ -181,9 +181,10 @@ function removeHostRecord(id: string) uses files, shell, secrets fails HostFaile
   const record = readHostRecord(id)
   removeQuietly(recordPath(id))
   forgetPodKnownHosts(id, record?.target?.pinnedHostsFile)
-  if (record != null) {
-    jobCredentials.releaseHostHuggingfaceCredential({ id: record.id, huggingfaceCredential: record.huggingfaceCredential })
+  if (record == null) {
+    return
   }
+  jobCredentials.releaseHostHuggingfaceCredential({ id: record.id, huggingfaceCredential: record.huggingfaceCredential })
 }
 
 function hostRecords(): HostRecord[] uses files, shell fails HostFailed {
@@ -201,9 +202,10 @@ function hostRecords(): HostRecord[] uses files, shell fails HostFailed {
       continue
     }
     const record = parsed(text)
-    if (record != null) {
-      out.push(record)
+    if (record == null) {
+      continue
     }
+    out.push(record)
   }
   return out
 }

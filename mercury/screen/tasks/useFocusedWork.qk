@@ -16,10 +16,11 @@ function compactWorkSummaryText(counts: CompactWorkCounts, columns: int): string
   let fields: string[] = []
   for (const part of parts) {
     const value = part.value
-    if (value != null) {
-      words.push(`${value} ${plural(value, part.noun)}`)
-      fields.push(`${part.short}:${value}`)
+    if (value == null) {
+      continue
     }
+    words.push(`${value} ${plural(value, part.noun)}`)
+    fields.push(`${part.short}:${value}`)
   }
   const unavailable = fields.length != parts.length
   if (unavailable) {

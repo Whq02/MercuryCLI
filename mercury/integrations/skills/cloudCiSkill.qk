@@ -438,7 +438,10 @@ function matrixAxis(matrix: Map<string, json.Value>, maxParallel: int | null): S
     if (!regex.test(SHARD_KEY_RE, key)) continue
     const nums = parseIntList(value.list)
     const range = nums != null ? parseContiguousRange(nums) : null
-    if (range != null) return shardAxis(key, null, range, "index", maxParallel)
+    if (range == null) {
+      continue
+    }
+    return shardAxis(key, null, range, "index", maxParallel)
   }
   const include = matrix.get("include") ?? null
   if (include == null || include.kind != "list") return null
@@ -763,7 +766,10 @@ function parseWorkflowFile(root: string, relPath: string): WorkflowParseResult |
     const rawJob = jobsValue.map.get(jobId) ?? null
     if (rawJob == null || rawJob.kind != "map") continue
     const job = parseJob(root, jobId, rawJob, workflowEnv, workflowUnknown, workflowDefaults)
-    if (job != null) jobs.push(job)
+    if (job == null) {
+      continue
+    }
+    jobs.push(job)
   }
   const nonDeployJobs = jobs.filter(job => !regex.test(NON_CI_WORKFLOW_RE, job.id) && !regex.test(NON_CI_WORKFLOW_RE, job.name))
   const pool = nonDeployJobs.length > 0 ? nonDeployJobs : jobs
@@ -918,15 +924,19 @@ function deriveCloudCiProfile(root: string): CloudCiProfile uses files fails Clo
   let parsedWorkflows: WorkflowParseResult[] = []
   for (const relPath of findWorkflowFiles(root)) {
     const result = parseWorkflowFile(root, relPath)
-    if (result != null) parsedWorkflows.push(result)
+    if (result == null) {
+      continue
+    }
+    parsedWorkflows.push(result)
   }
   parsedWorkflows.sort((a, b) => b.score - a.score)
   let best: WorkflowParseResult | null = null
   for (const wf of parsedWorkflows) {
-    if (wf.primary != null) {
-      best = wf
-      break
+    if (wf.primary == null) {
+      continue
     }
+    best = wf
+    break
   }
   const primary = best != null ? best.primary : null
   let setup: string[] = []
@@ -1135,7 +1145,10 @@ function renderCloudCiSkill(profile: CloudCiProfile, target: string | null = nul
 function finishedSkill(path: string, status: "loaded" | "generated" | "stale", profile: CloudCiProfile, digest: string, rawText: string | null, changedSources: string[], saveNow: bool): ProjectCiSkillResult uses files, shell, clock, random fails CloudCiFailed | durablePublish.DurablePublishError {
   const skillText = renderCloudCiSkill(profile)
   const save = () => {
-    if (rawText != null) fileStore.publishAtomicSync(path, rawText, { mode: 0o644 })
+    if (rawText == null) {
+      return
+    }
+    fileStore.publishAtomicSync(path, rawText, { mode: 0o644 })
   }
   if (saveNow && status != "loaded") save()
   return { status, needsApproval: status != "loaded", path, profile, digest, summary: formatSummary(profile, status, changedSources), skillText, skillTokens: roughTokenEstimation.roughTokenCountEstimation(skillText, roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN), hasCommand: profile.command != null, sourcesRead: Object.keys(profile.sources), changedSources, save }

@@ -196,9 +196,10 @@ function markOpenrouterKeyRefused(key: ResolvedKey, status: int, message: string
 
 function forgetOpenrouterKeyRefusal() uses files, shell {
   const file = readAuthFile()
-  if (file.refused != null) {
-    writeAuthFile({ ...file, refused: null })
+  if (file.refused == null) {
+    return
   }
+  writeAuthFile({ ...file, refused: null })
 }
 
 function clearOpenrouterKeyRefusal(key: ResolvedKey | null) uses files, shell {

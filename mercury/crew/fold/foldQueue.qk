@@ -1038,9 +1038,10 @@ function foldRecover(from: string): foldContracts.FoldVerdict[] uses files, shel
       break
     }
     const verdict = recoverHead(store, lane, {})
-    if (verdict != null) {
-      verdicts.push(verdict)
+    if (verdict == null) {
+      continue
     }
+    verdicts.push(verdict)
   }
   return verdicts
 }

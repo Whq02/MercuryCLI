@@ -226,9 +226,10 @@ function readLlamaGpu(binary: string): localEngineModels.EngineGpu | null uses s
 
 function resolveLlamaServer(needs: LlamaNeed[], backend: string, onAsk: ((asked: string) => void uses clock, screen) | null): LlamaResolution uses files, shell, clock, screen {
   const ask = (asked: string) => {
-    if (onAsk != null) {
-      onAsk(asked)
+    if (onAsk == null) {
+      return
     }
+    onAsk(asked)
   }
   const platform = localEngineIdentity.nodePlatform()
   const runtimes = llamaRuntimeBins()

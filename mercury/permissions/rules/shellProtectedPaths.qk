@@ -47,15 +47,17 @@ function evalCodePermission(code: string, cwd: string): permissions.PermissionRe
   const writes = inlineScripts.inlineScriptWriteSpans(code)
   for (const write of writes) {
     const runtime = runtimeProtection.runtimeWritePath(write.path, cwd, true)
-    if (runtime != null) {
-      return denyVerdict(`Changing ${write.path} is refused: ${runtime} is part of Mercury\u{2019}s running runtime.\n${spanOf(writes, write.path)}`)
+    if (runtime == null) {
+      continue
     }
+    return denyVerdict(`Changing ${write.path} is refused: ${runtime} is part of Mercury\u{2019}s running runtime.\n${spanOf(writes, write.path)}`)
   }
   for (const killCall of regex.all(KILL_CALL, code)) {
     const reason = runtimeProtection.runtimeProcessRefusal([["kill", groupOf(code, killCall, 1) ?? ""]], [])
-    if (reason != null) {
-      return denyVerdict(reason)
+    if (reason == null) {
+      continue
     }
+    return denyVerdict(reason)
   }
   const killed = selfProtection.killOfNamedPid(code)
   if (killed != null) {
@@ -65,9 +67,10 @@ function evalCodePermission(code: string, cwd: string): permissions.PermissionRe
   const literals = regex.all(QUOTED_LITERAL, normalized).map(found => groupOf(normalized, found, 2) ?? "")
   for (const target of inlineScripts.inlineScriptReads(code).concat(literals)) {
     const secret = shellWordPaths.mercurySecretPath(target, cwd)
-    if (secret != null) {
-      return denyVerdict(mercurySecretRefusal(target, secret))
+    if (secret == null) {
+      continue
     }
+    return denyVerdict(mercurySecretRefusal(target, secret))
   }
   const homes = storeHomes.mercuryHomes()
   for (const literal of literals) {
@@ -81,9 +84,10 @@ function evalCodePermission(code: string, cwd: string): permissions.PermissionRe
   }
   for (const target of inlineScripts.inlineScriptWrites(code)) {
     const credential = shellWordPaths.credentialStorePath(target, cwd, null)
-    if (credential != null) {
-      return denyVerdict(`Writing ${target} is refused: ${credential} is a protected system or credential path.`)
+    if (credential == null) {
+      continue
     }
+    return denyVerdict(`Writing ${target} is refused: ${credential} is a protected system or credential path.`)
   }
   return null
 }

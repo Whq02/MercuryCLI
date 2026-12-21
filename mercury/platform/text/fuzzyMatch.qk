@@ -114,9 +114,10 @@ function fuzzySearch(list: string[], query: string, limit: int): FuzzyResult[] {
     }
     seen.set(candidate, true)
     const score = scoreOf(candidate, needle, exactCase)
-    if (score != null) {
-      admit(shelf, candidate, score)
+    if (score == null) {
+      continue
     }
+    admit(shelf, candidate, score)
   }
   return shelf.entries.sorted((a, b) => b.score - a.score)
 }

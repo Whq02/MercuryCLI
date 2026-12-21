@@ -111,9 +111,10 @@ function underShellTemp(word: string): string[] uses files, shell {
 function storeAt(reading: string, cwd: string | null): string | null uses files, shell {
   for (const one of [reading].concat(underShellTemp(reading))) {
     const store = protectedPaths.credentialStorePath(runtimeProtection.placedUnder(one, cwd), standingCwd(cwd))
-    if (store != null) {
-      return store
+    if (store == null) {
+      continue
     }
+    return store
   }
   return null
 }
@@ -164,9 +165,10 @@ function credentialStoreBehind(path: string, cwd: string, command: string): Stor
     }
     seen.push(reading)
     const store = reading == "" ? null : storeAt(reading, cwd)
-    if (store != null) {
-      return { path: store, unknown: unknown == "\u{fffc}" ? "\$(\u{2026})" : unknown }
+    if (store == null) {
+      continue
     }
+    return { path: store, unknown: unknown == "\u{fffc}" ? "\$(\u{2026})" : unknown }
   }
   return null
 }

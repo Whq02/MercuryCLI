@@ -445,10 +445,11 @@ door function outputFile(name: string): string {
 
 door function outputAt(name: string, path: string) {
   const agent = agents.get(name)
-  if (agent != null) {
-    agents.set(name, { ...agent, output: path })
-    runnerRows.factsMoved()
+  if (agent == null) {
+    return
   }
+  agents.set(name, { ...agent, output: path })
+  runnerRows.factsMoved()
 }
 
 function linkOutput(name: string) uses files, shell, random {
@@ -851,27 +852,30 @@ door function everyAgent(): Agent[] {
 
 door function revive(name: string) {
   const agent = agents.get(name)
-  if (agent != null) {
-    agents.set(name, { ...agent, foreground: false, background: true, status: "running", stopReason: "", stoppedByUser: false })
-    runnerRows.factsMoved()
+  if (agent == null) {
+    return
   }
+  agents.set(name, { ...agent, foreground: false, background: true, status: "running", stopReason: "", stoppedByUser: false })
+  runnerRows.factsMoved()
 }
 
 door function resumedBy(name: string, toolUseId: string) {
   const agent = agents.get(name)
-  if (agent != null) {
-    agents.set(name, { ...agent, toolUseId, resumed: true, rowCallId: toolUseId != "" ? toolUseId : agent.rowCallId ?? agent.toolUseId })
-    runnerRows.factsMoved()
+  if (agent == null) {
+    return
   }
+  agents.set(name, { ...agent, toolUseId, resumed: true, rowCallId: toolUseId != "" ? toolUseId : agent.rowCallId ?? agent.toolUseId })
+  runnerRows.factsMoved()
 }
 
 door function ended(name: string, status: string) {
   messageStarts.release(name)
   const agent = agents.get(name)
-  if (agent != null) {
-    agents.set(name, { ...agent, status })
-    runnerRows.factsMoved()
+  if (agent == null) {
+    return
   }
+  agents.set(name, { ...agent, status })
+  runnerRows.factsMoved()
 }
 
 door function parentCall(seat: string): string {
@@ -948,19 +952,21 @@ door function liveAgents(): string[] {
   let out: string[] = []
   for (const name of seats.keys()) {
     const agent = agents.get(name)
-    if (agent != null) {
-      out.push(agent.id)
+    if (agent == null) {
+      continue
     }
+    out.push(agent.id)
   }
   return out
 }
 
 door function stopping(name: string, reason: string) {
   const agent = agents.get(name)
-  if (agent != null) {
-    agents.set(name, { ...agent, stopReason: reason })
-    runnerRows.factsMoved()
+  if (agent == null) {
+    return
   }
+  agents.set(name, { ...agent, stopReason: reason })
+  runnerRows.factsMoved()
 }
 
 door function settled(agentId: string, outcome: Outcome) {

@@ -1220,9 +1220,10 @@ function gitRuns(call: GitCall): string[] {
     let texts: string[] = []
     for (const name of ["-x", "--exec"]) {
       const text = words.values.get(name)
-      if (text != null) {
-        texts.push(text)
+      if (text == null) {
+        continue
       }
+      texts.push(text)
     }
     return texts
   }
@@ -2063,9 +2064,10 @@ function refusalShownBy(floor: storeHomes.ShellFloor, depth: int, mentions: bool
   }
   for (const script of shown.scripts) {
     const inner = refusalShownBy(storeHomes.shellFloor(script.text, "posix", script.here), depth + 1, mentions && script.typed, seat)
-    if (inner != null) {
-      return inner
+    if (inner == null) {
+      continue
     }
+    return inner
   }
   return null
 }

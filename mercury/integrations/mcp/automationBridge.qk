@@ -293,19 +293,20 @@ function dispatch(p: int, dispatches: peer.Dispatch[]) uses files, shell, screen
 
 door function exited(key: string, why: string) {
   const found = children.get(key)
-  if (found != null) {
-    let c: Child = found
-    if (c.closing) {
-      children.delete(key)
-    } else {
-      c.dead = true
-      c.exit = why
-      children.set(key, c)
-    }
-    for (const [id, held] of live) {
-      if (held.key == key) {
-        live.delete(id)
-      }
+  if (found == null) {
+    return
+  }
+  let c: Child = found
+  if (c.closing) {
+    children.delete(key)
+  } else {
+    c.dead = true
+    c.exit = why
+    children.set(key, c)
+  }
+  for (const [id, held] of live) {
+    if (held.key == key) {
+      live.delete(id)
     }
   }
 }
@@ -354,11 +355,12 @@ door function onRow(key: string, row: json.Value) {
 
 door function expect(key: string, id: string) {
   const found = children.get(key)
-  if (found != null) {
-    let c: Child = found
-    c.prompts.set(id, "")
-    children.set(key, c)
+  if (found == null) {
+    return
   }
+  let c: Child = found
+  c.prompts.set(id, "")
+  children.set(key, c)
 }
 
 door function outcomeOf(key: string, id: string): json.Value {
@@ -377,11 +379,12 @@ door function outcomeOf(key: string, id: string): json.Value {
 
 door function forgetPrompt(key: string, id: string) {
   const found = children.get(key)
-  if (found != null) {
-    let c: Child = found
-    c.prompts.delete(id)
-    children.set(key, c)
+  if (found == null) {
+    return
   }
+  let c: Child = found
+  c.prompts.delete(id)
+  children.set(key, c)
 }
 
 function request(key: string, method: string, params: json.Value) : json.Value uses clock fails Failed {
@@ -665,11 +668,12 @@ door function takeTurn(id: string): Live | null {
 
 door function settleTurn(id: string) {
   const held = live.get(id)
-  if (held != null) {
-    let idle = held
-    idle.busy = false
-    live.set(id, idle)
+  if (held == null) {
+    return
   }
+  let idle = held
+  idle.busy = false
+  live.set(id, idle)
 }
 
 function run(o: Options, reach: automationAccess.Reach, input: Map<string, json.Value>, call: string): json.Value uses files, shell, screen, network, clock, random, secrets fails Failed | automationAccess.Refusal {

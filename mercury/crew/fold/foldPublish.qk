@@ -271,9 +271,10 @@ function namedEntries(stderr: string): string[] {
   let named: string[] = []
   for (const found of regex.all(NAMED_ENTRY, stderr)) {
     const entry = regex.group(found, stderr, 1)
-    if (entry != null) {
-      named.push(entry)
+    if (entry == null) {
+      continue
     }
+    named.push(entry)
   }
   return named
 }

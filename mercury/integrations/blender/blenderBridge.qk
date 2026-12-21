@@ -104,9 +104,10 @@ function shut(mut c: Client) uses network {
 
 function closeHeld() uses network {
   let c = clientDropped()
-  if (c != null) {
-    shut(c)
+  if (c == null) {
+    return
   }
+  shut(c)
 }
 
 function client(): Client | null uses files, shell, network, clock, random, screen {

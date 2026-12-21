@@ -2,9 +2,10 @@ function countGeminiDocuments(model: string, documents: dialog.Part[]): document
   let files: string[] = []
   for (const document of documents) {
     const data = pdfBlock.pdfBlockData(document)
-    if (data != null) {
-      files.push(data)
+    if (data == null) {
+      continue
     }
+    files.push(data)
   }
   if (files.length < documents.length) {
     return documentCount.uncounted("Mercury asks Gemini to count a PDF alone")

@@ -95,11 +95,12 @@ door function reserve(key: string): Turn uses network {
 
 door function withdraw(key: string, ticket: int) {
   const found = lanes.get(key)
-  if (found != null) {
-    let lane = found
-    lane.waiting = lane.waiting.filter(t => t != ticket)
-    lanes.set(key, lane)
+  if (found == null) {
+    return
   }
+  let lane = found
+  lane.waiting = lane.waiting.filter(t => t != ticket)
+  lanes.set(key, lane)
 }
 
 function release(key: string, fd: int, read: tlsrecord.Keys, write: tlsrecord.Keys, idle: int) uses network {
@@ -169,24 +170,25 @@ door function expire(): Alarm uses network {
   due = 0
   for (const key of lanes.keys()) {
     const found = lanes.get(key)
-    if (found != null) {
-      let lane = found
-      let live: Socket[] = []
-      for (const socket of lane.idle) {
-        if (socket.until <= now) {
-          const fd = network.taken(socket.handle)
-          if (fd >= 0) { network.close(fd) }
-        } else {
-          live.push(socket)
-          if (due == 0 || socket.until < due) { due = socket.until }
-        }
+    if (found == null) {
+      continue
+    }
+    let lane = found
+    let live: Socket[] = []
+    for (const socket of lane.idle) {
+      if (socket.until <= now) {
+        const fd = network.taken(socket.handle)
+        if (fd >= 0) { network.close(fd) }
+      } else {
+        live.push(socket)
+        if (due == 0 || socket.until < due) { due = socket.until }
       }
-      if (live.length == 0 && lane.active == 0 && lane.waiting.length == 0) {
-        lanes.delete(key)
-      } else if (live.length != lane.idle.length) {
-        lane.idle = live
-        lanes.set(key, lane)
-      }
+    }
+    if (live.length == 0 && lane.active == 0 && lane.waiting.length == 0) {
+      lanes.delete(key)
+    } else if (live.length != lane.idle.length) {
+      lane.idle = live
+      lanes.set(key, lane)
     }
   }
   running = due != 0

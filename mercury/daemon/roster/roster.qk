@@ -676,9 +676,10 @@ door function reapSettled(keepRecent: int) {
   if (keepRecent > 0) {
     let settled: rosterTypes.WorkerHandle[] = []
     for (const h of handles.values()) {
-      if (h.entry.outcome != null) {
-        settled.push(h)
+      if (h.entry.outcome == null) {
+        continue
       }
+      settled.push(h)
     }
     if (settled.length <= keepRecent) {
       return
@@ -690,9 +691,10 @@ door function reapSettled(keepRecent: int) {
     return
   }
   for (const h of handles.values()) {
-    if (h.entry.outcome != null) {
-      handles.delete(h.entry.short)
+    if (h.entry.outcome == null) {
+      continue
     }
+    handles.delete(h.entry.short)
   }
 }
 

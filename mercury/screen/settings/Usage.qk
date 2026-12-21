@@ -121,9 +121,10 @@ function line(state: AppStateStore.AppState): string {
   const live = families(state)
   let subscriptions = 0
   for (const family of live) {
-    if (family.subscriptionLabel != null) {
-      subscriptions += 1
+    if (family.subscriptionLabel == null) {
+      continue
     }
+    subscriptions += 1
   }
   const session: usageLine.UsageSession = { model: state.model, effort: state.effort, localServer: live.find(family => family.id == "local")?.localServer ?? null }
   const sessionFamily = routeLaw.declaredRouteOf(state.model)

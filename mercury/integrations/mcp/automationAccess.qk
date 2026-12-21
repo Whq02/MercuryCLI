@@ -334,9 +334,10 @@ function parseAccess(text: string): Grant[] fails Invalid {
     } else {
       for (let i = 0; i < clients.list.length; i += 1) {
         const grant = grantOf(issues, clients.list[i], ["clients", i])
-        if (grant != null) {
-          grants.push(grant)
+        if (grant == null) {
+          continue
         }
+        grants.push(grant)
       }
       if (clients.list.length < 1) {
         sizeIssue(issues, "array", false, 1, ["clients"])
@@ -357,9 +358,10 @@ function parseAccess(text: string): Grant[] fails Invalid {
       if (token != null) {
         tokens.push(token)
       }
-      if (oauth != null) {
-        ids.push(oauth.client_id)
+      if (oauth == null) {
+        continue
       }
+      ids.push(oauth.client_id)
     }
     if (shared) {
       customIssue(issues, "Each client needs its own name, token and client id", [])
@@ -412,9 +414,10 @@ function launchingSession(cwd: string): string | null uses files, shell, clock {
     let makers: sessionJobName.SessionJobMaker[] = []
     for (const job of jobs.names) {
       const maker = sessionJobName.sessionJobMaker(job)
-      if (maker != null) {
-        makers.push(maker)
+      if (maker == null) {
+        continue
       }
+      makers.push(maker)
     }
     for (const maker of makers.sorted((a, b) => b.madeAtMs - a.madeAtMs)) {
       for (const row of workers) {

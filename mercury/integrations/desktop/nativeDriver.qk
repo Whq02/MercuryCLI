@@ -389,9 +389,10 @@ function sessionsOnThisBinary(): SessionsFound uses files, shell {
   let named: string[] = []
   for (const pid of peers) {
     const session = sessions.get(pid)
-    if (session != null) {
-      named.push(`session ${session}\u{2026} (pid ${pid})`)
+    if (session == null) {
+      continue
     }
+    named.push(`session ${session}\u{2026} (pid ${pid})`)
   }
   return { read, named: named.slice(0, 3).join("; ") + (named.length > 3 ? ` and ${named.length - 3} more` : "") }
 }

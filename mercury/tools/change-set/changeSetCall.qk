@@ -175,9 +175,10 @@ function recoveryNotes(plan: changeSetContracts.ChangeSetPlan): string[] {
   let notes: string[] = []
   for (const t of plan.targets) {
     const note = t.staleRecovery
-    if (note != null) {
-      notes.push(`note: ${note}`)
+    if (note == null) {
+      continue
     }
+    notes.push(`note: ${note}`)
   }
   return notes
 }
@@ -514,9 +515,10 @@ function validateInput(input: ChangeSetTool.Input, cwd: string): resultText.Pair
       return resultText.format(changeResultWords.LOCAL, [["path", `${path}`]])
     }
     const memory = memoryFileDetection.memoryWriteRefusal(filesPath.expandPath(path, cwd))
-    if (memory != null) {
-      return resultText.data(memory)
+    if (memory == null) {
+      continue
     }
+    return resultText.data(memory)
   }
   const changes = input.changes
   const hasChanges = changes != null && changes.length > 0

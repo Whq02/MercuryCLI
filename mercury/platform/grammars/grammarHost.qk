@@ -45,9 +45,10 @@ door function checkout(engine: grammarFacility.LoadedEngine, confined: bool): Wo
 door function release(worker: Worker) uses shell, network {
   let spare = idle
   idle = worker
-  if (spare != null) {
-    rpcChild.close(spare.channel)
+  if (spare == null) {
+    return
   }
+  rpcChild.close(spare.channel)
 }
 
 door function warmingNow(): bool {

@@ -395,11 +395,12 @@ function runnerNoMatchWords(runner: pythonTests.RunnerFramework, out: string): s
   let words: string[] = []
   for (const re of noMatchPatterns(runner)) {
     const m = regex.find(re, out, 0)
-    if (m != null) {
-      const said = out.slice(m.start, m.end).trim()
-      if (!words.includes(said)) {
-        words.push(said)
-      }
+    if (m == null) {
+      continue
+    }
+    const said = out.slice(m.start, m.end).trim()
+    if (!words.includes(said)) {
+      words.push(said)
     }
   }
   return words.length == 0 ? null : words.slice(0, 2).join(pythonTests.JOINER)
@@ -547,9 +548,10 @@ function nodeTestCases(out: string, root: string): pythonTests.TestCaseResult[] 
     let values: string[] = []
     for (const key of ["actual", "expected"]) {
       const said = fields.get(key)
-      if (said != null) {
-        values.push(`${key}: ${failureMessage(said).slice(0, 70)}`)
+      if (said == null) {
+        continue
       }
+      values.push(`${key}: ${failureMessage(said).slice(0, 70)}`)
     }
     const message = failureMessage([(error[0] ?? "").slice(0, values.length > 0 ? 100 : 300), ...values, ...error.slice(1), ...(fields.get("diff") ?? [])])
     if (message != "") {
@@ -602,20 +604,21 @@ function goCases(out: string): pythonTests.TestCaseResult[] {
     const until = Math.min(i + 10, lines.length)
     for (let j = i + 1; j < until; j += 1) {
       const loc = regex.find(GO_LOCATION_ROW, lines[j], 0)
-      if (loc != null) {
-        row.file = grouped(loc, lines[j], 1)
-        row.line = int(grouped(loc, lines[j], 2))
-        let detail = [grouped(loc, lines[j], 3)]
-        while (j + 1 < lines.length && regex.test(GO_DETAIL_ROW, lines[j + 1]) && !regex.test(GO_RUN_ROW, lines[j + 1])) {
-          j += 1
-          detail.push(lines[j])
-        }
-        const message = failureMessage(detail)
-        if (message != "") {
-          row.message = message
-        }
-        break
+      if (loc == null) {
+        continue
       }
+      row.file = grouped(loc, lines[j], 1)
+      row.line = int(grouped(loc, lines[j], 2))
+      let detail = [grouped(loc, lines[j], 3)]
+      while (j + 1 < lines.length && regex.test(GO_DETAIL_ROW, lines[j + 1]) && !regex.test(GO_RUN_ROW, lines[j + 1])) {
+        j += 1
+        detail.push(lines[j])
+      }
+      const message = failureMessage(detail)
+      if (message != "") {
+        row.message = message
+      }
+      break
     }
     if (cases.length < CASE_PARSE_CAP) {
       cases.push(row)

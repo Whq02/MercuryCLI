@@ -109,9 +109,10 @@ function declinedByDefaultChar(kb: ExtensionsBindings): Map<string, string> {
       continue
     }
     const line = kb.declined.find(l => l.startsWith(pair[0]))
-    if (line != null) {
-      map.set(pair[1], line)
+    if (line == null) {
+      continue
     }
+    map.set(pair[1], line)
   }
   return map
 }

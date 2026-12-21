@@ -84,7 +84,10 @@ function extend(path: string, start: int, end: int, mut fold: transcriptsFold.Fo
     if (chunk.refusal != "" || chunk.invalid.length > 0 || chunk.malformed.length > 0) rows = null
     for (const entry of chunk.entries) {
       transcriptsFold.step(fold, entry)
-      if (rows != null) daemonTranscript.factsStep(rows, entry)
+      if (rows == null) {
+        continue
+      }
+      daemonTranscript.factsStep(rows, entry)
     }
     rest = rest.slice(next)
   }

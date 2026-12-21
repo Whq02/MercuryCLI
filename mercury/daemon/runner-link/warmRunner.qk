@@ -32,9 +32,10 @@ door function dropEntry(workspaceId: string): WarmRunnerEntry | null {
 
 door function keptNow(workspaceId: string, now: int) {
   const entry = pool.get(workspaceId)
-  if (entry != null) {
-    pool.set(workspaceId, { ...entry, lastKeptAt: now })
+  if (entry == null) {
+    return
   }
+  pool.set(workspaceId, { ...entry, lastKeptAt: now })
 }
 
 door function poolNow(): WarmRunnerEntry[] {

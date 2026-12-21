@@ -144,13 +144,14 @@ door function takeAnswer(conn: int, id: int): json.Value | null {
 
 door function requestDropped(conn: int, id: int) {
   const found = conns.get(conn)
-  if (found != null) {
-    const waiting = found.waiting.filter(each => each != id)
-    if (found.closed != null && waiting.length == 0 && found.answers.size == 0) {
-      conns.delete(conn)
-    } else {
-      conns.set(conn, { ...found, waiting })
-    }
+  if (found == null) {
+    return
+  }
+  const waiting = found.waiting.filter(each => each != id)
+  if (found.closed != null && waiting.length == 0 && found.answers.size == 0) {
+    conns.delete(conn)
+  } else {
+    conns.set(conn, { ...found, waiting })
   }
 }
 
@@ -422,9 +423,10 @@ function isDeniedByMercuryRules(rawPaths: string[], toolKind: string | null, sea
   let matchers: filesystem.RuleMatcher[] = []
   for (const family of families) {
     const matcher = filesystem.ruleMatcherFor(context, family, "deny", workingForms)
-    if (matcher != null) {
-      matchers.push(matcher)
+    if (matcher == null) {
+      continue
     }
+    matchers.push(matcher)
   }
   if (matchers.length == 0) {
     return false
@@ -508,9 +510,10 @@ door function stateOf(tid: int): AcpClientState | null {
 
 door function bound(tid: int, seatId: string, agentId: string) {
   const found = transports.get(tid)
-  if (found != null) {
-    transports.set(tid, { ...found, seatId, agentId })
+  if (found == null) {
+    return
   }
+  transports.set(tid, { ...found, seatId, agentId })
 }
 
 door function childBegun(tid: int): int {
@@ -524,9 +527,10 @@ door function childBegun(tid: int): int {
 
 door function childSet(tid: int, child: int, conn: int) {
   const found = transports.get(tid)
-  if (found != null) {
-    transports.set(tid, { ...found, child, conn, sessionId: null })
+  if (found == null) {
+    return
   }
+  transports.set(tid, { ...found, child, conn, sessionId: null })
 }
 
 door function childGone(tid: int, gen: int): bool {
@@ -547,9 +551,10 @@ door function childStopped(tid: int, gen: int) {
 
 door function sessionSet(tid: int, sessionId: string) {
   const found = transports.get(tid)
-  if (found != null) {
-    transports.set(tid, { ...found, sessionId })
+  if (found == null) {
+    return
   }
+  transports.set(tid, { ...found, sessionId })
 }
 
 door function nextEvent(tid: int): int {
@@ -572,10 +577,11 @@ door function nextAsk(tid: int): int {
 
 door function askKept(tid: int, askId: string, gen: int) {
   const found = transports.get(tid)
-  if (found != null) {
-    found.activeAsks.set(askId, gen)
-    transports.set(tid, found)
+  if (found == null) {
+    return
   }
+  found.activeAsks.set(askId, gen)
+  transports.set(tid, found)
 }
 
 door function askDropped(tid: int, askId: string): bool {
@@ -744,9 +750,10 @@ function settleTurn(tid: int, turnId: int, status: "completed" | "cancelled" | "
   }
   const reply = replyFieldsOf(state.seatId ?? state.adapterKind, turn)
   const seatId = state.seatId
-  if (seatId != null) {
-    seatBridge.seatTurnSettled(settlementOf(seatId, turn, status, stopReason, reason, reply, clock.now()))
+  if (seatId == null) {
+    return
   }
+  seatBridge.seatTurnSettled(settlementOf(seatId, turn, status, stopReason, reason, reply, clock.now()))
 }
 
 function stopChild(tid: int, child: int, conn: int, gen: int) uses files, shell, clock, random, screen fails ndjsonChild.NotExited {
@@ -880,10 +887,11 @@ function onUpdate(tid: int, child: int, gen: int, params: json.Value) uses files
   }
   const seatId = state.seatId
   const seq = nextEvent(tid)
-  if (seatId != null) {
-    seatBridge.seatEvent(seatId, { sourceEventId: `session/update-${seq}`, kind: "session/update", payload: params, atMs: clock.now() }) catch (e: files.Denied | files.NotFound) {
-      note(`[crew/acpProfile] activity not kept: ${e.kind}`)
-    }
+  if (seatId == null) {
+    return
+  }
+  seatBridge.seatEvent(seatId, { sourceEventId: `session/update-${seq}`, kind: "session/update", payload: params, atMs: clock.now() }) catch (e: files.Denied | files.NotFound) {
+    note(`[crew/acpProfile] activity not kept: ${e.kind}`)
   }
 }
 
@@ -900,10 +908,11 @@ function onChildExit(tid: int, gen: int, conn: int, code: int | null, reason: st
   }
   closeConn(conn, why)
   const seatId = before.seatId
-  if (seatId != null) {
-    seatBridge.seatLifecycle(seatId, "exited") catch (e: files.Denied | files.NotFound) {
-      note(`[crew/acpProfile] seat lifecycle not kept: ${e.kind}`)
-    }
+  if (seatId == null) {
+    return
+  }
+  seatBridge.seatLifecycle(seatId, "exited") catch (e: files.Denied | files.NotFound) {
+    note(`[crew/acpProfile] seat lifecycle not kept: ${e.kind}`)
   }
 }
 

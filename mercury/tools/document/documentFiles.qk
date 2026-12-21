@@ -64,9 +64,10 @@ function imagePaths(markdown: string): string[] {
 function documentPaths(input: documentSchema.Input, cwd: string): Paths uses files, shell fails documentSchema.DocumentError {
   let raw: string[] = []
   for (const given of [input.source, input.template]) {
-    if (given != null) {
-      raw.push(given)
+    if (given == null) {
+      continue
     }
+    raw.push(given)
   }
   raw = raw.concat(input.sources ?? [])
   for (const b of input.blocks ?? []) {
@@ -100,9 +101,10 @@ function documentPaths(input: documentSchema.Input, cwd: string): Paths uses fil
   }
   for (const file of writes) {
     const refusal = memoryFileDetection.memoryWriteRefusal(file)
-    if (refusal != null) {
-      fail documentSchema.DocumentError { message: refusal }
+    if (refusal == null) {
+      continue
     }
+    fail documentSchema.DocumentError { message: refusal }
   }
   return { reads, writes }
 }

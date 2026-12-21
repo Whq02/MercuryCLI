@@ -168,9 +168,10 @@ function fetchGeminiLiveModels(baseUrl: string, key: string): Fetched uses shell
     const parsed = wirecore.parse(answer.body)
     for (const raw of wirecore.list(parsed, "models")) {
       const model = decodeModel(raw)
-      if (model != null) {
-        models.push(model)
+      if (model == null) {
+        continue
       }
+      models.push(model)
     }
     pageToken = str(wirecore.at(parsed, "nextPageToken")) ?? ""
     if (pageToken == "") {
@@ -474,9 +475,10 @@ function geminiPlanEffortRow(model: string, effort: string | null): GeminiLiveMo
   }
   for (const suffix of geminiPlanEffortOrder(geminiPlanEffortSuffix(effort))) {
     const row = rows.find(candidate => candidate.id.toLowerCase() == `${bare}-${suffix}`)
-    if (row != null) {
-      return row
+    if (row == null) {
+      continue
     }
+    return row
   }
   return null
 }

@@ -70,9 +70,10 @@ function classifyLog(rel: string, raw: string): HarnessHomeArtifact | null {
   }
   for (const line of lines) {
     const tool = recognizeAgentCli(line)
-    if (tool != null) {
-      return { rel, artifactClass: "daemon-log", verdict: "foreign", tool, evidence: `${rel}: ${tool.displayName} daemon lines served this home \u{2014} "${truncateLine(line)}"` }
+    if (tool == null) {
+      continue
     }
+    return { rel, artifactClass: "daemon-log", verdict: "foreign", tool, evidence: `${rel}: ${tool.displayName} daemon lines served this home \u{2014} "${truncateLine(line)}"` }
   }
   if (regex.test(MERCURY_HOME_WRITER_FINGERPRINT, raw) || regex.test(MERCURY_LEGACY_LOG_GRAMMAR, raw)) {
     return { rel, artifactClass: "daemon-log", verdict: "ours", tool: null, evidence: `${rel}: Mercury fingerprint present` }
@@ -162,9 +163,10 @@ function classifyHarnessHome(home: string, expectedVersion: string | null): Harn
       continue
     }
     const verdict = classifyLog(rel, raw)
-    if (verdict != null) {
-      artifacts.push(verdict)
+    if (verdict == null) {
+      continue
     }
+    artifacts.push(verdict)
   }
   const foreignLog = artifacts.find(artifact => artifact.verdict == "foreign")
   const rosterRaw = readOptionalUtf8(harnessArtifactPath(home, HARNESS_ROSTER_REL))

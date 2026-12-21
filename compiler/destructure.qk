@@ -19,7 +19,7 @@ function each(mut t: schema.Tree): int {
   syntax.want(t, lex.OF)
   const iterable = exprparse.expr(t, 0)
   syntax.want(t, lex.RP)
-  const body = stmtparse.clause(t)
+  const body = stmtparse.early(t, stmtparse.clause(t), "continue")
   for (const item of t.nodes[body].kids) {
     items.push(item)
   }

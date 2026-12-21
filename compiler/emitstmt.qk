@@ -466,13 +466,14 @@ function attempt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.number(p, 0)
     for (const key of syntax.members(t.types[t.nodes[clause].ty])) {
       const decl = b.symbols.get(key)
-      if (decl != null) {
-        for (const arm of ast.typeDeclArms(t, decl)) {
-          ilist.load(p, shape)
-          ilist.shape(p, arm)
-          ilist.binary(p, "==")
-          ilist.binary(p, "|")
-        }
+      if (decl == null) {
+        continue
+      }
+      for (const arm of ast.typeDeclArms(t, decl)) {
+        ilist.load(p, shape)
+        ilist.shape(p, arm)
+        ilist.binary(p, "==")
+        ilist.binary(p, "|")
       }
     }
     ilist.zero(p, next)
@@ -519,13 +520,14 @@ function rescued(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.number(p, 0)
     for (const key of syntax.members(t.types[t.nodes[clause].ty])) {
       const decl = b.symbols.get(key)
-      if (decl != null) {
-        for (const arm of ast.typeDeclArms(t, decl)) {
-          ilist.load(p, shape)
-          ilist.shape(p, arm)
-          ilist.binary(p, "==")
-          ilist.binary(p, "|")
-        }
+      if (decl == null) {
+        continue
+      }
+      for (const arm of ast.typeDeclArms(t, decl)) {
+        ilist.load(p, shape)
+        ilist.shape(p, arm)
+        ilist.binary(p, "==")
+        ilist.binary(p, "|")
       }
     }
     ilist.zero(p, next)

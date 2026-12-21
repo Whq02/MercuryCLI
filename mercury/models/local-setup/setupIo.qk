@@ -12,9 +12,10 @@ function hostEnvMap(): Map<string, string> uses shell {
   let env: Map<string, string> = new Map()
   for (const name of ["PATH", "Path", "PATHEXT"]) {
     const value = shell.env(name)
-    if (value != null) {
-      env.set(name, value)
+    if (value == null) {
+      continue
     }
+    env.set(name, value)
   }
   return env
 }

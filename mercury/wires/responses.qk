@@ -413,7 +413,10 @@ function output(callId: string, references: string[], available: Map<string, dia
   let selected: dialog.Tool[] = []
   for (const name of references) {
     const tool = available.get(name)
-    if (tool != null) selected.push(tool)
+    if (tool == null) {
+      continue
+    }
+    selected.push(tool)
   }
   return `{"type":"tool_search_output","execution":"client","call_id":${wirecore.quote(callId)},"status":"completed","tools":[${declarations(selected, true, false)}]}`
 }

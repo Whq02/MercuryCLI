@@ -175,9 +175,10 @@ function syncDeliverablesFromTasks(owner: string) uses files, shell, clock, rand
     }
   }
   const after = getRunSnapshot(owner)
-  if (after != null) {
-    noteRunEvents(owner, droppedEvents(after, listed, clock.now()))
+  if (after == null) {
+    return
   }
+  noteRunEvents(owner, droppedEvents(after, listed, clock.now()))
 }
 
 function syncVerification(owner: string, cwd: string): verificationState.VerificationSnapshot | null uses files, shell, clock, random, screen {

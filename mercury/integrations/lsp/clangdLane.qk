@@ -41,9 +41,10 @@ function findOnPath(names: string[]): string uses files, shell {
   const path = shell.env("PATH") ?? ""
   for (const name of names) {
     const found = programs.resolveProgramInPath(name, path, files.system())
-    if (found != null) {
-      return found
+    if (found == null) {
+      continue
     }
+    return found
   }
   return ""
 }

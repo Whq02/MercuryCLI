@@ -193,9 +193,10 @@ function editsIssue(path: string, v: json.Value): Issue | null {
   }
   for (let i = 0; i < v.length; i += 1) {
     const issue = textEditIssue(at(path, String(i)), v[i])
-    if (issue != null) {
-      return issue
+    if (issue == null) {
+      continue
     }
+    return issue
   }
   return null
 }
@@ -217,9 +218,10 @@ function renameEditIssue(edit: json.Value): Issue | null uses files {
         return { path: at("changes", uri), message: prompts.LSP_ZOD_INVALID_URI }
       }
       const issue = editsIssue(at("changes", uri), edits)
-      if (issue != null) {
-        return issue
+      if (issue == null) {
+        continue
       }
+      return issue
     }
   }
   if (edit.has("documentChanges")) {
@@ -243,9 +245,10 @@ function renameEditIssue(edit: json.Value): Issue | null uses files {
         return { path: at(at(path, "textDocument"), "uri"), message: prompts.LSP_ZOD_INVALID_URI }
       }
       const issue = editsIssue(at(path, "edits"), wirecore.at(entry, "edits"))
-      if (issue != null) {
-        return issue
+      if (issue == null) {
+        continue
       }
+      return issue
     }
   }
   return null

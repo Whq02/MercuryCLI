@@ -80,9 +80,10 @@ function loadOptionValues(id: string, schema: Map<string, json.Value>) : Map<str
   const stored = extensionBlocklist.at(settings.getInitialSettings(), ["extensions", "options", id])
   if (stored != null && stored.kind == "map") {
     for (const [key, value] of stored.map) {
-      if (value != null) {
-        values.set(key, value)
+      if (value == null) {
+        continue
       }
+      values.set(key, value)
     }
   }
   for (const [key, value] of storedExtensionSecrets(id)) {

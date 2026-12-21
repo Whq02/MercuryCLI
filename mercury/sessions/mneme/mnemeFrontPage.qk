@@ -26,9 +26,10 @@ function pinnedView(pins: mnemeUsage.PinRecord[], live: Map<int, Loaded>): Loade
   let out: Loaded[] = []
   for (const pin of present) {
     const row = live.get(pin.seq)
-    if (row != null) {
-      out.push({ pin, entry: row.entry, slug: row.slug })
+    if (row == null) {
+      continue
     }
+    out.push({ pin, entry: row.entry, slug: row.slug })
   }
   return out
 }

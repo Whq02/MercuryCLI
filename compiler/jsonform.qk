@@ -295,9 +295,10 @@ function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string):
   }
   for (let id = first; id < t.nodes.length; id += 1) {
     const real = t.nodes[id].tag == tag.TYPE_NAME ? m.holders.get(t.nodes[id].text) : null
-    if (real != null) {
-      t.nodes[id].text = real
+    if (real == null) {
+      continue
     }
+    t.nodes[id].text = real
   }
   bindings.note(t, b)
   bindings.declare(t, b, key, t.roots[roots])

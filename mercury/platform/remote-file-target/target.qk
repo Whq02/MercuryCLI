@@ -459,9 +459,10 @@ function remoteRuleCandidates(path: string, behavior: string): string[] | null {
     if (port != null) {
       authorities.push(spelledAuthority(host, null, port))
     }
-    if (user != null && port != null) {
-      authorities.push(spelledAuthority(host, user, port))
+    if (user == null || port == null) {
+      continue
     }
+    authorities.push(spelledAuthority(host, user, port))
   }
   const forms = rulePathForms(target, behavior)
   let out: string[] = []

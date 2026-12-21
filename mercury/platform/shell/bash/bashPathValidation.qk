@@ -1435,9 +1435,10 @@ function envFileBeneath(command: string, args: string[], roots: string[], contex
         continue
       }
       const ask = filesystem.envFileReadAsk(full, context, filesystem.getResolvedWorkingDirPaths(full))
-      if (ask != null) {
-        return { behavior: "ask", message: ask.message, decisionReason: ask.decisionReason }
+      if (ask == null) {
+        continue
       }
+      return { behavior: "ask", message: ask.message, decisionReason: ask.decisionReason }
     }
   }
   return null
@@ -1669,9 +1670,10 @@ function validateInputRedirections(targets: string[], cwd: string, context: perm
       return blockedAsk(readAskMessage(check), check, suggestionsFor(check.resolvedPath, "read"))
     }
     const envAsk = filesystem.envFileReadAsk(check.resolvedPath, context, filesystem.getResolvedWorkingDirPaths(check.resolvedPath))
-    if (envAsk != null) {
-      return { behavior: "ask", message: envAsk.message, decisionReason: envAsk.decisionReason }
+    if (envAsk == null) {
+      continue
     }
+    return { behavior: "ask", message: envAsk.message, decisionReason: envAsk.decisionReason }
   }
   return { behavior: "passthrough", message: "All input redirect targets are readable." }
 }

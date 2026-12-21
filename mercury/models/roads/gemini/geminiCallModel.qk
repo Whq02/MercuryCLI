@@ -264,9 +264,10 @@ function observed(target: route.Target, reply: dialog.Reply) uses files, shell, 
     return
   }
   const facts = geminiAccounts.geminiPlanFacts()
-  if (facts != null) {
-    servedBy(facts.projectId, reply.via ?? 0)
+  if (facts == null) {
+    return
   }
+  servedBy(facts.projectId, reply.via ?? 0)
 }
 
 type PlanState = { attempt: int, attempts: string[], started: int, plainTools: bool }

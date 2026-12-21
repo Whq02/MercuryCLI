@@ -271,9 +271,10 @@ function merge(mut b: Bridge, from: Bridge) {
   b.reads += from.reads
   b.readsFailed += from.readsFailed
   b.samples.push(...from.samples)
-  if (from.screenshot != null) {
-    b.screenshot = from.screenshot
+  if (from.screenshot == null) {
+    return
   }
+  b.screenshot = from.screenshot
 }
 
 function serve(mut b: Bridge, kind: string, payload: json.Value): string uses files, shell, screen, network, clock, random, secrets {

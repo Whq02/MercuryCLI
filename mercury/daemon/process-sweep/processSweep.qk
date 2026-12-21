@@ -363,9 +363,10 @@ function recordedPidsOf(records: ProcessSweepRecords): int[] {
       pids.push(plane.daemon.pid)
     }
     for (const runner of planeRunners(plane)) {
-      if (runner.pid != null) {
-        pids.push(runner.pid)
+      if (runner.pid == null) {
+        continue
       }
+      pids.push(runner.pid)
     }
   }
   for (const registration of records.registrations ?? []) {
@@ -458,26 +459,27 @@ function composeProcessSweepFacts(table: ProcessSweepTable, records: ProcessSwee
         break
       }
       const runner = planeRunners(plane).find(candidate => candidate.pid == row.pid)
-      if (runner != null) {
-        const binding = tokenBinding(runner.procStart, observation.startToken)
-        if (binding == "stranger") {
-          continue
-        }
-        bound = true
-        const ended = runner.endedAt ?? runner.stoppedAt
-        const work: ProcessSweepRead = ended != null || runner.warm ? false : runner.activity == null ? null : runner.activity == "working"
-        const liveness: ProcessSweepLiveness = {
-          terminal: records.platform != "win32" ? terminalRead : false,
-          registration: runner.warm ? true : ended == null,
-          owner: runner.warm ? false : seatHolderAlive(runner, observations),
-          session: runner.warm ? false : ended == null,
-          work,
-          schedules: runner.schedules > 0,
-          persistence: runner.warm,
-        }
-        facts.push(base("runner", null, binding == "bound" ? !strangerExe : null, binding == "bound" ? true : null, liveness, ended == null ? null : "session-ended", ended == null ? null : drainElapsed(ended)))
-        break
+      if (runner == null) {
+        continue
       }
+      const binding = tokenBinding(runner.procStart, observation.startToken)
+      if (binding == "stranger") {
+        continue
+      }
+      bound = true
+      const ended = runner.endedAt ?? runner.stoppedAt
+      const work: ProcessSweepRead = ended != null || runner.warm ? false : runner.activity == null ? null : runner.activity == "working"
+      const liveness: ProcessSweepLiveness = {
+        terminal: records.platform != "win32" ? terminalRead : false,
+        registration: runner.warm ? true : ended == null,
+        owner: runner.warm ? false : seatHolderAlive(runner, observations),
+        session: runner.warm ? false : ended == null,
+        work,
+        schedules: runner.schedules > 0,
+        persistence: runner.warm,
+      }
+      facts.push(base("runner", null, binding == "bound" ? !strangerExe : null, binding == "bound" ? true : null, liveness, ended == null ? null : "session-ended", ended == null ? null : drainElapsed(ended)))
+      break
     }
     if (bound) {
       continue

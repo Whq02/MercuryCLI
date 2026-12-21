@@ -40,9 +40,10 @@ function objectSchemaOf(schema: json.Value): json.Value {
   }
   for (const branch of wirecore.list(schema, "anyOf").concat(wirecore.list(schema, "oneOf")).concat(wirecore.list(schema, "allOf"))) {
     const found = objectSchemaOf(branch)
-    if (wirecore.at(found, "properties") != null) {
-      return found
+    if (wirecore.at(found, "properties") == null) {
+      continue
     }
+    return found
   }
   return schema
 }

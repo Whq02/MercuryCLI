@@ -69,9 +69,10 @@ function matchBlock(candidates: (string | null)[]): BlockMatch | null uses files
     }
     wanted.push(normalise(candidate))
     const host = hostOf(candidate)
-    if (host != null) {
-      wanted.push(host)
+    if (host == null) {
+      continue
     }
+    wanted.push(host)
   }
   if (wanted.length == 0) {
     return null

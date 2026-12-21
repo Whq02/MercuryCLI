@@ -207,9 +207,10 @@ function projectRootOf(acting: leaseHolders.Acting): string uses files, shell, c
 
 function noticed(mut value: Map<string, json.Value>, root: string, holder: leaseHolders.LeaseHolder) uses files {
   const notice = leaseGate.leaseNoticeFor(root, holder)
-  if (notice != null) {
-    value.set("notice", notice)
+  if (notice == null) {
+    return
   }
+  value.set("notice", notice)
 }
 
 function leaseTake(given: json.Value, acting: leaseHolders.Acting): json.Value uses files, shell, clock, random, screen fails leaseStore.LeaseError {

@@ -245,9 +245,10 @@ door function keepClean(clean: bool) {
 
 function faulted(key: string, fault: string) uses files, shell, clock, random, screen {
   const notice = failed(key, clock.now(), fault)
-  if (notice != null) {
-    debugLog.logForDebugging(`[git] ${notice}`, "warn")
+  if (notice == null) {
+    return
   }
+  debugLog.logForDebugging(`[git] ${notice}`, "warn")
 }
 
 function readUpstream(cwd: string): UpstreamFact uses files, shell, clock, random, screen {

@@ -181,9 +181,10 @@ function refreshMdmSettings(): Tiers uses files, shell {
 
 function recordProbe() uses files, shell, clock {
   const present = presence()
-  if (present != null) {
-    probeMemo.recordMdmProbeOutcome(present)
+  if (present == null) {
+    return
   }
+  probeMemo.recordMdmProbeOutcome(present)
 }
 
 function loadInBackground(): int uses files, shell, clock {

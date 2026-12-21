@@ -927,9 +927,10 @@ function spread(mut run: Run, mut re: regexscan.Scanner, ready: Ready, from: int
       }
       at = found[s].ends[k]
       const counts = found[s].counts.get(shares[s].paths[k])
-      if (counts != null) {
-        run.counts.set(shares[s].paths[k], counts)
+      if (counts == null) {
+        continue
       }
+      run.counts.set(shares[s].paths[k], counts)
     }
   }
 }

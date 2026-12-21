@@ -575,11 +575,12 @@ door function noticed(level: "warning" | "error", text: string, code: string, no
   }
   const f = flight
   emitRow(rows, project.stamp(project.noticeRow(scopeOf(session, f == null ? 0 : f.turn), level, text, code), now))
-  if (f != null) {
-    let g: Flight = f
-    g.notices.push({ kind: "map", map: { level: { kind: "string", string: level }, text: { kind: "string", string: text } } })
-    flight = g
+  if (f == null) {
+    return
   }
+  let g: Flight = f
+  g.notices.push({ kind: "map", map: { level: { kind: "string", string: level }, text: { kind: "string", string: text } } })
+  flight = g
 }
 
 door function recovered(kind: vocabulary.RecoveryKind) {

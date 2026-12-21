@@ -72,16 +72,18 @@ door function stateOf(aid: int): ClientState | null {
 
 door function connSet(aid: int, conn: int) {
   const found = clients.get(aid)
-  if (found != null) {
-    clients.set(aid, { ...found, conn })
+  if (found == null) {
+    return
   }
+  clients.set(aid, { ...found, conn })
 }
 
 door function markedExited(aid: int) {
   const found = clients.get(aid)
-  if (found != null) {
-    clients.set(aid, { ...found, exited: true })
+  if (found == null) {
+    return
   }
+  clients.set(aid, { ...found, exited: true })
 }
 
 door function sessionAdded(aid: int, sessionId: string) {
@@ -93,21 +95,23 @@ door function sessionAdded(aid: int, sessionId: string) {
 
 door function sessionDropped(aid: int, sessionId: string) {
   const found = clients.get(aid)
-  if (found != null) {
-    clients.set(aid, { ...found, sessions: found.sessions.filter(each => each != sessionId) })
+  if (found == null) {
+    return
   }
+  clients.set(aid, { ...found, sessions: found.sessions.filter(each => each != sessionId) })
 }
 
 door function turnTextSet(aid: int, sessionId: string, text: string | null) {
   const found = clients.get(aid)
-  if (found != null) {
-    if (text == null) {
-      found.turnText.delete(sessionId)
-    } else {
-      found.turnText.set(sessionId, text)
-    }
-    clients.set(aid, found)
+  if (found == null) {
+    return
   }
+  if (text == null) {
+    found.turnText.delete(sessionId)
+  } else {
+    found.turnText.set(sessionId, text)
+  }
+  clients.set(aid, found)
 }
 
 door function askOpened(aid: int, sessionId: string): int {
@@ -123,10 +127,11 @@ door function askOpened(aid: int, sessionId: string): int {
 
 door function askClosed(aid: int, sessionId: string, ask: int) {
   const found = clients.get(aid)
-  if (found != null) {
-    found.asks.set(sessionId, (found.asks.get(sessionId) ?? []).filter(each => each != ask))
-    clients.set(aid, found)
+  if (found == null) {
+    return
   }
+  found.asks.set(sessionId, (found.asks.get(sessionId) ?? []).filter(each => each != ask))
+  clients.set(aid, found)
 }
 
 door function abortAsks(aid: int, sessionId: string | null) {
@@ -211,9 +216,10 @@ function matchAgyChoice(word: string, choices: AgyChoice[]): ChoiceMatch {
 
 function refuseWhenSuspended() uses files, shell fails agyFailures.AgyFailureError {
   const held = agyFailures.agySuspension()
-  if (held != null) {
-    fail agyFailures.AgyFailureError { failure: held }
+  if (held == null) {
+    return
   }
+  fail agyFailures.AgyFailureError { failure: held }
 }
 
 function noted(failure: agyFailures.AgyFailure) uses files, shell, clock, random, screen {
@@ -273,9 +279,10 @@ function exitedNow(aid: int, code: int | null, reason: string | null) uses files
   abortAsks(aid, null)
   acpProfile.closeConn(state.conn, reason ?? `agy exited (code ${code == null ? "null" : `${code}`})`)
   const onExit = state.onExit
-  if (onExit != null) {
-    onExit(code, reason)
+  if (onExit == null) {
+    return
   }
+  onExit(code, reason)
 }
 
 function requestHandler(aid: int): acpProfile.IncomingHandler {

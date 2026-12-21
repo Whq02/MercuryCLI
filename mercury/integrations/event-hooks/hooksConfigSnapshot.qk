@@ -32,9 +32,10 @@ function stampNow(): string uses files, shell {
   let watched: string[] = [managedPath.getManagedSettingsDropInDir()]
   for (const source of settingSources.getLaunchSettingSources()) {
     const path = settings.getSettingsFilePathForSource(source)
-    if (path != null) {
-      watched.push(path)
+    if (path == null) {
+      continue
     }
+    watched.push(path)
   }
   for (const path of watched) {
     try {

@@ -103,9 +103,10 @@ function load(here: string, sources: diffSources.WorkspaceDiffSource[]): Loaded[
   let loaded: Loaded[] = []
   for (const source of sources) {
     const spec = diffSources.sourceGitSpec(source)
-    if (spec != null) {
-      loaded.push({ key: diffSources.sourceKey(source), data: useDiffData.useDiffData(spec, here) })
+    if (spec == null) {
+      continue
     }
+    loaded.push({ key: diffSources.sourceKey(source), data: useDiffData.useDiffData(spec, here) })
   }
   return loaded
 }

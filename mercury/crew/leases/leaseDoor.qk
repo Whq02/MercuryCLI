@@ -20,10 +20,11 @@ function began(agentId: string) uses files, shell, clock, random {
 
 function finished(agentId: string, cut: bool) uses files, shell, clock, random, screen {
   const run = runOf(agentId)
-  if (run != null) {
-    leaseStore.finishCrewmateProjectLeases(agentId, run, cut)
-    released(agentId, run)
+  if (run == null) {
+    return
   }
+  leaseStore.finishCrewmateProjectLeases(agentId, run, cut)
+  released(agentId, run)
 }
 
 function takeLaunchLeases(agentId: string, root: string, leases: string[] | null, strictLeases: bool | null, seat: string, untilSettled: bool): string uses files, shell, clock, random, screen {

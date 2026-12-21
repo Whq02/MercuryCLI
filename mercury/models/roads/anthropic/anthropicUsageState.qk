@@ -187,11 +187,12 @@ door function wantsProfile(): bool {
 door function profileRead(text: string) {
   profiled = true
   const profile = wirecore.parse(text)
-  if (profile != null) {
-    email = wirecore.text(wirecore.at(profile, "account"), "email")
-    const kind = wirecore.text(wirecore.at(profile, "organization"), "organization_type")
-    plan = kind == "claude_max" ? "max" : kind == "claude_pro" ? "pro" : kind == "claude_enterprise" ? "enterprise" : kind == "claude_team" ? "team" : ""
+  if (profile == null) {
+    return
   }
+  email = wirecore.text(wirecore.at(profile, "account"), "email")
+  const kind = wirecore.text(wirecore.at(profile, "organization"), "organization_type")
+  plan = kind == "claude_max" ? "max" : kind == "claude_pro" ? "pro" : kind == "claude_enterprise" ? "enterprise" : kind == "claude_team" ? "team" : ""
 }
 
 type UsageReaderEpisode = { kind: string, status?: int, host: string, detail: string, failedAtMs: int, retryAfterMs?: int, recoveredAtMs?: int }

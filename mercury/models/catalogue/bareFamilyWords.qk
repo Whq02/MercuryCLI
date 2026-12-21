@@ -62,9 +62,10 @@ function pinnedDefault(word: BareFamilyWord): BareFamilyWordRow | null uses file
     case "zai":
       for (const id of glmPins.GLM_STATIC_FLOOR_IDS) {
         const pin = glmPins.glmDisplayPin(id)
-        if (pin != null) {
-          return rowOf(pin.id, pin.displayName)
+        if (pin == null) {
+          continue
         }
+        return rowOf(pin.id, pin.displayName)
       }
       return null
     case "moonshot": {

@@ -150,7 +150,7 @@ function functionDecl(mut t: schema.Tree): int {
   const vowed = found.length > 0
   const skimmed = t.skimming && typeParams.length == 0 && !vowed
   const open = t.cursor
-  children[3] = skimmed ? skip(t) : stmtparse.block(t)
+  children[3] = skimmed ? skip(t) : stmtparse.routine(t)
   if (vowed && t.error == "") {
     vows.bind(t, at, children[3], result, found)
   }
@@ -562,7 +562,7 @@ function close(mut t: schema.Tree) {
 function skip(mut t: schema.Tree): int {
   const close = lexer.match(t, t.cursor)
   if (close < 0) {
-    return stmtparse.block(t)
+    return stmtparse.routine(t)
   }
   syntax.advance(t, close + 1 - t.cursor)
   return -1

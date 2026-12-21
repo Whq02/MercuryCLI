@@ -341,9 +341,10 @@ function resolveCrashTranscript(report: CrashReportSummary, opts: CrashTranscrip
       const registryDirs = registered.cwd != null ? projectDirsOf(registered.cwd, opts) : dirs
       for (const dir of registryDirs.concat(dirs)) {
         const path = transcriptIfPresent(dir, registeredId)
-        if (path != null) {
-          return { sessionId: registeredId, transcriptPath: path, road: "registry" }
+        if (path == null) {
+          continue
         }
+        return { sessionId: registeredId, transcriptPath: path, road: "registry" }
       }
     }
   }

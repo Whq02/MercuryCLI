@@ -34,9 +34,10 @@ door function heard(current: Map<string, int>) {
   let next: Map<string, int> = new Map()
   for (const key of current.keys()) {
     const until = missedUntil.get(key)
-    if (until != null) {
-      next.set(key, until)
+    if (until == null) {
+      continue
     }
+    next.set(key, until)
   }
   missedUntil = next
 }

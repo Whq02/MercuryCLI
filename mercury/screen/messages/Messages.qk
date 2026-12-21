@@ -434,7 +434,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             for (const id of wirecore.list(fields, "boardEventIds")) {
               if ((id == null || id.kind != "string")) continue
               const post = byEvent.get(id.string)
-              if (post != null) showPost(w, post, post.at)
+              if (post == null) {
+                continue
+              }
+              showPost(w, post, post.at)
             }
             const queued = AttachmentMessage.queuedPrompt(fields, verbose)
             const waking = part.text.startsWith(text.TASK_NOTICE_OPENING)

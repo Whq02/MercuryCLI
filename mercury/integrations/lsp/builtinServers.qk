@@ -199,9 +199,10 @@ function operatorEnvServers(): Named[] uses shell {
   let out: Named[] = []
   for (const [name, given] of parsed) {
     const config = lspTypes.readConfig(given, "mercury-env")
-    if (config != null) {
-      out.push({ name: `env:${name}`, config })
+    if (config == null) {
+      continue
     }
+    out.push({ name: `env:${name}`, config })
   }
   return out
 }

@@ -35,9 +35,10 @@ function parsePidColumn(text: string): Map<int, string> {
   let out: Map<int, string> = new Map()
   for (const line of text.split("\n")) {
     const m = regex.find(PID_COLUMN, line, 0)
-    if (m != null) {
-      out.set(parseInt(regex.group(m, line, 1) ?? "") ?? 0, (regex.group(m, line, 2) ?? "").trim())
+    if (m == null) {
+      continue
     }
+    out.set(parseInt(regex.group(m, line, 1) ?? "") ?? 0, (regex.group(m, line, 2) ?? "").trim())
   }
   return out
 }
@@ -105,9 +106,10 @@ function collectPosixProcessTable(waitMs: int, recordedPids: int[], nowMs: int):
         const commandName = names.get(row.process.pid) ?? ""
         table.observations[i].process.exe = linux ? linuxExecutableName(row.process.pid, row.process.args, commandName) : commandName
         const terminal = row.process.terminal
-        if (terminal != null) {
-          table.observations[i].terminalAlive = probePosixTerminal(terminal, row.process.pid, table.observations, nowMs)
+        if (terminal == null) {
+          continue
         }
+        table.observations[i].terminalAlive = probePosixTerminal(terminal, row.process.pid, table.observations, nowMs)
       }
     }
     return table

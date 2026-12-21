@@ -428,9 +428,10 @@ door function keptInStore(id: string, key: string): string uses secrets, files, 
 
 door function shadowOf(names: string[]): string uses secrets {
   for (const name of names) {
-    if (secrets.env(name) != null) {
-      return name
+    if (secrets.env(name) == null) {
+      continue
     }
+    return name
   }
   return ""
 }

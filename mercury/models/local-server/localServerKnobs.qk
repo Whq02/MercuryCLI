@@ -81,9 +81,10 @@ function settingsAsEnv(settings: LocalServerSettings): Map<string, string> {
   let env: Map<string, string> = new Map()
   for (const knob of LOCAL_SERVER_KNOBS) {
     const value = settingOf(settings, knob.id)
-    if (value != null) {
-      env.set(knob.envName, value)
+    if (value == null) {
+      continue
     }
+    env.set(knob.envName, value)
   }
   return env
 }

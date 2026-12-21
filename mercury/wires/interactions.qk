@@ -135,10 +135,11 @@ function body(r: dialog.Request): string {
       tools.push("{\"type\":\"tool_search\"}")
       for (const name of [...deferredNames].sorted()) {
         const tool = r.tools.find(each => each.name == name)
-        if (tool != null) {
-          const hint = searchHint(tool.searchHint ?? "")
-          tools.push(`${declared(tool, sorted)},"defer_loading":true${hint == "" ? "" : `,"short_description":${json.stringify(hint)}`}}`)
+        if (tool == null) {
+          continue
         }
+        const hint = searchHint(tool.searchHint ?? "")
+        tools.push(`${declared(tool, sorted)},"defer_loading":true${hint == "" ? "" : `,"short_description":${json.stringify(hint)}`}}`)
       }
     }
     for (const tool of r.tools) {

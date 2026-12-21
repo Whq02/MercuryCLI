@@ -93,9 +93,10 @@ function mergedText(elements: desktopDriver.DesktopTreeElement[]): desktopDriver
   let frames: desktopDriver.DesktopBounds[] = []
   for (const element of elements) {
     const frame = element.frame
-    if (frame != null) {
-      frames.push(frame)
+    if (frame == null) {
+      continue
     }
+    frames.push(frame)
   }
   let merged = elements[0]
   merged.title = text

@@ -17,9 +17,10 @@ function checkoutLineEndings(repo: string): string[] uses files, shell {
   env.set("LC_ALL", "C")
   for (const name of CONFIG_FILE_ENV) {
     const value = host.get(name)
-    if (value != null) {
-      env.set(name, value)
+    if (value == null) {
+      continue
     }
+    env.set(name, value)
   }
   let settings: string[] = []
   for (const key of ["core.autocrlf", "core.eol"]) {

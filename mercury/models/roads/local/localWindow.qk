@@ -199,9 +199,10 @@ function writeLocalWindowSetting(record: localDiscovery.LocalModelRecord, settin
 
 function setLocalModelWindow(model: string, setting: LocalWindowSetting | null) uses files, shell, clock {
   const record = localCatalogue.localRecordFor(model)
-  if (record != null) {
-    writeLocalWindowSetting(record, setting)
+  if (record == null) {
+    return
   }
+  writeLocalWindowSetting(record, setting)
 }
 
 function nextLocalWindowSetting(current: LocalWindowSetting | null, direction: int): LocalWindowSetting | null {

@@ -189,9 +189,10 @@ function redirectWords(redirect: reading.Redirect): string[] {
 function walkShellCommands(states: WalkState[], visitor: (state: WalkState) => string | null uses files, shell, clock, random, screen): string | null uses files, shell, clock, random, screen {
   for (const state of states) {
     const hit = visitor(state)
-    if (hit != null) {
-      return hit
+    if (hit == null) {
+      continue
     }
+    return hit
   }
   return null
 }

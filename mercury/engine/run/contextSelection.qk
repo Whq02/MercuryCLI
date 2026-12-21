@@ -271,9 +271,10 @@ function computeRequiredClosure(view: dialog.Turn[]): Map<int, RequiredReason> {
   }
   for (const id of latestPathUse.values()) {
     const useIdx = useAt.get(id)
-    if (useIdx != null) {
-      mark(useIdx, "required:dependency")
+    if (useIdx == null) {
+      continue
     }
+    mark(useIdx, "required:dependency")
   }
   let moved = true
   while (moved) {

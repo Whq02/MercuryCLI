@@ -59,9 +59,10 @@ function proseParts(text: string, fits: (candidate: string) => bool): ProsePart[
       held = sentence
     }
     const last = held
-    if (last != null) {
-      parts.push({ text: last.text, gap: last.gap + breakAfter })
+    if (last == null) {
+      continue
     }
+    parts.push({ text: last.text, gap: last.gap + breakAfter })
   }
   return parts
 }

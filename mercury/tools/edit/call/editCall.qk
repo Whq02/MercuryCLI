@@ -433,9 +433,10 @@ function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBe
     let anchored = ""
     let qualified = false
     for (const hunk of given.hunks) {
-      if (lineAnchors.parseHashedLinesSpelling(hunk.lines) != null) {
-        qualified = true
+      if (lineAnchors.parseHashedLinesSpelling(hunk.lines) == null) {
+        continue
       }
+      qualified = true
     }
     if (qualified) {
       anchored = lineAnchors.formatFreshAnchorBlocks(lineAnchors.anchorDomainLines(updatedFile), editHunks.planApplyRegions(hunkPlan))

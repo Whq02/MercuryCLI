@@ -311,10 +311,11 @@ function reflectCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
       continue
     }
     const seq = memoryVerbs.seqOf(hit.id)
-    if (seq != null) {
-      citable.push(`seq ${seq}`)
-      sheet.push(`[seq ${seq}] ${memoryEvidence.recordGrade(hit.id, hit.signature, hit.dir)} ${hit.preview} <${hit.signature}>`)
+    if (seq == null) {
+      continue
     }
+    citable.push(`seq ${seq}`)
+    sheet.push(`[seq ${seq}] ${memoryEvidence.recordGrade(hit.id, hit.signature, hit.dir)} ${hit.preview} <${hit.signature}>`)
   }
   if (sheet.length == 0) {
     return recallOnly(use, "no citable records recalled (only topic headings matched) \u{2014} here is the raw recall", recall.hits)

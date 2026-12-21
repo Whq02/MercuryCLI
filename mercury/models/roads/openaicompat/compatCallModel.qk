@@ -133,9 +133,10 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
   }
   for (const tool of request.tools) {
     const schema = compatToolSchemas.compatToolSchemaRefusal(road.dialect, tool)
-    if (schema != null) {
-      return refused(schema, "bad_request", target)
+    if (schema == null) {
+      continue
     }
+    return refused(schema, "bad_request", target)
   }
   if (request.tools.length > 0 && compatCatalogue.cachedCompatCatalogue(road.endpoint)?.capabilities.get(road.wireId)?.tools == false) {
     return refused(compatRefusals.compatToolSupportRefusal(road.dialect, road.wireId), "bad_request", target)

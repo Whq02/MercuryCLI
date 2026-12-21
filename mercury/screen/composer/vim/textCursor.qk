@@ -689,9 +689,10 @@ door function yankPop(): Popped | null {
 
 door function updateYankLength(length: int) {
   const region = yankRegion
-  if (region != null) {
-    yankRegion = { start: region.start, length }
+  if (region == null) {
+    return
   }
+  yankRegion = { start: region.start, length }
 }
 
 door function resetYankState() {

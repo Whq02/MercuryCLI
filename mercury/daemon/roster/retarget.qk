@@ -150,9 +150,10 @@ function applyQueuedRetargetIfIdle(short: string) uses files, shell, screen, net
 function noteWorkerIdle(short: string) uses files, shell, screen, network, clock, random, secrets {
   applyQueuedRetargetIfIdle(short)
   const onIdle = roster.rosterOptions().onIdle
-  if (onIdle != null) {
-    onIdle(short)
+  if (onIdle == null) {
+    return
   }
+  onIdle(short)
 }
 
 function onDispatchTick(short: string, delivered: int) uses files, shell, screen, network, clock, random, secrets {

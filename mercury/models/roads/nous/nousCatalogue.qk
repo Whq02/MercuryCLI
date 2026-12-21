@@ -80,9 +80,10 @@ function nousList(signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalo
   let models: compatRoadCatalogue.Live[] = []
   for (const raw of data.list) {
     const model = decodeNousModel(raw)
-    if (model != null) {
-      models.push(model)
+    if (model == null) {
+      continue
     }
+    models.push(model)
   }
   if (data.list.length > 0 && models.length == 0) {
     return { models: [], tally: 0, error: catalogueBody.NON_CATALOGUE_VIEW, status: got.status }
@@ -170,9 +171,10 @@ function headFirst(models: compatRoadCatalogue.Live[]): compatRoadCatalogue.Live
   let head: compatRoadCatalogue.Live[] = []
   for (const id of NOUS_PORTAL_RECOMMENDED) {
     const found = models.find(model => model.id.toLowerCase() == id)
-    if (found != null) {
-      head.push(found)
+    if (found == null) {
+      continue
     }
+    head.push(found)
   }
   const rest = models.filter(model => !head.some(row => row.id == model.id))
   return [...head, ...rest.filter(model => !model.id.includes(":")), ...rest.filter(model => model.id.includes(":"))]

@@ -255,10 +255,11 @@ door function settledTokens(): int[] {
   let tokens: int[] = []
   for (const id of settled) {
     const token = serving.get(id)
-    if (token != null) {
-      tokens.push(token)
-      serving.delete(id)
+    if (token == null) {
+      continue
     }
+    tokens.push(token)
+    serving.delete(id)
   }
   settled = []
   return tokens
@@ -266,9 +267,10 @@ door function settledTokens(): int[] {
 
 door function ended(token: int) uses files, shell, screen, network, clock, random, secrets {
   const job: Job<int> | null = jobs.taken(token)
-  if (job != null) {
-    await job
+  if (job == null) {
+    return
   }
+  await job
 }
 
 function reap() uses files, shell, screen, network, clock, random, secrets {

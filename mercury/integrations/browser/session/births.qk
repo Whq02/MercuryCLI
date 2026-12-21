@@ -505,9 +505,10 @@ function mended(mut w: sessionShapes.World, h: int, p: int, params: json.Value) 
       if (wanted != value) {
         moved = true
       }
-      if (wanted != null) {
-        out.push(`{"name":${cdp.quote(name)},"value":${cdp.quote(wanted)}}`)
+      if (wanted == null) {
+        continue
       }
+      out.push(`{"name":${cdp.quote(name)},"value":${cdp.quote(wanted)}}`)
     }
   }
   const tail = moved ? `,"headers":[${out.join(",")}]` : ""

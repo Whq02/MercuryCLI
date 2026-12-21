@@ -52,9 +52,10 @@ function cloudChildEnv(): Map<string, string> uses files, shell {
   if (files.system() == "windows") {
     for (const name of WINDOWS_PROCESS_ENV) {
       const value = env.get(name)
-      if (value != null) {
-        child.set(name, value)
+      if (value == null) {
+        continue
       }
+      child.set(name, value)
     }
   }
   return child

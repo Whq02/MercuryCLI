@@ -297,9 +297,10 @@ function runSearch(given: json.Value, use: tool.Use): ToolSearchTool.Output uses
       let suggestions: string[] = []
       for (const name of unresolved) {
         const near = tool.closestToolByName(pool, name)
-        if (near != null) {
-          suggestions.push(near.name)
+        if (near == null) {
+          continue
         }
+        suggestions.push(near.name)
       }
       return { matches: [], query, total_deferred_tools: total, match_lines: [], unresolved, resolved, suggestions: suggestions.length == unresolved.length ? suggestions : [], pending_mcp_servers: pendingMcpServerNames() }
     }
