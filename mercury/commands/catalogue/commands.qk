@@ -152,8 +152,24 @@ function getCommands(cwd: string): Command[] uses files, shell {
   return base.slice(0, firstBuiltin).concat(survivors, base.slice(firstBuiltin))
 }
 
-function menuCommands(cwd: string): Command[] uses files, shell, screen {
-  return getCommands(cwd).map(command => keysetupCommand.shownHere(command))
+function offIn(kit: sessionKit.SessionKitV1, command: Command): bool {
+  const extension = command.extensionName ?? ""
+  return command.type == "prompt" && (kitGovernance.kitSkillStateOf(kit, command.name, true) == "off" || (extension != "" && !sessionKitPin.kitExtensionOn(kit, extension)))
+}
+
+function chatCommands(cwd: string): Command[] uses files, shell, secrets {
+  const kit = daemonConnector.stampedKit(focusedConnector.focusedSessionId())
+  if (kit == null) {
+    return getCommands(cwd)
+  }
+  const list = getCommands(cwd).filter(command => !offIn(kit, command))
+  const names = list.map(command => command.name)
+  const added = extensionCommands.onlyIn(kit).filter(skill => !names.includes(skill.name)).map(skill => skillCommand(skill))
+  return added.filter(command => !offIn(kit, command)).concat(list)
+}
+
+function menuCommands(cwd: string): Command[] uses files, shell, screen, secrets {
+  return chatCommands(cwd).map(command => keysetupCommand.shownHere(command))
 }
 
 function answersHeadless(command: Command, args: string): bool {

@@ -99,7 +99,10 @@ function applyProcessSessionKitEdit(edit: sessionKit.SessionKitEditV1, standingO
 }
 
 function processKitExtensionOn(name: string): bool {
-  const kit = sessionKitOf()
+  return kitExtensionOn(sessionKitOf(), name)
+}
+
+function kitExtensionOn(kit: sessionKit.SessionKitV1 | null, name: string): bool {
   if (kit == null) {
     return true
   }
@@ -109,8 +112,7 @@ function processKitExtensionOn(name: string): bool {
   return (kit.extensions?.get(name) ?? "on") != "off"
 }
 
-function processKitExtensionTurnedOn(name: string): bool {
-  const kit = sessionKitOf()
+function kitExtensionTurnedOn(kit: sessionKit.SessionKitV1 | null, name: string): bool {
   if (kit == null) {
     return false
   }

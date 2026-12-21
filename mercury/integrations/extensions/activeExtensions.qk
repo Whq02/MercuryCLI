@@ -14,8 +14,19 @@ type ActiveSet = { roster: extensionRoster.RosterResult, healthById: HealthById[
 
 let current: ActiveSet | null = null
 
-function chatTurnedOn(entry: extensionRoster.RosterEntry): bool {
-  return !entry.switchedOn && entry.approved && !entry.changedSinceApproval && entry.blockedBy == null && sessionKitPin.processKitExtensionTurnedOn(entry.name)
+function turnedOnIn(kit: sessionKit.SessionKitV1 | null, entry: extensionRoster.RosterEntry): bool {
+  return !entry.switchedOn && entry.approved && !entry.changedSinceApproval && entry.blockedBy == null && sessionKitPin.kitExtensionTurnedOn(kit, entry.name)
+}
+
+function activated(entry: extensionRoster.RosterEntry, computed: extensionHealth.HealthComputation, options: Map<string, json.Value>): ActiveExtension | null {
+  const resolution = computed.resolution
+  const root = entry.root
+  if (computed.health.outcome == "broken" || resolution == null || entry.manifest == null || root == null) {
+    return null
+  }
+  const record = entry.record
+  const switches = (record == null ? null : extensionRecords.sub(record, "switches")) ?? extensionRecords.defaultSwitches()
+  return { entry, manifest: entry.manifest, root, health: computed.health, resolution, switches, options }
 }
 
 function computeActiveSet(cwd: string): ActiveSet uses files, shell, clock, random, secrets {
@@ -23,7 +34,7 @@ function computeActiveSet(cwd: string): ActiveSet uses files, shell, clock, rand
   let entries: extensionRoster.RosterEntry[] = []
   let problems = computed.problems
   for (const entry of computed.entries) {
-    if (!chatTurnedOn(entry)) {
+    if (!turnedOnIn(sessionKitPin.sessionKitOf(), entry)) {
       entries.push(entry)
       continue
     }
@@ -49,24 +60,14 @@ function computeActiveSet(cwd: string): ActiveSet uses files, shell, clock, rand
     }
     const computed = extensionHealth.computeHealth(entry)
     healthById.push({ id: entry.id, health: computed.health })
-    const resolution = computed.resolution
-    const root = entry.root
-    if (!contributing.includes(entry.id) || computed.health.outcome == "broken" || resolution == null || entry.manifest == null || root == null) {
+    if (!contributing.includes(entry.id)) {
       continue
     }
-    let switches = extensionRecords.defaultSwitches()
-    if (record != null) {
-      switches = extensionRecords.sub(record, "switches") ?? switches
+    const ext = activated(entry, computed, extensionOptions.loadOptionValues(entry.id, jsonvalue.mapOf(extensionManifest.needsOf(entry.manifest).get("options"))))
+    if (ext == null) {
+      continue
     }
-    active.push({
-      entry,
-      manifest: entry.manifest,
-      root,
-      health: computed.health,
-      resolution,
-      switches,
-      options: extensionOptions.loadOptionValues(entry.id, jsonvalue.mapOf(extensionManifest.needsOf(entry.manifest).get("options"))),
-    })
+    active.push(ext)
   }
   return { roster, healthById, active, servers: extensionServers.loadExtensionMcpServers(active), computedAt: clock.now() }
 }
@@ -82,6 +83,21 @@ door function publishActiveSet(next: ActiveSet | null) {
 function activeFor(kind: string): ActiveExtension[] {
   const kept = held()
   return kept == null ? [] : kept.active.filter(ext => extensionRecords.flag(ext.switches, kind) && sessionKitPin.processKitExtensionOn(wirecore.text(ext.manifest, "name")))
+}
+
+function onlyIn(kit: sessionKit.SessionKitV1, kind: string): ActiveExtension[] uses files, shell, secrets {
+  let out: ActiveExtension[] = []
+  for (const entry of held()?.roster.entries ?? []) {
+    if (!turnedOnIn(kit, entry)) {
+      continue
+    }
+    const ext = activated(entry, extensionHealth.computeHealth(entry), new Map())
+    if (ext == null || !extensionRecords.flag(ext.switches, kind)) {
+      continue
+    }
+    out.push(ext)
+  }
+  return out
 }
 
 function hasActiveSet(): bool {

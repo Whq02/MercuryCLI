@@ -2,7 +2,7 @@ function refreshed(state: AppStateStore.AppState, list: commands.Command[]): App
   return { ...state, commands: list }
 }
 
-function watch(cwd: string, generation: int): int uses files, shell, clock, screen {
+function watch(cwd: string, generation: int): int uses files, shell, clock, screen, secrets {
   let detector = skillChangeDetector.open(cwd)
   let commandList = commands.menuCommands(cwd)
   let dynamic = loadSkillsDir.getDynamicSkills()
@@ -25,6 +25,6 @@ function watch(cwd: string, generation: int): int uses files, shell, clock, scre
   return 0
 }
 
-door function start(cwd: string, generation: int): int uses files, shell, clock, screen {
+door function start(cwd: string, generation: int): int uses files, shell, clock, screen, secrets {
   return jobs.kept(spawn watch(cwd, generation))
 }

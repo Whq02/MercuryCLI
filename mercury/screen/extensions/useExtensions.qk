@@ -90,14 +90,49 @@ door function loadTaken(): LoadOutcome | null uses files, shell, clock, random {
   }
 }
 
-function tick(now: int) uses files, shell, clock, random, screen {
+let slashed = false
+
+let menuStamp: string | null = null
+
+door function slashBegan(typing: bool): bool {
+  const began = typing && !slashed
+  slashed = typing
+  return began
+}
+
+door function stampMoved(stamp: string): bool {
+  const moved = menuStamp != stamp
+  menuStamp = stamp
+  return moved
+}
+
+function chatStamp(): string uses files, shell {
+  const session = focusedConnector.focusedSessionId()
+  return `${session} ${session == "" ? "" : json.stringify(daemonConnector.stampedKit(session))}`
+}
+
+function menuRead(now: int) uses files, shell, screen, secrets {
+  stampMoved(chatStamp())
+  chat.extensionsLoaded(commands.menuCommands(filesCwd.getOriginalCwd()), now)
+}
+
+function menuTick(now: int) uses files, shell, screen, secrets, clock {
+  if (!slashBegan(chat.readAppState(state => state.composer.input.text.startsWith("/")) ?? false) || !stampMoved(chatStamp())) {
+    return
+  }
+  menuRead(now)
+  chat.repaint(now)
+}
+
+function tick(now: int) uses files, shell, clock, random, screen, secrets {
+  menuTick(now)
   const outcome = loadTaken()
   if (outcome == null) {
     return
   }
   const loaded = outcome.loaded
   if (loaded == null) loadFailed()
-  chat.extensionsLoaded(commands.menuCommands(filesCwd.getOriginalCwd()), now)
+  menuRead(now)
   if (loaded == null) {
     debugLog.logForDebugging(`extensions: the boot load failed: ${outcome.detail}`, "info")
     extensionBoot.setExtensionsPending(false)

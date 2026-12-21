@@ -31,6 +31,7 @@ type Skill = {
   markdown: string,
   pathFilters: string[],
   extensionName: string,
+  extensionId: string,
   menuDescription?: string,
 }
 
@@ -323,6 +324,7 @@ function skillOf(name: string, frontmatter: Map<string, json.Value>, content: st
     markdown: content,
     pathFilters,
     extensionName,
+    extensionId: "",
   }
 }
 

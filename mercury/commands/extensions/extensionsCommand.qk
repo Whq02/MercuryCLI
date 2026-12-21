@@ -25,6 +25,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
   if (route == null) {
     const result = extensionReload.reloadExtensions(filesCwd.getOriginalCwd())
     extensionBoot.setExtensionsPending(false)
+    useExtensions.menuRead(clock.now())
     return processSlashCommand.closed("extensions", args, result.line, "system", false, chatting)
   }
   const section: "installed" | "sources" = route.kind == "board" ? route.section : "installed"
@@ -49,6 +50,9 @@ function tick(now: int) uses files, shell, screen, network, clock, random, secre
   const done = extensionBoardActions.taken()
   const open = chat.openModal()
   if (done != null) {
+    if (done.kind == "reload") {
+      useExtensions.menuRead(now)
+    }
     if (open != null && open.kind == "extensions") {
       chat.modal({ kind: "extensions", extensions: extensionBoardActions.applied(open.extensions, done) })
     } else if (done.kind == "reload") {

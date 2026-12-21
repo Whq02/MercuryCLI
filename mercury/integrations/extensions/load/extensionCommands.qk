@@ -41,16 +41,31 @@ function buildSkill(ext: activeExtensions.ActiveExtension, name: string, body: s
     skillRoot: skill ? skillDir : "",
     markdown: body,
     pathFilters: [],
-    extensionName: ext.entry.id,
+    extensionName: owner,
+    extensionId: ext.entry.id,
   }
+}
+
+function skillsOf(ext: activeExtensions.ActiveExtension): loadSkillsDir.Skill[] uses files, shell {
+  let out: loadSkillsDir.Skill[] = []
+  for (const skill of ext.resolution.skills) {
+    out.push(buildSkill(ext, skill.name, skill.body, skill.frontmatter, true, skill.dir))
+  }
+  return out
+}
+
+function commandsOf(ext: activeExtensions.ActiveExtension): loadSkillsDir.Skill[] uses files, shell {
+  let out: loadSkillsDir.Skill[] = []
+  for (const command of ext.resolution.commands) {
+    out.push(buildSkill(ext, command.name, command.body, command.frontmatter, false, ""))
+  }
+  return out
 }
 
 function getExtensionSkills(): loadSkillsDir.Skill[] uses files, shell {
   let out: loadSkillsDir.Skill[] = []
   for (const ext of activeExtensions.activeFor("skills")) {
-    for (const skill of ext.resolution.skills) {
-      out.push(buildSkill(ext, skill.name, skill.body, skill.frontmatter, true, skill.dir))
-    }
+    out.push(...skillsOf(ext))
   }
   return out
 }
@@ -58,9 +73,15 @@ function getExtensionSkills(): loadSkillsDir.Skill[] uses files, shell {
 function getExtensionCommands(): loadSkillsDir.Skill[] uses files, shell {
   let out: loadSkillsDir.Skill[] = []
   for (const ext of activeExtensions.activeFor("skills")) {
-    for (const command of ext.resolution.commands) {
-      out.push(buildSkill(ext, command.name, command.body, command.frontmatter, false, ""))
-    }
+    out.push(...commandsOf(ext))
+  }
+  return out
+}
+
+function onlyIn(kit: sessionKit.SessionKitV1): loadSkillsDir.Skill[] uses files, shell, secrets {
+  let out: loadSkillsDir.Skill[] = []
+  for (const ext of activeExtensions.onlyIn(kit, "skills")) {
+    out.push(...commandsOf(ext), ...skillsOf(ext))
   }
   return out
 }
@@ -72,7 +93,7 @@ function activeById(id: string): activeExtensions.ActiveExtension | null {
 function extensionPrompt(skill: loadSkillsDir.Skill, args: string, use: tool.Use): string uses files, shell, screen, network, clock, random, secrets fails promptShellExecution.MalformedCommand {
   let text = skill.skillRoot != "" ? prompts.baseDirLine(skill.skillRoot) + skill.markdown : skill.markdown
   text = argumentSubstitution.substituteArguments(text, args, true, skill.argNames)
-  const ext = activeById(skill.extensionName)
+  const ext = activeById(skill.extensionId)
   if (ext != null) {
     text = extensionOptions.substituteRootAndData(text, ext.root, ext.entry.id)
     text = extensionOptions.substituteOptionsInContent(text, ext.options, jsonvalue.mapOf(extensionManifest.needsOf(ext.manifest).get("options")))
