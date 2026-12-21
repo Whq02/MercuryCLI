@@ -70,7 +70,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     if (!application(app, paths, given, runtime, host, timing, basis, prior) || !languageServer(`.mercury/bin/quickls${end}`, runtime, host, quick)) {
       return 1
     }
-    shell.run([local(host, app), "install", "--packs", carriedFrom()])
+    shell.run([local(host, app), "install", "--packs", carriedFrom()], { inherit: true })
     folders("quicksilver/references")
     for (const name of ["LANGUAGE.md", "LIBRARY.md", "MEMORY.md"]) {
       files.write(`quicksilver/references/${name}`, files.read(name))
@@ -1422,6 +1422,7 @@ function application(path: string, paths: string[], given: Map<string, string>, 
     times.report(timing)
     return true
   }
+  screen.error("the build makes Mercury")
   const built = build.program(paths, given, host, runtime, true, false, false, false, timing)
   timing = built.meter
   if (built.error != "") {

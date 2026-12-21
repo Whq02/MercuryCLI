@@ -35,8 +35,6 @@ type PackTiming = { transferUs: int, unpackUs: int, validateUs: int, publishUs: 
 
 type Installed = { path: string, timing?: PackTiming }
 
-type Laid = { key: string, title: string, version: string, state: "laid out" | "already there" | "failed", note: string }
-
 type TarMember = { raw: string, type: int, mode: int, parts: string[] }
 
 type ZipEntry = { path: string, mode: int, size: int, directory: bool, compressed: string, method: int }
@@ -851,29 +849,32 @@ function layOutPack(key: string): string uses files, shell, network, clock fails
   return ensureFrom(plan, beside(plan)).path
 }
 
-function layOut(from: string): Laid[] uses files, shell, network, clock, memory {
-  const source: Source = from == "@origin" ? { kind: "origin", at: "" } : from.startsWith("https://") || from.startsWith("http://") ? { kind: "url", at: from } : { kind: "folder", at: from }
-  let out: Laid[] = []
+function sourceOf(from: string): Source {
+  return from == "@origin" ? { kind: "origin", at: "" } : from.startsWith("https://") || from.startsWith("http://") ? { kind: "url", at: from } : { kind: "folder", at: from }
+}
+
+function missingPacks(): OptionalAdapterPlan[] uses files, shell {
+  let out: OptionalAdapterPlan[] = []
   for (const key of CARRIED) {
     const plan = optionalAdapterPlan(key)
-    if (plan == null) {
+    if (plan == null || installedEntry(plan) != null) {
       continue
     }
-    if (installedOptionalAdapter(key) != null) {
-      out.push({ key, title: plan.title, version: plan.version, state: "already there", note: plan.destination })
-      continue
-    }
-    try {
-      const timing = ensureFrom(plan, source).timing
-      if (timing != null) {
-        startupProfiler.profileCheckpoint(`pack ${key} transfer=${timing.transferUs}us unpack=${timing.unpackUs}us validation=${timing.validateUs}us publish=${timing.publishUs}us`)
-      }
-      out.push({ key, title: plan.title, version: plan.version, state: "laid out", note: plan.destination })
-    } catch (e: AdapterInstall) {
-      out.push({ key, title: plan.title, version: plan.version, state: "failed", note: e.message })
-    }
+    out.push(plan)
   }
   return out
+}
+
+function layOutFrom(plan: OptionalAdapterPlan, from: string): string uses files, shell, network, clock, memory {
+  const laid = ensureFrom(plan, sourceOf(from)) catch (e: AdapterInstall) {
+    return e.message
+  }
+  const timing = laid.timing
+  if (timing == null) {
+    return ""
+  }
+  startupProfiler.profileCheckpoint(`pack ${plan.key} transfer=${timing.transferUs}us unpack=${timing.unpackUs}us validation=${timing.validateUs}us publish=${timing.publishUs}us`)
+  return ""
 }
 
 function collect(folder: string): int uses files, shell, network fails AdapterInstall {
