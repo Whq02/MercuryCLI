@@ -273,7 +273,7 @@ function written(fd: int, a: Answer, method: string, now: int): bool uses networ
     headers.push(["Transfer-Encoding", "chunked"])
   }
   const head = headOf(a.status, headers)
-  const body = !chunked ? a.body : a.body.length == 0 ? "0\r\n\r\n" : `${a.body.bytes().length.toString(16)}\r\n${a.body}\r\n0\r\n\r\n`
+  const body = !chunked ? a.body : a.body.length == 0 ? "0\r\n\r\n" : `${a.body.length.toString(16)}\r\n${a.body}\r\n0\r\n\r\n`
   try {
     network.send(fd, (method == "HEAD" || bodiless ? head : head + body).bytes(), SEND_WITHIN_MS)
     return true

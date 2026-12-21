@@ -347,7 +347,7 @@ function startModelRelay(policy: RelayPolicy, opening: RelayLedger, board: cloud
   const style = filesPath.style()
   const folder = paths.join(style, filesPath.tmpdir(), `mercury-relay-${hash.hexOf(random.bytes(6))}`)
   const socket = paths.join(style, folder, "relay.sock")
-  if (socket.bytes().length > SOCKET_PATH_BYTES) {
+  if (socket.length > SOCKET_PATH_BYTES) {
     fail RelayStartFailed { message: `The model relay\u{2019}s socket would be ${socket}, a longer path than a socket can have. Set TMPDIR to a shorter folder and start again.` }
   }
   folders.make(folder) catch {
@@ -433,7 +433,7 @@ function sameDigest(given: string, wanted: string): bool {
 
 function refused(fd: int, status: int, words: string) uses network, clock {
   const body = json.stringify({ refused: words })
-  listener.written(fd, { status, headers: [["Content-Type", "application/json"], ["Content-Length", `${body.bytes().length}`], ["Connection", "close"]], body, close: true }, "POST", clock.now())
+  listener.written(fd, { status, headers: [["Content-Type", "application/json"], ["Content-Length", `${body.length}`], ["Connection", "close"]], body, close: true }, "POST", clock.now())
 }
 
 function connection(id: int, fd: int, served: int, board: cloudDoor.CloudDoor | null): int uses files, shell, screen, network, clock, random, secrets {
@@ -462,12 +462,12 @@ function answer(id: int, relay: Relay, fd: int, r: listener.Request, board: clou
   }
   const path = listener.pathOf(r.target)
   if (board != null && r.method == "POST" && (path == relayWire.RELAY_BOARD_POST_PATH || path == relayWire.RELAY_BOARD_READ_PATH)) {
-    if (r.oversize || r.body.bytes().length > BOARD_BODY_LIMIT_BYTES) {
+    if (r.oversize || r.body.length > BOARD_BODY_LIMIT_BYTES) {
       fail Refusal { status: 413, words: `The request passed ${BOARD_BODY_LIMIT_BYTES} bytes, the most a provider of this runner\u{2019}s models accepts.` }
     }
     const outcome = path == relayWire.RELAY_BOARD_POST_PATH ? cloudDoor.postResultJson(cloudDoor.post(board, r.body)) : cloudDoor.readResultJson(cloudDoor.read(board, r.body))
     const body = json.stringify(outcome)
-    listener.written(fd, { status: 200, headers: [["Content-Type", "application/json"], ["Cache-Control", "no-store"], ["Content-Length", `${body.bytes().length}`], ["Connection", "close"]], body, close: true }, "POST", clock.now())
+    listener.written(fd, { status: 200, headers: [["Content-Type", "application/json"], ["Cache-Control", "no-store"], ["Content-Length", `${body.length}`], ["Connection", "close"]], body, close: true }, "POST", clock.now())
     return
   }
   if (r.method != "POST" || path != relayWire.RELAY_CALL_PATH) {
@@ -502,7 +502,7 @@ function admit(id: int, relay: Relay, serial: int, r: listener.Request): Admitte
   }
   let asked = false
   try {
-    if (r.oversize || r.body.bytes().length > relay.bodyLimitBytes) {
+    if (r.oversize || r.body.length > relay.bodyLimitBytes) {
       const declared = int(listener.one(r, "content-length") ?? "") ?? 0
       fail Refusal { status: 413, words: declared > relay.bodyLimitBytes ? `The request is ${declared} bytes; this relay takes at most ${relay.bodyLimitBytes}, the most a provider of this runner\u{2019}s models accepts.` : `The request passed ${relay.bodyLimitBytes} bytes, the most a provider of this runner\u{2019}s models accepts.` }
     }
@@ -520,7 +520,7 @@ function admit(id: int, relay: Relay, serial: int, r: listener.Request): Admitte
       call.request.model = keyRoute.id
       call.target = { ...call.target, model: keyRoute.id }
     }
-    const quote = quoted(id, relay, call, r.body.bytes().length)
+    const quote = quoted(id, relay, call, r.body.length)
     asked = true
     const hold = place(id, relay, serial, quote)
     checkpoint(id)
@@ -610,7 +610,7 @@ function quoted(id: int, relay: Relay, call: relayWire.RelayCall, bodyBytes: int
   let digests: string[] = []
   for (const document of documents) {
     const text = json.stringify(document)
-    bytes += text.bytes().length
+    bytes += text.length
     digests.push(hash.sha256Hex(text))
   }
   let kept = 0

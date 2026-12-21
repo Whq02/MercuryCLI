@@ -62,11 +62,11 @@ function controlPathIn(dir: string): string uses files, shell fails ControlFolde
     return `${PIPE_HEAD}${numerals.hex(shaone.digest(directoryIdentity.directoryIdentity(dir).key.bytes())).slice(0, 12)}`
   }
   const preferred = `${dir}/control.sock`
-  if (preferred.bytes().length <= SUN_PATH_SAFE_MAX) {
+  if (preferred.length <= SUN_PATH_SAFE_MAX) {
     return preferred
   }
   const fallback = `${controlTempFolder()}/hermes-daemon-${numerals.hex(shaone.digest(dir.bytes())).slice(0, 12)}.sock`
-  if (fallback.bytes().length > SUN_PATH_SAFE_MAX) {
+  if (fallback.length > SUN_PATH_SAFE_MAX) {
     fail ControlFolder { words: `Cannot place the control socket: ${preferred} and ${fallback} are both longer than the ${SUN_PATH_SAFE_MAX} characters a socket path may have. Move the Mercury home or the temp folder to a shorter path.` }
   }
   return fallback
@@ -103,7 +103,7 @@ function planeHomeHash(plane: string): string | null uses files {
 
 function predecessorSockPathOf(pid: int, plane: string): string uses files {
   const path = `${plane}.${pid}`
-  if (planeShared() || path.bytes().length <= SUN_PATH_SAFE_MAX) {
+  if (planeShared() || path.length <= SUN_PATH_SAFE_MAX) {
     return path
   }
   const hash = planeHomeHash(plane)

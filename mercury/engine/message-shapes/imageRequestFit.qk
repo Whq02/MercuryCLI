@@ -32,7 +32,7 @@ function collect(value: json.Value, key: string, path: string[], mut slots: Slot
       const item = value.list[index]
       const here = [...path, `${index}`]
       if (isImageBlock(item) && (key == "content" || key == "output" || key == "parts")) {
-        slots.push({ path: here, marker: markerFor(item, key), bytes: json.stringify(item).bytes().length })
+        slots.push({ path: here, marker: markerFor(item, key), bytes: json.stringify(item).length })
       } else {
         collect(item, key, here, slots)
       }
@@ -76,7 +76,7 @@ function fitWireImages(request: json.Value, limits: ImageLimits): FittedWire {
   if (slots.length == 0) {
     return { request, removed: 0 }
   }
-  let bytes = json.stringify(request).bytes().length
+  let bytes = json.stringify(request).length
   let fitted = request
   let removed = 0
   for (const slot of slots) {
@@ -84,7 +84,7 @@ function fitWireImages(request: json.Value, limits: ImageLimits): FittedWire {
       break
     }
     fitted = replaced(fitted, slot.path, 0, slot.marker)
-    bytes += json.stringify(slot.marker).bytes().length - slot.bytes
+    bytes += json.stringify(slot.marker).length - slot.bytes
     removed += 1
   }
   return { request: fitted, removed }

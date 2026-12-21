@@ -74,7 +74,7 @@ function ensureToolResultsDir() uses files, shell, random {
 }
 
 function buildPersistedPreview(content: string, filepath: string, maxChars: int, outputBytes: int): Persisted {
-  const bytes = outputBytes >= 0 ? outputBytes : content.bytes().length
+  const bytes = outputBytes >= 0 ? outputBytes : content.length
   const cut = cutOutput.cut(content, { maxChars, headShare: cutOutput.PERSISTED_PREVIEW_HEAD_SHARE, maxLineChars: cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS, noun: "output", path: filepath, road: "", note: "", totalBytes: bytes })
   return { preview: cut.text, hasMore: cut.cut }
 }
@@ -97,7 +97,7 @@ function persistToolResult(content: string, isJson: bool, toolUseId: string): Pe
   if (filePath == null) {
     return { kind: "error", error: "Directory not found: the session's tool results folder" }
   }
-  const sizeBytes = content.bytes().length
+  const sizeBytes = content.length
   let present = true
   try {
     files.read(filePath)

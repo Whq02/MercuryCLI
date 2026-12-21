@@ -244,7 +244,7 @@ function buildFoldLedger(rows: Map<string, json.Value>[], prior: FoldLedger | nu
     if (text != null) {
       const sourceId = steer != "" ? steer : uuid
       if (!earlierOperatorIds.has(sourceId) && !operator.has(sourceId)) {
-        operator.set(sourceId, { sourceId, epoch, bytes: text.bytes().length, sha256: hash.sha256Hex(text) })
+        operator.set(sourceId, { sourceId, epoch, bytes: text.length, sha256: hash.sha256Hex(text) })
       }
     }
     const content = rowGraph.messageOf(row).get("content")
@@ -287,7 +287,7 @@ function buildFoldLedger(rows: Map<string, json.Value>[], prior: FoldLedger | nu
       const background = data.get("backgroundTaskId")
       const code = data.get("code")
       tool.resultId = uuid
-      tool.resultBytes = (body != null && body.kind == "string" ? body : json.stringify(body ?? entryCodec.list([]))).bytes().length
+      tool.resultBytes = (body != null && body.kind == "string" ? body : json.stringify(body ?? entryCodec.list([]))).length
       tool.outcome = entryCodec.yes(wirecore.at(result, "is_error")) ? "error" : background != null && background.kind == "string" ? "background" : "ok"
       if (tool.name == "Bash" && code != null && code.kind == "int") {
         tool.rc = code
