@@ -136,6 +136,10 @@ function read(path: string, restore: bool): View | null uses files, clock {
   if (leaning()) {
     settledRows(view.snap.fold)
     makeRequest.settled(view.result.history, 0, view.result.history.length)
+    const cursor = view.cursor
+    if (cursor != null) {
+      view.cursor = { ...cursor, past: view.result }
+    }
   }
   keep(path, view)
   return view
