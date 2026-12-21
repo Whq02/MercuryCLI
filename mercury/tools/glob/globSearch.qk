@@ -77,6 +77,24 @@ function answered(args: string[], target: string, seat: string): ripgrep.Ripgrep
   }
 }
 
+type Searched = { answer: ripgrep.RipgrepAnswer, refused: tools.Refused | null }
+
+function searched(args: string[], target: string, seat: string): Searched uses files, shell, clock {
+  try {
+    return { answer: answered(args, target, seat), refused: null }
+  } catch (e: tools.Refused) {
+    return { answer: { lines: [], complete: false, reason: null }, refused: e }
+  }
+}
+
+function answerOf(search: Searched): ripgrep.RipgrepAnswer fails tools.Refused {
+  const refused = search.refused
+  if (refused != null) {
+    fail refused
+  }
+  return search.answer
+}
+
 function glob(filePattern: string, cwd: string, limit: int, offset: int, seat: string, rules?: permissions.ToolPermissionContext): Globbed uses files, shell, clock fails tools.Refused {
   const system = filesPath.style()
   let searchDir = cwd
@@ -115,8 +133,13 @@ function glob(filePattern: string, cwd: string, limit: int, offset: int, seat: s
     matchArgs.push("--glob")
     matchArgs.push(resolvedGlob)
   }
-  const matchAnswer = answered([...matchArgs, ...sharedExcludes], searchDir, seat)
-  const universeAnswer = answered([...sharedPrefix, ...sharedExcludes], searchDir, seat)
+  const matching = spawn searched([...matchArgs, ...sharedExcludes], searchDir, seat)
+  const universe = searched([...sharedPrefix, ...sharedExcludes], searchDir, seat)
+  const matched = await matching catch (e: Fault) {
+    searched([...matchArgs, ...sharedExcludes], searchDir, seat)
+  }
+  const matchAnswer = answerOf(matched)
+  const universeAnswer = answerOf(universe)
   const denial = filesystem.readDenial(rules ?? permissionDoor.toolPermissionContext(), searchDir)
   let readableUniverse: Map<string, bool> = new Map()
   for (const file of universeAnswer.lines) {
