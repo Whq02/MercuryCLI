@@ -634,6 +634,24 @@ function activity(call: dialog.Part): string uses files, random {
   return word == null || word.kind != "string" || word.string == "" ? call.name : brief(`${call.name} ${word.string}`)
 }
 
+function freeName(wanted: string): string uses files {
+  const record = attached()
+  let taken: string[] = [crewmateTranscriptReader.seatFileName(LEAD).toLowerCase()]
+  for (const agent of everyAgent()) {
+    taken.push(crewmateTranscriptReader.seatFileName(agent.name).toLowerCase())
+  }
+  if (record != "") {
+    for (const meta of seatMetas(record)) {
+      taken.push(crewmateTranscriptReader.seatFileName(meta.name).toLowerCase())
+    }
+  }
+  let name = wanted
+  for (let n = 2; taken.includes(crewmateTranscriptReader.seatFileName(name).toLowerCase()); n += 1) {
+    name = `${wanted} ${n}`
+  }
+  return name
+}
+
 function brief(text: string): string {
   let words: string[] = []
   for (const word of wrap.plain(text).split("\n").join(" ").split("\t").join(" ").split(" ")) {

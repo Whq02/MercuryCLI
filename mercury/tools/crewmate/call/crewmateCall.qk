@@ -159,7 +159,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     }
   }
   const seatFolder = lane == null ? folder : lane.worktreePath
-  const name = named != "" ? named : crew.brief(input.description)
+  const name = named != "" ? named : crew.freeName(crew.brief(input.description))
   const first = boardStore.wave() == ""
   boardSeam.opened()
   boardStore.reserve(agentId, named != "" ? named : agentId, input.team ?? "", input.captain == true, boardStore.LEAD, crew.liveAgents())
