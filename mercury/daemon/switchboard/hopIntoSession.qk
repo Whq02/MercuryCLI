@@ -287,6 +287,10 @@ function recapMetadata(recap: awaySummary.AwayRecap, facts: RecapFacts): ResumeR
     m.toolFailures = recap.toolFailures
     m.failedTools = recap.failedTools
   }
+  if (recap.toolCuts > 0) {
+    m.toolCuts = recap.toolCuts
+    m.cutTools = recap.cutTools
+  }
   const gap = recap.lastActiveGapMs
   if (gap != null) {
     m.lastActiveGapMs = gap

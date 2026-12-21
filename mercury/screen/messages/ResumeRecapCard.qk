@@ -1,6 +1,6 @@
 type LaunchWonV1 = { model?: { launch: string, session: string }, effort?: { launch: string, session: string } }
 
-type AwayRecapMetadata = { endedOnError?: bool, turns?: int, filesTouched?: int, toolFailures?: int, failedTools?: string, topTools?: string, lastActiveGapMs?: int, branch?: string, dirtyCount?: int, dirtyDelta?: string, certVerdict?: string, certAgeMs?: int, launchWon?: LaunchWonV1 }
+type AwayRecapMetadata = { endedOnError?: bool, turns?: int, filesTouched?: int, toolFailures?: int, failedTools?: string, toolCuts?: int, cutTools?: string, topTools?: string, lastActiveGapMs?: int, branch?: string, dirtyCount?: int, dirtyDelta?: string, certVerdict?: string, certAgeMs?: int, launchWon?: LaunchWonV1 }
 
 function repoHealthTail(m: AwayRecapMetadata): string {
   let parts: string[] = []
@@ -30,6 +30,12 @@ function failedWords(m: AwayRecapMetadata): string {
   const failures = m.toolFailures ?? 0
   const named = m.failedTools ?? ""
   return `${failures} tool call${failures == 1 ? "" : "s"} failed${named != "" ? ` (${named})` : ""}`
+}
+
+function cutWords(m: AwayRecapMetadata): string {
+  const cuts = m.toolCuts ?? 0
+  const named = m.cutTools ?? ""
+  return `${cuts} tool call${cuts == 1 ? "" : "s"} cut off${named != "" ? ` (${named})` : ""}`
 }
 
 function shapeCounts(m: AwayRecapMetadata): string {
@@ -78,16 +84,17 @@ function ResumeRecapCard(metadata: AwayRecapMetadata, addMargin: bool, width: in
   const shape = shapeCounts(metadata)
   const tail = repoHealthTail(metadata)
   const toolFailures = metadata.toolFailures ?? 0
+  const toolCuts = metadata.toolCuts ?? 0
   const ended = metadata.endedOnError ?? false
-  const tone = ended ? t.failure : toolFailures > 0 ? t.warning : t.borderStrong
+  const tone = ended ? t.failure : toolFailures > 0 || toolCuts > 0 ? t.warning : t.borderStrong
   const inner = Math.max(1, width - 4)
   let plain: string[] = []
   let rows: string[] = []
   if (ended) {
     plain.push(`${glyphs.GLYPH.failed} prior run ended on an error`)
     rows.push(color.paint(glyphs.padTo(glyphs.GLYPH.failed, 2), t.failure) + color.paint("prior run ended on an error", t.failure))
-  } else if (toolFailures > 0) {
-    const words = `resumed \u{2014} ${failedWords(metadata)}`
+  } else if (toolFailures > 0 || toolCuts > 0) {
+    const words = `resumed \u{2014} ${[toolFailures > 0 ? failedWords(metadata) : "", toolCuts > 0 ? cutWords(metadata) : ""].filter(part => part != "").join(", ")}`
     plain.push(`${glyphs.GLYPH.warn} ${words}`)
     rows.push(color.paint(glyphs.padTo(glyphs.GLYPH.warn, 2), t.warning) + color.paint(words, t.warning))
   } else {
