@@ -8,8 +8,6 @@ type ExportSession = { id: string, started: string | null, cwd: string, models: 
 
 type TranscriptExport = { session: ExportSession, messages: ExportMessage[] }
 
-type CrewLine = { at: int, text: string }
-
 function stamp(at: int | null): string {
   if (at == null) {
     return ""
@@ -25,88 +23,167 @@ function truncate(text: string): string {
   return `${text.slice(0, end)}\n[${text.length - end} characters cut]`
 }
 
-function said(part: dialog.Part): bool {
-  return part.kind == "text" && !(part.meta ?? false) && part.attachment == null
+type Telling = { redactor: redactSecrets.Redactor, seen: Set<string>, messages: ExportMessage[], started: string | null, models: string[] }
+
+function first(mut out: Telling, key: string): bool {
+  if (out.seen.has(key)) {
+    return false
+  }
+  out.seen.add(key)
+  return true
 }
 
-function crewLines(history: dialog.Turn[], record: string): CrewLine[] uses files, shell {
+function printed(raw: string): bool {
+  return raw.startsWith(`<${messageTags.BASH_STDOUT_TAG}>`) || raw.startsWith(`<${messageTags.BASH_STDERR_TAG}>`) || UserLocalCommandOutputMessage.isLocalCommandOutput(raw)
+}
+
+function typed(part: dialog.Part): string {
+  if (part.kind != "text") {
+    return ""
+  }
+  const queued = text.operatorWordsOf(part.text)
+  if (queued != null) {
+    return queued
+  }
+  if ((part.meta ?? false) || part.attachment != null) {
+    return ""
+  }
+  const raw = part.text.trimStart()
+  if (UserCommandMessage.isCommand(raw)) {
+    return UserCommandMessage.UserCommandMessage(raw)
+  }
+  if (UserLocalCommandOutputMessage.isLocalCommandOutput(raw)) {
+    return UserCommandMessage.extractTag(raw, messageTags.LOCAL_COMMAND_STDOUT_TAG) ?? UserCommandMessage.extractTag(raw, messageTags.LOCAL_COMMAND_STDERR_TAG) ?? ""
+  }
+  if (printed(raw)) {
+    const ran = UserBashOutputMessage.shellOutput(raw)
+    return [ran.stdout.trimEnd(), ran.stderr.trim(), ran.exit ?? ""].filter(words => words != "").join("\n")
+  }
+  if (raw.startsWith(`<${messageTags.BASH_INPUT_TAG}>`)) {
+    return `! ${UserCommandMessage.extractTag(raw, messageTags.BASH_INPUT_TAG) ?? ""}`
+  }
+  return messageActions.stripSystemReminders(part.text).trimEnd()
+}
+
+function carriedOver(words: string): bool {
+  return words.startsWith(prompts.TURNOVER_INTRO) || words == prompts.systemReminder(prompts.turnAskNote("operator")) || words == prompts.systemReminder(prompts.turnAskNote("lead"))
+}
+
+function crewSaid(history: dialog.Turn[], record: string): ExportMessage[] uses files, shell {
   const text = files.read(boardSeam.boardFileOf(record)) catch {
     return []
   }
   const saved = crew.savedLines(text)
-  let lines: CrewLine[] = []
+  let lines: ExportMessage[] = []
+  let at = 0
   for (const row of Messages.transcriptRows(history, streamToScreen.idle(), [], saved.lines, false, false, saved.launchedAt, null, true, false, true, false)) {
     if (row.kind == "crew") {
-      lines.push({ at: row.at ?? (lines.length > 0 ? lines[lines.length - 1].at : 0), text: row.words })
+      at = row.at ?? at
+      lines.push({ role: "system", at: stamp(at), text: row.words, tools: [] })
     }
   }
   return lines
 }
 
-function transcriptExport(history: dialog.Turn[], crewSaid: CrewLine[], id: string, cwd: string): TranscriptExport fails regexparse.BadPattern | regexprog.TooBig {
-  const redactor = redactSecrets.createSecretRedactor([])
-  function redacted(text: string): string {
-    return redactSecrets.redact(redactor, text)
-  }
+function tell(mut out: Telling, history: dialog.Turn[], follows: bool) fails regexparse.BadPattern | regexprog.TooBig {
   let results: Map<string, string> = new Map()
-  let paired: Map<string, bool> = new Map()
+  let paired: Set<string> = new Set()
   for (const turn of history) {
     for (const part of turn.parts) {
       if (part.kind == "result") {
-        results.set(part.id, part.text)
+        results.set(part.id, filesReadInMessages.withoutReminders(part.text).trimEnd())
       }
     }
   }
-  let rows: ExportMessage[] = []
-  let started: string | null = null
-  let models: string[] = []
-  let told = 0
   for (const turn of history) {
-    while (told < crewSaid.length && turn.at != null && crewSaid[told].at < turn.at) {
-      rows.push({ role: "system", at: stamp(crewSaid[told].at), text: redacted(crewSaid[told].text), tools: [] })
-      told += 1
-    }
     const used = turn.model
-    if (turn.role == "assistant" && used != null && used != "" && !models.includes(used)) {
-      models.push(used)
+    if (turn.role == "assistant" && used != null && used != "" && used != factories.SYNTHETIC_MODEL && !out.models.includes(used)) {
+      out.models.push(used)
     }
     const at = stamp(turn.at)
-    if (started == null && at != "") {
-      started = at
+    if (out.started == null && at != "") {
+      out.started = at
     }
     let texts: string[] = []
     let used: ExportTool[] = []
+    let said = at
+    let from = ""
+    let repeated = ""
+    let pictures = 0
     for (const part of turn.parts) {
-      if (part.kind == "text") {
-        if (!said(part)) {
+      const row = dialog.rowOf(part) ?? ""
+      if (follows && part.kind == "text" && carriedOver(part.text)) {
+        repeated = row
+        continue
+      }
+      if (row != "" && row == repeated) {
+        continue
+      }
+      if (part.kind == "text" || part.kind == "image") {
+        pictures += part.kind == "image" ? 1 : 0
+        const words = part.kind == "image" ? "[image]" : turn.role == "user" ? typed(part) : part.text == prompts.NO_RESPONSE_REQUESTED ? "" : part.text
+        const sent = part.kind == "text" ? part.rowAt ?? turn.at ?? null : turn.at ?? null
+        if (words == "" || !first(out, `${turn.role} ${sent ?? 0} ${part.kind == "image" ? `image ${pictures}` : words}`)) {
           continue
         }
-        texts.push(part.text)
-      } else if (part.kind == "image") {
-        texts.push("[image]")
+        if (texts.length > 0 && row != from && !(part.kind == "text" && printed(part.text.trimStart()))) {
+          out.messages.push({ role: turn.role, at: said, text: redactSecrets.redact(out.redactor, texts.join("\n")), tools: [] })
+          texts = []
+        }
+        if (texts.length == 0) {
+          said = stamp(sent)
+        }
+        from = row
+        texts.push(words)
       } else if (part.kind == "call") {
-        const result = results.get(part.id)
-        if (result != null) {
-          paired.set(part.id, true)
-        }
-        const input = json.parse(redacted(json.stringify(toolViewsRegistry.parsed(part.text)))) catch {
+        paired.add(part.id)
+        if (!first(out, `${part.id} ${turn.at ?? 0}`)) {
           continue
         }
-        used.push({ name: part.name, input, result: result == null ? null : truncate(redacted(result)) })
-      } else if (part.kind == "result" && !paired.has(part.id)) {
-        rows.push({ role: "tool", at, text: truncate(redacted(part.text)), tools: [] })
+        const input = json.parse(redactSecrets.redact(out.redactor, json.stringify(toolViewsRegistry.parsed(part.text)))) catch {
+          continue
+        }
+        const result = results.get(part.id)
+        used.push({ name: part.name, input, result: result == null ? null : truncate(redactSecrets.redact(out.redactor, result)) })
+      } else if (part.kind == "result" && !paired.has(part.id) && first(out, `${part.id} ${turn.at ?? 0}`)) {
+        out.messages.push({ role: "tool", at, text: truncate(redactSecrets.redact(out.redactor, results.get(part.id) ?? "")), tools: [] })
       }
     }
-    const text = redacted(texts.join("\n"))
+    const text = redactSecrets.redact(out.redactor, texts.join("\n"))
     if (text != "" || used.length > 0) {
-      rows.push({ role: turn.role, at, text, tools: used })
+      out.messages.push({ role: turn.role, at: said, text, tools: used })
     }
   }
-  while (told < crewSaid.length) {
-    rows.push({ role: "system", at: stamp(crewSaid[told].at), text: redacted(crewSaid[told].text), tools: [] })
-    told += 1
+}
+
+function withCrew(messages: ExportMessage[], said: ExportMessage[]): ExportMessage[] {
+  let rows: ExportMessage[] = []
+  let told = 0
+  for (const message of messages) {
+    while (told < said.length && message.at != "" && said[told].at < message.at) {
+      rows.push(said[told])
+      told += 1
+    }
+    rows.push(message)
   }
-  return { session: { id, started, cwd, models }, messages: rows }
+  return rows.concat(said.slice(told))
+}
+
+function transcriptExport(record: string, cwd: string): TranscriptExport uses files, shell, clock fails regexparse.BadPattern | regexprog.TooBig {
+  let out: Telling = { redactor: redactSecrets.createSecretRedactor([]), seen: new Set(), messages: [], started: null, models: [] }
+  const history = transcriptReader.history(record)
+  let follows = false
+  for (const part of historyParts.sealedExtents(historyParts.historyHead(record))) {
+    const older = transcriptsFold.recall(files.read(part.path)) catch {
+      follows = false
+      continue
+    }
+    tell(out, older.history, follows)
+    follows = true
+  }
+  tell(out, history, follows)
+  const lines = crewSaid(history, record).map(line => ({ ...line, text: redactSecrets.redact(out.redactor, line.text) }))
+  return { session: { id: sessionName(record), started: out.started, cwd, models: out.models }, messages: withCrew(out.messages, lines) }
 }
 
 function transcriptExportText(document: TranscriptExport): string {
@@ -189,31 +266,19 @@ function forceTxtExtension(name: string): string {
   return `${dot > slash ? name.slice(0, dot) : name}.txt`
 }
 
-function extractFirstPrompt(history: dialog.Turn[]): string fails regexparse.BadPattern | regexprog.TooBig {
-  for (const turn of history) {
-    if (turn.role != "user") {
-      continue
-    }
-    let text = ""
-    for (const part of turn.parts) {
-      if (part.kind == "text" && said(part)) {
-        text = part.text
-        break
-      }
-    }
-    const firstLine = redactSecrets.redact(redactSecrets.createSecretRedactor([]), text).split("\n")[0].trim()
-    const points = utf8.decode(firstLine) catch {
-      return ""
-    }
-    if (points.length <= 50) {
-      return firstLine
-    }
-    const head = utf8.encode(points.slice(0, 49)) catch {
-      return ""
-    }
-    return `${head}\u{2026}`
+function firstPromptOf(document: TranscriptExport): string {
+  const opening = document.messages.find(message => message.role == "user" && message.text != "")
+  const firstLine = (opening?.text ?? "").split("\n")[0].trim()
+  const points = utf8.decode(firstLine) catch {
+    return ""
   }
-  return ""
+  if (points.length <= 50) {
+    return firstLine
+  }
+  const head = utf8.encode(points.slice(0, 49)) catch {
+    return ""
+  }
+  return `${head}\u{2026}`
 }
 
 function named(point: int): bool {
@@ -246,9 +311,9 @@ function sanitizeFilename(text: string): string {
   return name
 }
 
-function defaultFilename(history: dialog.Turn[], c: dates.Wall | null): string fails regexparse.BadPattern | regexprog.TooBig {
+function defaultFilename(document: TranscriptExport, c: dates.Wall | null): string {
   const timestamp = c == null ? "" : `${c.year}-${numerals.two(c.month)}-${numerals.two(c.day)}-${numerals.two(c.hour)}${numerals.two(c.minute)}${numerals.two(c.second)}`
-  const slug = sanitizeFilename(extractFirstPrompt(history))
+  const slug = sanitizeFilename(firstPromptOf(document))
   return slug != "" ? `${timestamp}-${slug}.txt` : `conversation-${timestamp}.txt`
 }
 
@@ -266,13 +331,12 @@ function sessionName(record: string): string {
   return name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : name
 }
 
-function content(chatting: chat.Chatting, asJson: bool): string | null uses files, shell, clock {
-  const cwd = filesCwd.getCwd("")
-  const history = transcriptReader.history(chatting.kept.record)
-  const document = transcriptExport(history, crewLines(history, chatting.kept.record), sessionName(chatting.kept.record), cwd) catch {
-    return null
-  }
+function rendered(document: TranscriptExport, asJson: bool): string {
   return asJson ? `${indented(json.stringify(document))}\n` : transcriptExportText(document)
+}
+
+function exported(chatting: chat.Chatting): TranscriptExport | null uses files, shell, clock {
+  return transcriptExport(chatting.kept.record, filesCwd.getCwd("")) catch { return null }
 }
 
 function written(name: string, text: string): string uses files, shell {
@@ -290,12 +354,13 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
     chat.note("Export cancelled")
     return "done"
   }
-  const text = content(chatting, false)
-  if (text == null) {
+  const document = exported(chatting)
+  if (document == null) {
     chatting.status = 1
     chat.note("Failed to export conversation: Unknown error")
     return "done"
   }
+  const text = rendered(document, false)
   if (order == ExportDialog.CLIPBOARD) {
     const receipt = osc.setClipboardWithReceipt(text, files.system())
     screen.write(receipt.sequence)
@@ -314,16 +379,15 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
 function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock {
   const trimmed = args.trim()
   const asJson = trimmed.toLowerCase().endsWith(".json")
-  const text = content(chatting, asJson)
-  if (text == null) {
+  const document = exported(chatting)
+  if (document == null) {
     chatting.status = 1
     chat.note("Failed to export the conversation: unknown error")
     return "done"
   }
+  const text = rendered(document, asJson)
   if (trimmed == "") {
-    const suggested = defaultFilename(transcriptReader.history(chatting.kept.record), localtime.civil(localtime.load(), clock.now())) catch {
-      return "done"
-    }
+    const suggested = defaultFilename(document, localtime.civil(localtime.load(), clock.now()))
     const stats = `${text == "" ? 0 : text.split("\n").length} lines${itemGap.GAP}${formatByteSize(text.length)}`
     if (!chat.modal({ kind: "export", export: ExportDialog.open(stats, filesPath.style(), filesCwd.getCwd(""), suggested) })) {
       processSlashCommand.refuseUnavailable(command)
