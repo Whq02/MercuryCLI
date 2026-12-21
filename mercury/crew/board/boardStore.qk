@@ -1097,17 +1097,36 @@ function presenting(mut b: Board, agent: string, ids: string[], pending: int[]) 
   advance(b, agent)
 }
 
-function rosterNotice(mut b: Board, team: string, captain: string, id: string) {
-  const name = seatName({ name: nameOf(b, captain), captain: true })
-  const record = crewFrames.crewFrameJson({ roster: { team, captain, name } })
+function rosterNotice(mut b: Board, team: string, captain: string, former: string, briefed: bool, id: string) {
+  const name = nameOf(b, captain)
+  const roster: json.Value = { team, captain, name: seatName({ name, captain: true }) }
   for (const one of b.members) {
-    if (one.enrolled) {
-      b.notices.push({ id: `roster:${id}`, recipient: one.agent, text: record })
+    if (!one.enrolled) {
+      continue
     }
+    if (one.agent == LEAD || cloudTargetOf(b, one.agent) != null || (briefed && one.agent == captain)) {
+      b.notices.push({ id: `roster:${id}`, recipient: one.agent, text: crewFrames.crewFrameJson({ roster }) })
+      continue
+    }
+    const notice = one.agent == captain ? prompts.boardCaptainDuty(team) : one.agent == former ? prompts.boardCaptainEnded(team, name) : labelKey(teamOf(b, one.agent)) == labelKey(team) ? prompts.boardCaptainedDuty(name) : prompts.boardCaptainNamed(name, team)
+    b.notices.push({ id: `roster:${id}`, recipient: one.agent, text: crewFrames.crewFrameJson({ roster, notice }) })
   }
 }
 
-function appoint(mut b: Board, team: string, agent: string, id: string) {
+function teamNotice(mut b: Board, agent: string, team: string, was: string, id: string) {
+  const name = nameOf(b, agent)
+  const captain = captainOf(b, team)
+  const roster: json.Value = { team, seat: agent, name }
+  for (const one of b.members) {
+    if (!one.enrolled || one.agent == LEAD || cloudTargetOf(b, one.agent) != null) {
+      continue
+    }
+    const notice = one.agent == agent ? prompts.boardTeamOwn(team, was, captain == "" ? "" : nameOf(b, captain)) : prompts.boardTeamPeer(name, team, was)
+    b.notices.push({ id: `roster:${id}`, recipient: one.agent, text: crewFrames.crewFrameJson({ roster, notice }) })
+  }
+}
+
+function appoint(mut b: Board, team: string, agent: string, briefed: bool, id: string) {
   const current = captainOf(b, team)
   if (current == agent) {
     return
@@ -1123,7 +1142,7 @@ function appoint(mut b: Board, team: string, agent: string, id: string) {
       arm(b, seat.agent, `captain:${seat.agent}:${latest(b)}`, latest(b), { kind: "team", agent: "", name: "", subject: "", value: "", team: seat.team }, true)
     }
   }
-  rosterNotice(b, team, agent, id)
+  rosterNotice(b, team, agent, current, briefed, id)
 }
 
 function reserveCount(b: Board, team: string, agent: string): int {
@@ -1188,7 +1207,7 @@ function enrolling(mut b: Board, agent: string, name: string, id: string) {
         if (pair.agent == retired) {
           b.captains = b.captains.filter(one => one.agent != retired)
           if (team != "" && labelKey(pair.team) == labelKey(team)) {
-            appoint(b, team, agent, id)
+            appoint(b, team, agent, true, id)
           }
         }
       }
@@ -1196,7 +1215,7 @@ function enrolling(mut b: Board, agent: string, name: string, id: string) {
     }
   }
   if (captain && team != "") {
-    appoint(b, team, agent, id)
+    appoint(b, team, agent, true, id)
   }
   let cloud = b.cloud
   if (cloud == null) {
@@ -1422,7 +1441,7 @@ function notAssigned(reason: resultText.Pair): Assigned {
   return { ok: false, reason: reason.today, modelReason: reason.text, name: "", team: "" }
 }
 
-door function assignTeam(p: Principal, seat: string, team: string): Assigned {
+door function assignTeam(p: Principal, seat: string, team: string, id: string): Assigned {
   if (p.agent != LEAD) {
     return notAssigned(crewResultWords.BOARD_TEAM_LEAD_ONLY)
   }
@@ -1445,6 +1464,9 @@ door function assignTeam(p: Principal, seat: string, team: string): Assigned {
     return notAssigned(crewResult.words(e.why, e.modelWhy))
   }
   board.teams.set(agent, label)
+  if (current != label) {
+    teamNotice(board, agent, label, current, id)
+  }
   return { ok: true, reason: "", name: found[0].name, team: label }
 }
 
@@ -1459,7 +1481,7 @@ door function assignCaptain(p: Principal, team: string, seat: string, id: string
   if (found[0].cloud != null) {
     return notAssigned(crewResultWords.CLOUD_NO_CAPTAIN)
   }
-  appoint(board, found[0].team, found[0].agent, id)
+  appoint(board, found[0].team, found[0].agent, false, id)
   return { ok: true, reason: "", name: found[0].name, team: found[0].team }
 }
 
