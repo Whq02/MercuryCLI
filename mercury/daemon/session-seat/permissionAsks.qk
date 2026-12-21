@@ -410,7 +410,7 @@ function evictOldest() uses files, shell, clock, random, screen, network, secret
 function denyUnattended(requestId: string, short: string, rec: concourseRecord.ConcourseWorkerRecordV1, toolName: string): json.Value uses files, shell, clock, random, screen {
   daemonLogStamp.say(`[daemon] permission ask ${requestId} (${toolName} for ${short}) denied at once \u{2014} ${NO_CLIENT_ATTACHED_CAUSE}`)
   try {
-    obligations.recordSettledObligation({ ref: `permission:${requestId}`, sessionId: rec.sessionId, question: `"${rec.title ?? short}" asked to run ${toolName} \u{2014} denied at once: ${NO_CLIENT_ATTACHED_CAUSE}`, owner: "operator", scope: "switchboard" }, "withdrawn", `daemon: denied at once \u{2014} ${NO_CLIENT_ATTACHED_CAUSE}`)
+    obligations.recordSettledObligation({ ref: `permission:${requestId}`, sessionId: rec.sessionId, question: `"${olderChats.sanitizeLabel(directory.chatTitleOf(rec))}" asked to run ${toolName} \u{2014} denied at once: ${NO_CLIENT_ATTACHED_CAUSE}`, owner: "operator", scope: "switchboard" }, "withdrawn", `daemon: denied at once \u{2014} ${NO_CLIENT_ATTACHED_CAUSE}`)
   } catch (e: storeLock.LockBusy) {
     debugLog.logForDebugging(`[daemon] unattended-ask receipt write failed: ${e.words}`, "debug")
   }
@@ -488,7 +488,7 @@ function holdWorkerAsk(short: string, params: json.Value, wireId: int): json.Val
   hold(ask)
   publishAsksFor(rec.sessionId, [])
   try {
-    const upserted = obligations.upsertObligation({ ref: `permission:${requestId}`, sessionId: rec.sessionId, question: askWords.askBoardQuestion(rec.title ?? short, toolName), owner: "operator", scope: "switchboard" })
+    const upserted = obligations.upsertObligation({ ref: `permission:${requestId}`, sessionId: rec.sessionId, question: askWords.askBoardQuestion(olderChats.sanitizeLabel(directory.chatTitleOf(rec)), toolName), owner: "operator", scope: "switchboard" })
     obliged(requestId, upserted.obligationId)
     ask.obligationId = upserted.obligationId
   } catch (e: storeLock.LockBusy) {

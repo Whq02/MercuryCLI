@@ -403,7 +403,8 @@ function needsYouRowOf(o: obligations.ObligationV1, allRecords: concourseRecord.
   if (rec != null && !bootCardFacts.inProject(project, rec.workspaceId, nowMs)) {
     home = olderChats.sanitizeLabel(bootCardFacts.projectDisplayName(rec.workspaceId))
   }
-  const question = olderChats.sanitizeLabel(o.question)
+  const chat = rec == null ? "" : olderChats.sanitizeLabel(sessionNaming.sessionTitleOf(rec.title, rec.workspaceId, olderChats.headBriefLabel(rec.sessionId, rec.workspaceId, 48, false)))
+  const question = liveTiles.askTileCopy(chat, olderChats.sanitizeLabel(o.question))
   let foreignProject: contracts.ForeignProject | null = null
   if (home != null && rec != null) {
     foreignProject = { dir: rec.workspaceId, name: home }
@@ -412,7 +413,7 @@ function needsYouRowOf(o: obligations.ObligationV1, allRecords: concourseRecord.
     obligationId: o.obligationId,
     ref: o.ref,
     sessionId: o.sessionId,
-    title: home != null ? olderChats.sanitizeLabel(`switch to ${home}${itemGap.GAP}needs you`) : olderChats.sanitizeLabel(o.question.length > 24 ? `${o.question.slice(0, 24)}\u{2026}` : o.question),
+    title: home != null ? olderChats.sanitizeLabel(`switch to ${home}${itemGap.GAP}needs you`) : chat != "" ? chat : olderChats.sanitizeLabel(o.question.length > 24 ? `${o.question.slice(0, 24)}\u{2026}` : o.question),
     question,
     projectLabel: rec != null ? olderChats.sanitizeLabel(bootCardFacts.projectDisplayName(rec.workspaceId)) : projectLabel,
     agentLabel: olderChats.sanitizeLabel(o.owner),
