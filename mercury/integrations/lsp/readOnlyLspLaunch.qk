@@ -112,7 +112,7 @@ function linuxSocketFilter(arch: string): string fails lspServerManager.LspError
 }
 
 function bwrapSupportsDisableUserns(): bool uses shell {
-  const probed = shell.run(`${BWRAP} --help </dev/null`, PROBE_MS)
+  const probed = shell.run(`${BWRAP} --help </dev/null`, { timeout: PROBE_MS, env: shell.environ() })
   return probed.code == 0 && `${probed.stdout}${probed.stderr}`.includes("--disable-userns")
 }
 
@@ -123,7 +123,7 @@ function isolation(supportsDisableUserns: bool): string[] {
 function ensureBwrapUsable(supportsDisableUserns: bool) uses files, shell fails lspServerManager.LspError {
   const probeCmd = folders.exists("/bin/true") ? ["/bin/true"] : folders.exists("/usr/bin/true") ? ["/usr/bin/true"] : ["/bin/sh", "-c", ""]
   const words = [BWRAP, ...isolation(supportsDisableUserns), "--die-with-parent", "--new-session", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--cap-drop", "ALL", "--", ...probeCmd]
-  const probed = shell.run(`${shellQuote.quote(words)} </dev/null`, PROBE_MS)
+  const probed = shell.run(`${shellQuote.quote(words)} </dev/null`, { timeout: PROBE_MS, env: shell.environ() })
   if (probed.code == 0) {
     return
   }
@@ -188,7 +188,7 @@ function startReadOnly(mut w: lspServerManager.World, i: int, cwd: string, cache
     environment.push(value)
   }
   try {
-    files.write(filterPath, linuxSocketFilter(shell.run("uname -m </dev/null", PROBE_MS).stdout.trim()))
+    files.write(filterPath, linuxSocketFilter(shell.run("uname -m </dev/null", { timeout: PROBE_MS, env: shell.environ() }).stdout.trim()))
     files.chmod(filterPath, 0o600)
     files.write(argsPath, `${environment.join("\u{0}")}\u{0}`)
     files.chmod(argsPath, 0o600)

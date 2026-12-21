@@ -27,7 +27,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     }
     const next = `.mercury/climb/builder${end}`
     folders(".mercury/climb")
-    const rebuilt = said(shell.run(`${local(host, quick)} ${next} library/builder.qk library/mercurySources.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk ${mercurySources.tools().join(" ")}`))
+    const rebuilt = said(shell.run(`${local(host, quick)} ${next} library/builder.qk library/mercurySources.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk ${mercurySources.tools().join(" ")}`, { env: shell.environ() }))
     if (rebuilt != 0) {
       return rebuilt
     }
@@ -39,7 +39,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     if (watch) { return 75 }
     if (deploy) { again += " deploy" }
     if (checking) { again += " check" }
-    return shell.run(again, { inherit: true }).code
+    return shell.run(again, { inherit: true, env: shell.environ() }).code
   }
   if (compiler) { return 0 }
   if (checking) { return checked(runtime, host, watch) }
@@ -70,12 +70,12 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     if (!application(app, paths, given, runtime, host, timing, basis, prior) || !languageServer(`.mercury/bin/quickls${end}`, runtime, host, quick)) {
       return 1
     }
-    shell.run([local(host, app), "install", "--packs", carriedFrom()], { inherit: true })
+    shell.run([local(host, app), "install", "--packs", carriedFrom()], { inherit: true, env: shell.environ() })
     folders("quicksilver/references")
     for (const name of ["LANGUAGE.md", "LIBRARY.md", "MEMORY.md"]) {
       files.write(`quicksilver/references/${name}`, files.read(name))
     }
-    if (deploy) { return said(shell.run([local(host, app), "install", "--deploy-source"])) }
+    if (deploy) { return said(shell.run([local(host, app), "install", "--deploy-source"], { env: shell.environ() })) }
     screen.print(`${here(host)}${local(host, "/" + app)}`)
     return 0
   }
@@ -91,11 +91,11 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     }
   }
   files.write(`${out}/LANGUAGE.md`, [files.read("LANGUAGE.md"), files.read("LIBRARY.md"), files.read("MEMORY.md")].join("\n"))
-  const packs = said(shell.run(`${quote(host, local(host, `${out}/quicksilver-${host.name}${end}`))} install --collect-packs ${quote(host, local(host, `${out}/packs`))}`))
+  const packs = said(shell.run(`${quote(host, local(host, `${out}/quicksilver-${host.name}${end}`))} install --collect-packs ${quote(host, local(host, `${out}/packs`))}`, { env: shell.environ() }))
   if (packs != 0) {
     return packs
   }
-  const archives = said(shell.run(`${quote(host, local(host, `${out}/quicksilver-${host.name}${end}`))} install --release-archives ${quote(host, local(host, out))}`))
+  const archives = said(shell.run(`${quote(host, local(host, `${out}/quicksilver-${host.name}${end}`))} install --release-archives ${quote(host, local(host, out))}`, { env: shell.environ() }))
   if (archives != 0) {
     return archives
   }
@@ -103,7 +103,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   if (!made(download, ["library/download.qk", "library/downloadunix.qk", "library/downloadwindows.qk", "secure/shash256.qk"], runtime, host, false)) {
     return 1
   }
-  const lines = shell.run(`${local(host, download)} ${quote(host, out)} ${quote(host, args[2])}`)
+  const lines = shell.run(`${local(host, download)} ${quote(host, out)} ${quote(host, args[2])}`, { env: shell.environ() })
   files.write(`${out}/install-lines.txt`, lines.stdout)
   const code = said({ code: lines.code, stdout: "", stderr: lines.stderr })
   if (code == 0) {
@@ -552,7 +552,7 @@ function current(runtime: string, host: schema.Target, quick: string): bool uses
 function climb(runtime: string, host: schema.Target, quick: string): int uses files, screen, shell, clock fails NotFound | Denied {
   const fresh = catalogued(files.read("compiler/inputs.qk"))
   if (inputs.catalogue() == fresh) {
-    const checked = shell.run(host.system == "windows" ? "seed\\build.cmd check" : "seed/build check")
+    const checked = shell.run(host.system == "windows" ? "seed\\build.cmd check" : "seed/build check", { env: shell.environ() })
     if (checked.code != 0) {
       const stop = checked.stderr.split("\n")[0]
       const source = files.read(stop.split(":")[0]) catch {
@@ -579,8 +579,8 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
   }
   files.image(hybrid, image.words, image.size)
   const list = mercurySources.compiler().join(" ")
-  const one = said(shell.run(`${local(host, hybrid)} ${first} ${list}`))
-  const two = one != 0 ? one : said(shell.run(`${local(host, first)} ${second} ${list}`))
+  const one = said(shell.run(`${local(host, hybrid)} ${first} ${list}`, { env: shell.environ() }))
+  const two = one != 0 ? one : said(shell.run(`${local(host, first)} ${second} ${list}`, { env: shell.environ() }))
   if (two != 0) {
     clear(place)
     return two
@@ -787,7 +787,7 @@ function said(done: shell.Output): int uses screen {
 }
 
 function here(host: schema.Target): string uses shell {
-  const text = shell.run(host.system == "windows" ? "cd" : "pwd -P").stdout
+  const text = shell.run(host.system == "windows" ? "cd" : "pwd -P", { env: shell.environ() }).stdout
   let end = text.length
   while (end > 0 && (text.charCodeAt(end - 1) == 10 || text.charCodeAt(end - 1) == 13)) {
     end -= 1

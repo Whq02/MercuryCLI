@@ -285,7 +285,7 @@ function commandPathOf(roots: LayoutRoots, version: string): string uses files {
 function trial(binary: string, version: string): string uses files, shell {
   const folder = paths.dirname(filesPath.style(), binary)
   try {
-    const answer = shell.run([binary, "--version"], { cwd: folder, timeout: NATIVE_TRIAL_TIMEOUT_MS })
+    const answer = shell.run([binary, "--version"], { cwd: folder, timeout: NATIVE_TRIAL_TIMEOUT_MS, env: shell.environ() })
     if (answer.code != 0) {
       return `${binary} ended with exit code ${answer.code}`
     }

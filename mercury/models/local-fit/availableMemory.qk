@@ -16,7 +16,7 @@ const FILE_BACKED_PAGES = regex.compile("File-backed pages:\\s+(\\d+)", "")
 
 function runProbeOutput(words: string[]): string | null uses shell {
   try {
-    const answer = shell.run(words, { timeout: 4000 })
+    const answer = shell.run(words, { timeout: 4000, env: shell.environ() })
     return answer.code == 0 ? answer.stdout : null
   } catch (e: shell.NotStarted | shell.TimedOut) {
     return null

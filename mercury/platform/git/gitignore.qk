@@ -3,7 +3,7 @@ function quoted(text: string): string {
 }
 
 function gitIn(cwd: string, args: string[]): shell.Output uses files, shell {
-  return shell.run(`cd ${quoted(cwd)} && ${quoted(gitExe.gitExe())} ${args.map(arg => quoted(arg)).join(" ")}`)
+  return shell.run(`cd ${quoted(cwd)} && ${quoted(gitExe.gitExe())} ${args.map(arg => quoted(arg)).join(" ")}`, { env: shell.environ() })
 }
 
 function isPathGitignored(filePath: string, cwd: string): bool uses files, shell {

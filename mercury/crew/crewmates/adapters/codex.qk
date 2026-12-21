@@ -114,7 +114,7 @@ function ensureChild(cid: int): int uses files, shell, screen, network, clock, r
   if (state != null && state.child != 0) {
     return state.child
   }
-  const child = ndjsonChild.realNdjsonChild("codex", ["app-server"], null, null)
+  const child = ndjsonChild.realNdjsonChild("codex", ["app-server"], null, subprocessEnv.subprocessEnv("window", false))
   childSet(cid, child)
   ndjsonChild.onLine(child, lineListener(cid))
   ndjsonChild.onExit(child, exitListener(cid, child))

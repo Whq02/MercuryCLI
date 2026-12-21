@@ -1,7 +1,7 @@
 type FileTreeGit = { branch: string, marks: Map<string, fileTree.GitMark> }
 
 function gitIn(root: string, args: string[]): shell.Output | null uses shell {
-  const out = shell.run(`cd ${shellQuote.quoteOne(root)} && git ${shellQuote.quote(args)}`) catch {
+  const out = shell.run(`cd ${shellQuote.quoteOne(root)} && git ${shellQuote.quote(args)}`, { env: shell.environ() }) catch {
     return null
   }
   return out
@@ -18,7 +18,7 @@ function readFileTreeGit(root: string): FileTreeGit | null uses shell {
   }
   const branch = gitIn(root, ["rev-parse", "--abbrev-ref", "HEAD"])
   const status = gitIn(root, ["-c", "core.quotePath=false", "status", "--porcelain", "-z", "--untracked-files=all", "--", "."])
-  const real = shell.run(`cd ${shellQuote.quoteOne(root)} && pwd -P`) catch {
+  const real = shell.run(`cd ${shellQuote.quoteOne(root)} && pwd -P`, { env: shell.environ() }) catch {
     return null
   }
   const base = real.code == 0 && real.stdout.trim() != "" ? real.stdout.trim() : root

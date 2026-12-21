@@ -5,7 +5,7 @@ function bridgeAction(operands: string[], _given: Map<string, string[]>): int us
 }
 
 function run(words: string[], limitMs: int): shell.TimedOutput | null uses files, shell {
-  const ran = shell.run(spawnPlan.commandLineOf(words), { timeout: limitMs }) catch {
+  const ran = shell.run(spawnPlan.commandLineOf(words), { timeout: limitMs, env: shell.environ() }) catch {
     return null
   }
   return { code: ran.code, stdout: ran.stdout, stderr: ran.stderr, timedOut: ran.timedOut }

@@ -180,7 +180,7 @@ function errnoWords(code: int, mac: bool): string {
 function hosted(argv: string[], cols: int, rows: int, logFile: string, inputFile: string): int uses files, shell, clock {
   let child = -1
   try {
-    child = shell.start(argv, { pty: { cols, rows } })
+    child = shell.start(argv, { pty: { cols, rows }, env: shell.environ() })
   } catch (e: shell.NotStarted) {
     try {
       files.append(logFile, prompts.ptyHostCannotStart(argv[0], startRefusal(e.code)))

@@ -21,7 +21,7 @@ function measured(): Headroom uses files, shell {
   const system = files.system()
   if (system == "macos") {
     try {
-      const ran = shell.run(["vm_stat"], { timeout: VM_STAT_TIMEOUT_MS })
+      const ran = shell.run(["vm_stat"], { timeout: VM_STAT_TIMEOUT_MS, env: shell.environ() })
       const available = ran.code == 0 ? availableMemory.parseDarwinVmStat(ran.stdout) : null
       if (available != null && available > 0) {
         value = { availableB: available, source: "vm_stat" }

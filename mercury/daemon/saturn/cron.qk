@@ -233,7 +233,7 @@ function namedZone(): string uses files, shell {
     return "UTC"
   }
   try {
-    const link = shell.run("readlink /etc/localtime", 2000)
+    const link = shell.run("readlink /etc/localtime", { timeout: 2000, env: shell.environ() })
     const named = afterZoneinfo(link.stdout.trim())
     return named == "" ? "UTC" : named
   } catch (e: shell.TimedOut) {

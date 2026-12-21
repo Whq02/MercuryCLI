@@ -62,7 +62,7 @@ function openHost(): WindowsHost uses files, shell fails HostFailed {
   files.write(script, processSweepWindowsHost.processSweepWindowsHost()) catch {
     e => fail HostFailed { why: `The Windows process reader could not be written (${e.path})` }
   }
-  const child = shell.start(`"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${script}"`) catch {
+  const child = shell.start(`"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${script}"`, { env: shell.environ() }) catch {
     _ => fail HostFailed { why: "The Windows process reader could not be started" }
   }
   return { child, pending: "" }

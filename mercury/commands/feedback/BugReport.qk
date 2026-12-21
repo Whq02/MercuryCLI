@@ -107,7 +107,7 @@ function osType(): string uses files {
 
 function osRelease(): string uses files, shell {
   if (files.system() == "windows") {
-    const said = shell.run(["cmd", "/c", "ver"]) catch {
+    const said = shell.run(["cmd", "/c", "ver"], { env: shell.environ() }) catch {
       return "unknown"
     }
     const at = said.stdout.indexOf("Version ")
@@ -117,7 +117,7 @@ function osRelease(): string uses files, shell {
     const parts = said.stdout.slice(at + 8).split("]")[0].trim().split(".")
     return parts.slice(0, 3).join(".")
   }
-  const said = shell.run(["uname", "-r"]) catch {
+  const said = shell.run(["uname", "-r"], { env: shell.environ() }) catch {
     return "unknown"
   }
   return said.stdout.trim()

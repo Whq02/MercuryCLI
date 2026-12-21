@@ -54,7 +54,7 @@ door function exchange(ask: nativeHost.HostAsk, limitMs: int | null): nativeDriv
   }
   let child = take()
   if (child < 0) {
-    child = shell.start([shell.program(), "desktop-host", "stream"]) catch {
+    child = shell.start([shell.program(), "desktop-host", "stream"], { env: shell.environ() }) catch {
       return { kind: "failed", note: "the native reader could not be started" }
     }
   }

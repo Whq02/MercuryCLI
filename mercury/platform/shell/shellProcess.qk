@@ -43,8 +43,7 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
     } else if (launch.kind == "bash") {
       child = shell.start(launch.argv, { env: launch.env, confine: confined, secrets: handed })
     } else {
-      const env = launch.env
-      child = env == null ? shell.start(launch.line, { confine: confined, secrets: handed }) : shell.start(launch.line, { env, confine: confined, secrets: handed })
+      child = shell.start(launch.line, { env: launch.env, confine: confined, secrets: handed })
     }
   } catch (e: shell.NotStarted) {
     shellTaskState.settle(id, 1, "unstarted", clock.now())

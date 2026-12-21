@@ -43,7 +43,7 @@ function operatorName(): string uses files, shell {
   if (held != null) {
     return held
   }
-  const answer = shell.run("id -un") catch {
+  const answer = shell.run("id -un", { env: shell.environ() }) catch {
     return fallback
   }
   const name = answer.code == 0 ? answer.stdout.trim() : ""

@@ -124,7 +124,7 @@ function processStartMs(pid: int): int | null uses files, shell {
   if (files.system() == "windows") {
     return windowsJobs.processStartMs(pid)
   }
-  const probed = shell.run(`LC_ALL=C TZ=UTC ps -o lstart= -p ${pid}`, 2000) catch {
+  const probed = shell.run(`LC_ALL=C TZ=UTC ps -o lstart= -p ${pid}`, { timeout: 2000, env: shell.environ() }) catch {
     return null
   }
   const words = probed.stdout.trim().split(" ").filter(word => word != "")

@@ -19,7 +19,7 @@ function savedKey(name: string): string | null uses files, shell {
   const program = hostSsh.sshProgram("ssh-keygen") catch {
     return null
   }
-  const found = shell.run([program, "-l", "-F", name, "-f", knownHosts()], { timeout: 30000 }) catch {
+  const found = shell.run([program, "-l", "-F", name, "-f", knownHosts()], { timeout: 30000, env: shell.environ() }) catch {
     return null
   }
   if (found.code != 0) {

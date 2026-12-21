@@ -26,7 +26,7 @@ function which(binary: string): string | null uses files, shell {
     return null
   }
   try {
-    const found = shell.run(`command -v ${owners.shellQuoted(binary)}`, 5000)
+    const found = shell.run(`command -v ${owners.shellQuoted(binary)}`, { timeout: 5000, env: shell.environ() })
     const path = found.stdout.trim()
     return found.code == 0 && path.startsWith("/") ? path : null
   } catch (e: shell.TimedOut) {
@@ -288,7 +288,7 @@ function describeBrowserReadiness(): BrowserReadiness uses files, shell {
 
 function browserVersionOf(executablePath: string): string | null uses files, shell {
   try {
-    const out = shell.run(`${owners.shellQuoted(executablePath)} --version`, 5000)
+    const out = shell.run(`${owners.shellQuoted(executablePath)} --version`, { timeout: 5000, env: shell.environ() })
     const text = out.stdout.trim()
     return out.code == 0 && text != "" ? text : null
   } catch (e: shell.TimedOut) {

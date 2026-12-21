@@ -88,7 +88,7 @@ function rememberedDoors(folder: string, owner: string): Map<string, string> use
 
 function machineName(): string uses shell {
   try {
-    const out = shell.run("hostname", 2000)
+    const out = shell.run("hostname", { timeout: 2000, env: shell.environ() })
     const name = out.stdout.trim().split(".")[0]
     return name == "" ? "This computer" : name
   } catch (e: shell.TimedOut | shell.NotStarted) {

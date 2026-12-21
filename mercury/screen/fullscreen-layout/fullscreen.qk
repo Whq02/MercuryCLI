@@ -12,7 +12,7 @@ function inTmuxControlMode(): bool uses shell {
   if (program != null) {
     return false
   }
-  const asked = shell.run("tmux display-message -p '#{client_control_mode}'")
+  const asked = shell.run("tmux display-message -p '#{client_control_mode}'", { env: shell.environ() })
   return asked.code == 0 && asked.stdout.trim() == "1"
 }
 
@@ -20,7 +20,7 @@ function maybeGetTmuxMouseHint(): string | null uses shell {
   if (shell.env("TMUX") == null || inTmuxControlMode()) {
     return null
   }
-  const shown = shell.run("tmux show -Av mouse")
+  const shown = shell.run("tmux show -Av mouse", { env: shell.environ() })
   return shown.code == 0 && shown.stdout.trim() != "on" ? TMUX_MOUSE_HINT : null
 }
 

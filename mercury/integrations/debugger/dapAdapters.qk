@@ -60,7 +60,7 @@ function quicksilverImage(program: string, cwd: string): QuicksilverImage uses f
   const inside = relative != null && !relative.startsWith("..")
   const root = inside ? cwd : paths.dirname(style, program)
   const source = inside ? relative ?? name : name
-  const built = catch shell.run([server, "--debug", image, source], { cwd: root, timeout: 300000 })
+  const built = catch shell.run([server, "--debug", image, source], { cwd: root, timeout: 300000, env: hostEnv.hostEnv("window") })
   if (!built.ok) {
     return { image: "", error: prompts.DAP_QK_NO_QUICKLS }
   }
@@ -778,7 +778,7 @@ door function devToolsSecurity(): string uses files, shell {
     return ""
   }
   try {
-    const out = shell.run("DevToolsSecurity -status", 3000)
+    const out = shell.run("DevToolsSecurity -status", { timeout: 3000, env: shell.environ() })
     return `${out.stdout}${out.stderr}`
   } catch {
     return ""

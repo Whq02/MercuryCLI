@@ -57,7 +57,7 @@ function candidates(): string[] uses files, shell {
 
 function starts(exe: string): bool uses files, shell {
   try {
-    const child = shell.start([exe, ...powershellProvider.buildPowerShellArgs("exit")])
+    const child = shell.start([exe, ...powershellProvider.buildPowerShellArgs("exit")], { env: hostEnv.hostEnv("window") })
     shell.stop(child)
     return true
   } catch (e: shell.NotStarted) {

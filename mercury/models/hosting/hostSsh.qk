@@ -124,7 +124,7 @@ function windowsOpenSshFolder(): string | null uses files, shell {
     files.stat(ssh) catch {
       continue
     }
-    const said = shell.run([ssh, "-V"], { timeout: 10000 }) catch {
+    const said = shell.run([ssh, "-V"], { timeout: 10000, env: shell.environ() }) catch {
       continue
     }
     if (`${said.stderr}${said.stdout}`.includes("OpenSSH_for_Windows")) {

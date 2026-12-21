@@ -32,7 +32,7 @@ function getTaskOutputDir(): string uses files, shell, random {
   } else {
     made = "."
     try {
-      const said = shell.run(["/bin/sh", "-c", "umask 077; mkdir -p \"$1\" && cd \"$1\" && pwd -P", "sh", wanted], ASK)
+      const said = shell.run(["/bin/sh", "-c", "umask 077; mkdir -p \"$1\" && cd \"$1\" && pwd -P", "sh", wanted], { timeout: ASK, env: shell.environ() })
       const line = said.stdout.split("\n")[0]
       if (said.code == 0 && line.startsWith("/")) {
         made = line

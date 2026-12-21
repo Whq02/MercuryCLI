@@ -309,7 +309,7 @@ function displaysSpan(): bool uses files, shell {
   if (known != null) {
     return known
   }
-  const ran = shell.run(["/usr/bin/defaults", "read", "com.apple.spaces", "spans-displays"], { timeout: 2000 }) catch {
+  const ran = shell.run(["/usr/bin/defaults", "read", "com.apple.spaces", "spans-displays"], { timeout: 2000, env: shell.environ() }) catch {
     keepSpan(false)
     return false
   }
@@ -350,7 +350,7 @@ function sessionsOnThisBinary(): SessionsFound uses files, shell {
   const self = shell.self()
   let listing = ""
   let read = true
-  const ran = shell.run(["/usr/sbin/lsof", "-t", "--", shell.program()], { timeout: 2000 }) catch {
+  const ran = shell.run(["/usr/sbin/lsof", "-t", "--", shell.program()], { timeout: 2000, env: shell.environ() }) catch {
     return { read: false, named: "" }
   }
   listing = ran.stdout

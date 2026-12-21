@@ -93,7 +93,7 @@ function takeMemorySample(): MemorySample uses files, shell {
   const totalBytes = fallback.totalBytes
   if (reader == "vm_stat") {
     try {
-      const answer = shell.run("vm_stat", 2000)
+      const answer = shell.run("vm_stat", { timeout: 2000, env: shell.environ() })
       const available = answer.code == 0 ? availableFromVmStat(answer.stdout) : null
       return available == null ? fallback : { availableBytes: available, totalBytes, read: "vm_stat" }
     } catch (e: shell.NotStarted | shell.TimedOut) {
@@ -298,7 +298,7 @@ function parentPid(own: int): int uses files, shell {
     return 0
   }
   try {
-    const answer = shell.run(`ps -o ppid= -p ${own}`, 2000)
+    const answer = shell.run(`ps -o ppid= -p ${own}`, { timeout: 2000, env: shell.environ() })
     return int(answer.stdout.trim()) ?? 0
   } catch (e: shell.NotStarted | shell.TimedOut) {
     return 0
@@ -310,7 +310,7 @@ function countOtherAgentClis(): int uses files, shell, clock, random, screen {
   const own = shell.self()
   const parent = parentPid(own)
   try {
-    const answer = shell.run(shellQuote.quote([listing.file].concat(listing.args)), listing.timeoutMs)
+    const answer = shell.run(shellQuote.quote([listing.file].concat(listing.args)), { timeout: listing.timeoutMs, env: shell.environ() })
     if (answer.code != 0) {
       return otherAgentClisUnread(answer.stderr.split("\n")[0] == "" ? `exit ${answer.code}` : answer.stderr.split("\n")[0])
     }

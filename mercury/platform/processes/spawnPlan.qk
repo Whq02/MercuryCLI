@@ -34,7 +34,7 @@ function commandLineOf(words: string[]): string uses files {
 }
 
 function runInherited(line: string): int | null uses shell {
-  const ran = shell.run(line, { inherit: true }) catch {
+  const ran = shell.run(line, { inherit: true, env: shell.environ() }) catch {
     return null
   }
   return ran.code

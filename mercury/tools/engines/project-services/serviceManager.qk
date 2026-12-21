@@ -240,7 +240,7 @@ function listRecords(cwd: string): serviceContracts.ServiceRecord[] uses files, 
 
 function getProcessStartToken(pid: int, previous: string | null): string | null uses shell {
   if (previous != null && previous != "" && !previous.startsWith("started:")) {
-    const ran = shell.run(["ps", "-o", "lstart=", "-p", `${pid}`], { timeout: 2000 }) catch {
+    const ran = shell.run(["ps", "-o", "lstart=", "-p", `${pid}`], { timeout: 2000, env: shell.environ() }) catch {
       return null
     }
     return ran.code == 0 ? ran.stdout.trim() : null
@@ -455,7 +455,7 @@ function withPortHolder(cwd: string, status: serviceContracts.ReadinessStatus): 
   }
   let out = ""
   try {
-    const done = shell.run(["lsof", "-nP", `-iTCP:${target.port}`, "-sTCP:LISTEN", "-Fpcn"], { cwd, timeout: 1000 })
+    const done = shell.run(["lsof", "-nP", `-iTCP:${target.port}`, "-sTCP:LISTEN", "-Fpcn"], { cwd, timeout: 1000, env: shell.environ() })
     if (done.code != 0) {
       return status
     }

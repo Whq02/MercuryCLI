@@ -59,7 +59,7 @@ function runSetupCommand(file: string, args: string[], opts: setupTypes.ExecOpti
       argv = detachedArgv(file, args, log)
     }
     try {
-      const pid = shell.detach(argv)
+      const pid = shell.detach(argv, { env: shell.environ() })
       return { rc: 0, stdout: "", stderr: "", lastLine: `pid ${pid}${log != null && log != "" ? `${itemGap.GAP}log ${log}` : ""}`, pid, detached: true }
     } catch (e: shell.NotStarted) {
       const said = `${e}`
@@ -67,7 +67,7 @@ function runSetupCommand(file: string, args: string[], opts: setupTypes.ExecOpti
     }
   }
   try {
-    const ran = shell.run([file, ...args], { timeout: opts.timeoutMs ?? setupTypes.SETUP_EXEC_TIMEOUT_MS })
+    const ran = shell.run([file, ...args], { timeout: opts.timeoutMs ?? setupTypes.SETUP_EXEC_TIMEOUT_MS, env: shell.environ() })
     const out = ran.stdout
     const err = ran.stderr
     const rc = ran.code

@@ -188,31 +188,25 @@ function deliverLine(id: int, line: string) uses files, shell, screen, network, 
   }
 }
 
-function realNdjsonChild(cmd: string, args: string[], cwd: string | null, env: Map<string, string> | null): int uses files, shell, screen, network, clock, random, secrets {
+function realNdjsonChild(cmd: string, args: string[], cwd: string | null, env: Map<string, string>): int uses files, shell, screen, network, clock, random, secrets {
   const id = opened(cmd)
   launched(id, cmd, args, cwd, env)
   return id
 }
 
-door function launched(id: int, cmd: string, args: string[], cwd: string | null, env: Map<string, string> | null) uses files, shell, screen, network, clock, random, secrets {
+door function launched(id: int, cmd: string, args: string[], cwd: string | null, env: Map<string, string>) uses files, shell, screen, network, clock, random, secrets {
   jobs.kept(spawn pump(id, cmd, args, cwd, env))
 }
 
-function started(cmd: string, args: string[], cwd: string | null, env: Map<string, string> | null): int uses shell fails shell.NotStarted {
+function started(cmd: string, args: string[], cwd: string | null, env: Map<string, string>): int uses shell fails shell.NotStarted {
   const argv = [cmd].concat(args)
-  if (cwd != null && env != null) {
+  if (cwd != null) {
     return shell.start(argv, { cwd, env })
   }
-  if (cwd != null) {
-    return shell.start(argv, { cwd })
-  }
-  if (env != null) {
-    return shell.start(argv, { env })
-  }
-  return shell.start(argv)
+  return shell.start(argv, { env })
 }
 
-function pump(id: int, cmd: string, args: string[], cwd: string | null, env: Map<string, string> | null): int uses files, shell, screen, network, clock, random, secrets {
+function pump(id: int, cmd: string, args: string[], cwd: string | null, env: Map<string, string>): int uses files, shell, screen, network, clock, random, secrets {
   const child = started(cmd, args, cwd, env) catch (e: shell.NotStarted) {
     note(`[crew/ndjsonChild:${cmd}] child error: spawn ${cmd} ENOENT`)
     settle(id, null, `spawn ${cmd} ENOENT`)

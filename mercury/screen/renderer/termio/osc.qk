@@ -37,7 +37,7 @@ type ClipboardReceipt = { sequence: string, settled: string[], noRoad: bool, con
 
 function runNative(command: string, input: string, limit: int): bool uses shell {
   try {
-    const child = shell.start(command)
+    const child = shell.start(command, { env: shell.environ() })
     shell.write(child, input)
     const done = shell.wait(child, limit)
     return done.code == 0

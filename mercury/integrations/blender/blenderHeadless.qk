@@ -64,7 +64,7 @@ function argv(bin: string, driver: string, request: string, response: string): s
 
 function runBlender(command: string[], cwd: string, ceilingMs: int, seat: string): Ran uses shell, clock {
   const began = clock.now()
-  const child = shell.start(command, { cwd }) catch (e: shell.NotStarted) {
+  const child = shell.start(command, { cwd, env: hostEnv.hostEnv("window") }) catch (e: shell.NotStarted) {
     return { code: e.code, stdout: "", stderr: `spawn ${command[0]} failed (code ${e.code})`, timedOut: false, aborted: false }
   }
   while (true) {

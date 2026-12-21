@@ -2,7 +2,7 @@ const FRAME_UNREAD = "the shell has not read this command\n"
 
 type ExecOptions = { cwd: string | null, preventCwdChanges: bool, inheritSessionEnv: bool, closing: bashProvider.ClosingPlace | null, output: string, onStdout: bool, backgroundIntent?: bool, seat: string, powershell: string | null }
 
-type Launch = { kind: "shell", line: string, env: Map<string, string> | null, pump: bool } | { kind: "bash", argv: string[], env: Map<string, string>, pump: bool } | { kind: "program", argv: string[], cwd: string, env: Map<string, string>, frame?: string }
+type Launch = { kind: "shell", line: string, env: Map<string, string>, pump: bool } | { kind: "bash", argv: string[], env: Map<string, string>, pump: bool } | { kind: "program", argv: string[], cwd: string, env: Map<string, string>, frame?: string }
 
 type Prepared = { refused: string, modelRefused?: string, launch: Launch, scrubbed: string[], folder: string, asked: string | null, notes: string[], built: bashProvider.Built, preventCwdChanges: bool, seat: string }
 
@@ -114,7 +114,7 @@ function q(word: string): string {
 }
 
 function refusedWith(refusal: resultText.Pair, seat: string): Prepared {
-  return { refused: refusal.today, modelRefused: resultText.changed(refusal.today, refusal.text), launch: { kind: "shell", line: "", env: null, pump: false }, scrubbed: [], folder: "", asked: null, notes: [], built: { commandString: "", cwdFilePath: "", closingMarks: null, pipelineStatusPath: null }, preventCwdChanges: false, seat }
+  return { refused: refusal.today, modelRefused: resultText.changed(refusal.today, refusal.text), launch: { kind: "shell", line: "", env: new Map(), pump: false }, scrubbed: [], folder: "", asked: null, notes: [], built: { commandString: "", cwdFilePath: "", closingMarks: null, pipelineStatusPath: null }, preventCwdChanges: false, seat }
 }
 
 function prepare(command: string, id: string, options: ExecOptions): Prepared uses files, shell, clock, random {

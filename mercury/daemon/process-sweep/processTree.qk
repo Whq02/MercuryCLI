@@ -145,7 +145,7 @@ function readProcessTreeUnder(rootPid: int): ProcessTreeMember[] | null uses fil
   const notedSecond = Math.floor(clock.now() / 1000)
   let rows: ProcessTreeRow[] = []
   try {
-    const listed = shell.run("LC_ALL=C ps -A -o pid=,ppid=,pgid=,lstart=", 3000)
+    const listed = shell.run("LC_ALL=C ps -A -o pid=,ppid=,pgid=,lstart=", { timeout: 3000, env: shell.environ() })
     if (listed.code == 0) {
       rows = parseProcessTreeRows(listed.stdout)
     }

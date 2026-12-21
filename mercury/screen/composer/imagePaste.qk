@@ -65,7 +65,7 @@ function nextPasteArtifactPath(): string uses files, shell, random {
 function clipboard(command: string[], env?: Map<string, string>): shell.Output | null uses shell {
   try {
     if (env != null) return shell.run(command, { env, timeout: CLIPBOARD_TIMEOUT_MS })
-    return shell.run(command, { timeout: CLIPBOARD_TIMEOUT_MS })
+    return shell.run(command, { timeout: CLIPBOARD_TIMEOUT_MS, env: shell.environ() })
   } catch {
     return null
   }

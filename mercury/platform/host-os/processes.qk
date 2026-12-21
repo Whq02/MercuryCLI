@@ -112,7 +112,7 @@ function logicalCores(): int uses files, shell {
     return int(shell.env("NUMBER_OF_PROCESSORS") ?? "") ?? 1
   }
   try {
-    const answer = shell.run(command, 2000)
+    const answer = shell.run(command, { timeout: 2000, env: shell.environ() })
     return answer.code == 0 ? int(answer.stdout.trim()) ?? 1 : 1
   } catch (e: shell.NotStarted | shell.TimedOut) {
     return 1
@@ -127,7 +127,7 @@ function loadAverageOne(): float | null uses files, shell {
     }
   } else {
     try {
-      const answer = shell.run("/usr/sbin/sysctl -n vm.loadavg", 2000)
+      const answer = shell.run("/usr/sbin/sysctl -n vm.loadavg", { timeout: 2000, env: shell.environ() })
       if (answer.code != 0) {
         return null
       }

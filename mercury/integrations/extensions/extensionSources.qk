@@ -171,7 +171,7 @@ function gitEnv(): Map<string, string> uses shell {
 }
 
 function cloneGit(url: string, ref: string | null, into: string): Materialised uses files, shell {
-  const probe = catch shell.run(["git", "--version"], { timeout: 10000 })
+  const probe = catch shell.run(["git", "--version"], { timeout: 10000, env: shell.environ() })
   if (!probe.ok || probe.value.code != 0) {
     return { ok: false, root: "", commit: null, step: "git", reason: "git is not on PATH \u{2014} install git, or add a folder or archive source" }
   }
@@ -280,7 +280,7 @@ function extractArchive(where: string, remote: bool, format: string, into: strin
     const style = filesPath.style()
     const archivePath = paths.join(style, paths.dirname(style, into), `${paths.basename(style, into)}.tgz`)
     files.write(archivePath, bytes)
-    const untar = catch shell.run(["tar", "-xzf", paths.basename(style, archivePath), "-C", paths.basename(style, into)], { cwd: paths.dirname(style, into), timeout: SOURCE_FETCH_TIMEOUT_MS })
+    const untar = catch shell.run(["tar", "-xzf", paths.basename(style, archivePath), "-C", paths.basename(style, into)], { cwd: paths.dirname(style, into), timeout: SOURCE_FETCH_TIMEOUT_MS, env: shell.environ() })
     folders.remove(archivePath) catch {}
     if (!untar.ok || untar.value.code != 0) {
       folders.remove(into) catch {}

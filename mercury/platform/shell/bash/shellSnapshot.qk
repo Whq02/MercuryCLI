@@ -237,7 +237,7 @@ function settleAgentOfTheLoginFiles(exported: string | null, reached: bool) uses
   if (pid == null || pid <= 1) {
     return
   }
-  const named = shell.run(["ps", "-o", "comm=", "-p", String(pid)], { timeout: 5000 }) catch {
+  const named = shell.run(["ps", "-o", "comm=", "-p", String(pid)], { timeout: 5000, env: shell.environ() }) catch {
     return
   }
   if (!named.stdout.trim().endsWith("ssh-agent")) {

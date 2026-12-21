@@ -252,7 +252,7 @@ function ownProcesses(pids: int[]): OwnProcesses uses files, shell, clock {
   let rowParents: int[] = []
   let rowLines: string[] = []
   try {
-    const listed = shell.run("ps -axo pid=,ppid=,command=", 10000)
+    const listed = shell.run("ps -axo pid=,ppid=,command=", { timeout: 10000, env: shell.environ() })
     if (listed.code == 0) {
       for (const row of listed.stdout.split("\n")) {
         const read = regex.find(PS_ROW, row, 0)
@@ -393,7 +393,7 @@ function launchAgentReason(args: string[], pids: int[]): string | null uses file
       }
     } else if (files.system() == "macos") {
       try {
-        const printed = shell.run(`launchctl print ${shellQuote.quote([target])}`, 2000)
+        const printed = shell.run(`launchctl print ${shellQuote.quote([target])}`, { timeout: 2000, env: shell.environ() })
         for (const found of regex.all(PRINTED_PID, printed.stdout)) {
           if (pids.includes(parseInt(printed.stdout.slice(found.groups[2], found.groups[3])) ?? -1)) {
             return ownsMercury(target)
@@ -412,7 +412,7 @@ function parentPid(pid: int): int | null uses files, shell {
     return ancestors.length > 0 ? ancestors[0] : null
   }
   try {
-    const result = shell.run(`ps -o ppid= -p ${pid}`, 10000)
+    const result = shell.run(`ps -o ppid= -p ${pid}`, { timeout: 10000, env: shell.environ() })
     const parent = parseInt(result.stdout.trim()) ?? 0
     return result.code == 0 && parent > 0 ? parent : null
   } catch (e: shell.TimedOut | shell.NotStarted) {

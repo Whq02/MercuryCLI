@@ -24,7 +24,7 @@ door function readVersion(bin: string): string uses shell {
   }
   let answer = ""
   try {
-    const out = shell.run(`${shellQuote.quote([bin])} --version </dev/null`, VERSION_TIMEOUT_MS)
+    const out = shell.run(`${shellQuote.quote([bin])} --version </dev/null`, { timeout: VERSION_TIMEOUT_MS, env: hostEnv.hostEnv("window") })
     let version = out.stdout.trim()
     if (version.startsWith("ruff")) {
       version = version.slice(4).trimStart()

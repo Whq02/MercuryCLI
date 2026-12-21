@@ -54,7 +54,7 @@ function xcrunFindClangd(): string uses files, shell {
     return ""
   }
   try {
-    const out = shell.run("xcrun --find clangd 2>/dev/null </dev/null", 5000)
+    const out = shell.run("xcrun --find clangd 2>/dev/null </dev/null", { timeout: 5000, env: hostEnv.hostEnv("window") })
     const found = out.stdout.trim()
     return out.code == 0 && found != "" && programs.isExecutableFile(found) ? found : ""
   } catch (e: shell.TimedOut) {

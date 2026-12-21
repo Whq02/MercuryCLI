@@ -115,7 +115,7 @@ function launchArgsFor(port: int, primary: string): LaunchArgs uses files, shell
   let downgraded = false
   if (files.system() == "linux") {
     try {
-      downgraded = shell.run("id -u", 5000).stdout.trim() == "0"
+      downgraded = shell.run("id -u", { timeout: 5000, env: shell.environ() }).stdout.trim() == "0"
     } catch (e: shell.TimedOut) {
     }
   }

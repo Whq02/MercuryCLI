@@ -104,7 +104,7 @@ function setupVscodeFamily(terminal: string, paint: Paint): SetupResult uses fil
 }
 
 function readTerminalPref(key: string): string uses shell fails SetupFailed {
-  const res = shell.run(["defaults", "read", "com.apple.Terminal", key], { timeout: 10000 }) catch {
+  const res = shell.run(["defaults", "read", "com.apple.Terminal", key], { timeout: 10000, env: shell.environ() }) catch {
     fail SetupFailed { message: `Could not read the Terminal preference '${key}'` }
   }
   const value = res.stdout.trim()
@@ -119,7 +119,7 @@ function setTerminalProfileBool(profile: string, key: string, value: bool): bool
   const target = `:Window Settings:${profile}:${key}`
   const word = value ? "true" : "false"
   for (const command of [`Add '${target}' bool ${word}`, `Set '${target}' ${word}`]) {
-    const ran = shell.run(["/usr/libexec/PlistBuddy", "-c", command, plistPath], { timeout: 10000 }) catch {
+    const ran = shell.run(["/usr/libexec/PlistBuddy", "-c", command, plistPath], { timeout: 10000, env: shell.environ() }) catch {
       continue
     }
     if (ran.code == 0) {
@@ -145,7 +145,7 @@ function setTerminalProfiles(): bool uses files, shell fails SetupFailed {
 }
 
 function restoreTerminalAfterFailure(backupPath: string): string uses files, shell, clock {
-  const restored = shell.run(["defaults", "import", "com.apple.Terminal", backupPath], { timeout: 30000 }) catch {
+  const restored = shell.run(["defaults", "import", "com.apple.Terminal", backupPath], { timeout: 30000, env: shell.environ() }) catch {
     return `Terminal setup failed AND the restore failed \u{2014} restore manually with: defaults import com.apple.Terminal ${backupPath}`
   }
   if (restored.code == 0) {
@@ -166,7 +166,7 @@ function setupAppleTerminal(paint: Paint): string uses files, shell, clock fails
   if (!allSet) {
     fail SetupFailed { message: restoreTerminalAfterFailure(backupPath) }
   }
-  shell.run(["killall", "cfprefsd"], { timeout: 10000 }) catch {}
+  shell.run(["killall", "cfprefsd"], { timeout: 10000, env: shell.environ() }) catch {}
   appleTerminalBackup.markTerminalSetupComplete()
   return [color.paint("Configured Terminal:", paint.ok), color.paint(" - Option-as-Meta enabled", paint.ok), color.paint(" - Terminal's bell silenced", paint.ok), ThemedText.dimColor("Option+Enter now inserts a newline."), ThemedText.dimColor("Restart Terminal for the change to take effect.")].join("\n")
 }

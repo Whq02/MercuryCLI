@@ -485,7 +485,7 @@ function resolveHostTimeZone(): string uses files, shell {
     return ""
   }
   try {
-    const link = shell.run("readlink /etc/localtime", 2000)
+    const link = shell.run("readlink /etc/localtime", { timeout: 2000, env: shell.environ() })
     return zoneName(link.stdout.trim())
   } catch (e: shell.TimedOut) {
     return ""

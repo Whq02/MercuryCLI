@@ -339,7 +339,7 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
   if (packs == null) {
     return 0
   }
-  const laid = shell.run([installLayout.commandPathOf(roots, result.version), "install", "--packs", packs], { inherit: true }) catch (e: shell.NotStarted) {
+  const laid = shell.run([installLayout.commandPathOf(roots, result.version), "install", "--packs", packs], { inherit: true, env: shell.environ() }) catch (e: shell.NotStarted) {
     screen.error(`${e.command} could not start (${e.code})`)
     return 1
   }

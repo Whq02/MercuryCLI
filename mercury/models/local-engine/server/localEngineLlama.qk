@@ -135,7 +135,7 @@ function llamaLacks(help: string, needs: LlamaNeed[]): string[] {
 
 function runLlamaServer(binary: string, args: string[], timeoutMs: int): LlamaRan uses shell {
   try {
-    const ran = shell.run([binary, ...args], { timeout: timeoutMs })
+    const ran = shell.run([binary, ...args], { timeout: timeoutMs, env: shell.environ() })
     const said = `${ran.stdout}\n${ran.stderr}`
     if (ran.code == 0) {
       return { said, code: 0 }
@@ -298,7 +298,7 @@ function llamaServerStartsOutcome(start: LlamaStart, platform: string, retry: st
 
 function untarInto(archive: string, into: string): string | null uses shell {
   try {
-    const ran = shell.run(["tar", "-xzf", archive, "-C", into, "--strip-components=1"], { timeout: 120000 })
+    const ran = shell.run(["tar", "-xzf", archive, "-C", into, "--strip-components=1"], { timeout: 120000, env: shell.environ() })
     if (ran.code == 0) {
       return null
     }

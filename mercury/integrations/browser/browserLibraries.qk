@@ -39,7 +39,7 @@ function libraryName(text: string): bool {
 
 function runProbe(command: string): string uses shell {
   try {
-    return shell.run(command, PROBE_TIMEOUT_MS).stdout
+    return shell.run(command, { timeout: PROBE_TIMEOUT_MS, env: shell.environ() }).stdout
   } catch (e: shell.TimedOut) {
     return ""
   }

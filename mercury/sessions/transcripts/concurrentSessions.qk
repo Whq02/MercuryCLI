@@ -210,7 +210,7 @@ door function shellsHeld(): int[] {
 
 function groupStillHolds(leader: int): bool uses shell {
   try {
-    const probed = shell.run(`kill -0 -- -${leader}`, 2000)
+    const probed = shell.run(`kill -0 -- -${leader}`, { timeout: 2000, env: shell.environ() })
     return probed.code == 0 || probed.stderr.includes("not permitted")
   } catch (e: shell.TimedOut | shell.NotStarted) {
     return true

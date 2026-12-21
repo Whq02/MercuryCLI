@@ -15,7 +15,7 @@ function holdSessionJob(): string | null uses files, shell, clock, random {
   }
   sessionJobName.noteOwnSessionJob(name)
   const program = shell.program()
-  shell.detach([program, sessionJobName.HOLD_SESSION_JOB, name], { cwd: paths.dirname(filesPath.style(), program) }) catch {
+  shell.detach([program, sessionJobName.HOLD_SESSION_JOB, name], { cwd: paths.dirname(filesPath.style(), program), env: shell.environ() }) catch {
     return `the process that keeps the job's name did not start (${program})`
   }
   return null
