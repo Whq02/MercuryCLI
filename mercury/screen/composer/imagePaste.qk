@@ -122,6 +122,10 @@ function saveClipboardImage(platform: string, path: string): bool uses files, sh
 }
 
 function readClipboardText(): string uses shell {
+  const native = windowWin.clipboardText(null) catch { null }
+  if (native != null && native != "") {
+    return native
+  }
   const result = clipboard(["powershell", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Console]::Out.Write((Get-Clipboard -Raw))"])
   return result != null && result.code == 0 ? result.stdout : ""
 }
