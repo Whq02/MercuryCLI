@@ -39,6 +39,7 @@ function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses f
     processState.setSdkBetas(betas.filterAllowedSdkBetas(preview))
   }
   runtimePosture.markSessionPosture(sessionKind.consumeSessionKindPin().kind == "oculus" ? "oculus" : "host")
+  resumeSnapshot.leanFromNow()
   ownSignals.ownSignals()
   hostedCaller.armWorkerParentWatch()
   watchSkills.start(filesCwd.getOriginalCwd())
