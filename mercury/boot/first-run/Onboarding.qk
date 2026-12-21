@@ -296,7 +296,8 @@ function chooseTerminal(mut b: Board) uses files, shell, screen, clock, random {
 function trustBody(b: Board, inner: int, rows: int): string[] uses files, shell {
   const cwd = filesCwd.getOriginalCwd()
   let lines = [""]
-  for (const line of TrustDialog.TrustDialog(inner, rows, b.trustSel, useMercuryTokens.tokens().cardBrown, cwd, configProjectConfig.getProjectPathForConfig(), b.exitKey == "" ? "" : ExitChordNotice.exitChordNoticeText(b.exitKey))) {
+  const room = MercurySetupFrame.setupFrameBodyRows(rows, MercurySetupFrame.bootNoteRows(bootNotes.bootNotes(), b.notesOpen)) - lines.length
+  for (const line of TrustDialog.TrustDialog(inner, room, b.trustSel, useMercuryTokens.tokens().cardBrown, cwd, configProjectConfig.getProjectPathForConfig(), b.exitKey == "" ? "" : ExitChordNotice.exitChordNoticeText(b.exitKey))) {
     lines.push(line)
   }
   return lines
