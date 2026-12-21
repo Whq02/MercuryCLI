@@ -1,4 +1,4 @@
-const GIT_SPAWN_CONFIG = ["--no-pager", "-c", "core.quotepath=false", "-c", "core.fsmonitor=false", "-c", "core.pager=cat"]
+const GIT_SPAWN_CONFIG = ["--no-pager", "-c", "core.quotepath=false", "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "color.ui=false", "-c", "diff.mnemonicPrefix=false", "-c", "diff.noprefix=false", "-c", "diff.srcPrefix=a/", "-c", "diff.dstPrefix=b/", "-c", "log.showSignature=false"]
 const GIT_DIFF_CONFIG = ["--no-ext-diff", "--no-textconv"]
 const STASH_OWN_FLAGS = ["-u", "--include-untracked", "--only-untracked", "--no-include-untracked"]
 const VALUE_GLOBALS = ["-C", "-c", "--exec-path", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--shallow-file", "--config-env"]
