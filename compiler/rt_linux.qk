@@ -1647,8 +1647,30 @@ function matrixCores(h: block, group: block): int {
       cores += 1
     }
   }
+  const allowed = quota()
+  if (allowed > 0 && allowed < cores) {
+    cores = allowed
+  }
   store(h + rt_heap.MATRIX_TEAM + 8, cores)
   return cores
+}
+
+function quota(): int {
+  const fd = syscall(OPEN, HERE, literal("/sys/fs/cgroup/cpu.max") + layout.TEXT, 0x80000, 0, 0, 0)
+  if (fd < 0) {
+    const most = procNumber(literal("/sys/fs/cgroup/cpu/cpu.cfs_quota_us") + layout.TEXT)
+    const period = procNumber(literal("/sys/fs/cgroup/cpu/cpu.cfs_period_us") + layout.TEXT)
+    return most <= 0 || period <= 0 ? 0 : (most + period - 1) / period
+  }
+  const text = stackBytes(64)
+  const got = read(fd, text, 63)
+  close(fd)
+  if (got <= 0 || load8(text) < 48 || load8(text) > 57) {
+    return 0
+  }
+  const most = numbered(text, text + got, 1)
+  const period = numbered(text, text + got, 2)
+  return period <= 0 ? 0 : (most + period - 1) / period
 }
 
 function matrixRelay(entry: int, lane: int, data: block): int {
