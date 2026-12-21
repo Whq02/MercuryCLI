@@ -91,7 +91,7 @@ function rebuiltWho(v: DaemonHandshakeVerdict): string {
 function reopenLine(v: DaemonHandshakeVerdict): string {
   const d = v.daemon
   if (d != null && d.version == v.client.version) {
-    return `chat engine: the installed build ${d.buildTree ?? "?"}, not this Mercury's${itemGap.GAP}/daemon`
+    return `chat engine: the installed build ${d.buildTree ?? "?"}, not this Mercury's${itemGap.GAP}${product.binaryName()} daemon status`
   }
   return `Mercury v${d?.version ?? "?"} is installed \u{2014} ${REOPEN_WORDS}`
 }
@@ -115,13 +115,13 @@ function honestLine(v: DaemonHandshakeVerdict): string | null {
       return reopenLine(v)
     }
     if (v.heal == "operator") {
-      return `${rebuiltWho(v)} \u{2014} build order unknown; ${REBUILT_UNTIL}${itemGap.GAP}/daemon shows the builds`
+      return `${rebuiltWho(v)} \u{2014} build order unknown; ${REBUILT_UNTIL}${itemGap.GAP}${product.binaryName()} daemon status`
     }
     if (v.healState == "refused") {
       return `${rebuiltWho(v)} \u{2014} ${REBUILT_UNTIL}${itemGap.GAP}${v.healDetail ?? "it cannot restart itself"}`
     }
     if (v.healState == "armed" && v.live > 0) {
-      return `${rebuiltWho(v)} running with ${liveNoun(v.live, v.liveSessions)} \u{2014} ${REBUILT_UNTIL}${itemGap.GAP}/daemon restart when ready`
+      return `${rebuiltWho(v)} running with ${liveNoun(v.live, v.liveSessions)} \u{2014} ${REBUILT_UNTIL}${itemGap.GAP}${product.binaryName()} daemon restart when ready`
     }
     return null
   }
@@ -143,10 +143,10 @@ function honestLine(v: DaemonHandshakeVerdict): string | null {
     return null
   }
   if (v.live > 0) {
-    return `${who} running with ${liveNoun(v.live, v.liveSessions)} \u{2014} ${wait}${itemGap.GAP}/daemon restart when ready`
+    return `${who} running with ${liveNoun(v.live, v.liveSessions)} \u{2014} ${wait}${itemGap.GAP}${product.binaryName()} daemon restart when ready`
   }
   if (v.heal == "operator") {
-    return `${who} running with nothing live \u{2014} ${wait}${itemGap.GAP}/daemon restart`
+    return `${who} running with nothing live \u{2014} ${wait}${itemGap.GAP}${product.binaryName()} daemon restart`
   }
   return null
 }
@@ -242,7 +242,7 @@ function daemonSkewLine(v: DaemonHandshakeVerdict | null): string | null {
   if (v.healState == "restarting") {
     return null
   }
-  return `${rebuiltWho(v)} \u{2014} ${REBUILT_UNTIL}${itemGap.GAP}/daemon restart moves it`
+  return `${rebuiltWho(v)} \u{2014} ${REBUILT_UNTIL}${itemGap.GAP}${product.binaryName()} daemon restart moves it`
 }
 
 function daemonBuildBesideScreen(v: DaemonHandshakeVerdict | null): string | null {
@@ -276,17 +276,17 @@ function healWords(v: DaemonHandshakeVerdict): string {
     return `this Mercury is not the installed build \u{2014} ${REOPEN_WORDS}`
   }
   if (v.state == "rebuilt" && v.heal == "operator") {
-    return `build order unknown; ${REBUILT_UNTIL}${itemGap.GAP}/daemon shows the builds`
+    return `build order unknown; ${REBUILT_UNTIL}${itemGap.GAP}${product.binaryName()} daemon status`
   }
   switch (v.healState) {
     case "restarting":
       return "idle-restarted"
     case "armed":
-      return `waiting on ${liveNoun(v.live, v.liveSessions)} \u{2014} /daemon restart when ready`
+      return `waiting on ${liveNoun(v.live, v.liveSessions)} \u{2014} ${product.binaryName()} daemon restart when ready`
     case "refused":
       return `restart refused: ${v.healDetail ?? "unknown"}`
     case "operator":
-      return v.live > 0 ? `waiting on ${liveNoun(v.live, v.liveSessions)} \u{2014} /daemon restart when ready` : "needs /daemon restart (a pre-handshake daemon restarts only by hand)"
+      return v.live > 0 ? `waiting on ${liveNoun(v.live, v.liveSessions)} \u{2014} ${product.binaryName()} daemon restart when ready` : `needs ${product.binaryName()} daemon restart (a pre-handshake daemon restarts only by hand)`
   }
   return v.live > 0 ? `${liveNoun(v.live, v.liveSessions)} \u{2014} restart pending` : "restart pending"
 }
@@ -579,7 +579,7 @@ function restartDaemon(by: string, persistent: bool, dir: string | null): Restar
   }
   if (first.heal == "operator") {
     if (first.live > 0) {
-      return { state: "refused", line: `daemon v${d.version} has ${liveNoun(first.live, first.liveSessions)} \u{2014} finish or stop them, then /daemon restart` }
+      return { state: "refused", line: `daemon v${d.version} has ${liveNoun(first.live, first.liveSessions)} \u{2014} finish or stop them, then ${product.binaryName()} daemon restart` }
     }
     const rec = controlSocket.readDaemonState()
     const at = rec?.dir ?? dir ?? filesCwd.getCwd("")

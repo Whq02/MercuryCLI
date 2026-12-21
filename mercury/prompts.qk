@@ -1648,7 +1648,7 @@ function mcpServerNotFound(server: string, available: string): string { return `
 function mcpServerNotConnectedWords(server: string): string { return `Server "${server}" is not connected` }
 function mcpServerNoResources(server: string): string { return `Server "${server}" does not support resources` }
 function mcpNotConnected(name: string): string { return `MCP server "${name}" is not connected` }
-function mcpExtensionSwitchedOff(extension: string, server: string): string { return `The extension ${extension} is switched off in this session, so ${server} was not started and nothing was run; it works again once ${extension} is turned on in /extensions.` }
+function mcpExtensionSwitchedOff(extension: string, server: string): string { return `The extension ${extension} is switched off in this session, so ${server} was not started and nothing was run.` }
 function mcpConnectTimeout(name: string, transport: string, label: string): string { return `MCP server "${name}" (${transport}) did not answer in ${label} — retry from /mcp` }
 function mcpOversizedMessageWords(tool: string, serverName: string, limit: string): string { return `MCP tool "${tool}" on server "${serverName}": the server sent one message over ${limit}, the stdio message limit, and the connection was dropped before this call's answer could be read; inspect the effect before retrying — MERCURY_MCP_STDIO_MESSAGE_MB raises the limit.` }
 function mcpToolInterrupted(tool: string, serverName: string): string { return `MCP tool "${tool}" on server "${serverName}": interrupted before it answered; if it has side effects, check them before calling again.` }
@@ -1843,10 +1843,10 @@ const MEDIA_GIVE_PROMPT = "Give a prompt."
 function mediaUnpackFailed(archive: string, why: string): string { return `${archive} could not be unpacked (${why})` }
 function mediaMinimaxLicense(license: string): string { return `${license} \u{b7} Separate licence required in the US, EU, UK and South Korea. Commercial use in applicable territories requires MiniMax H3 attribution; above US$20 million yearly revenue requires written authorisation. https://platform.minimax.io/h3-license` }
 const MEDIA_CHOOSE_CATALOGUE = "Choose a model from the catalogue."
-const MEDIA_ADD_LOCAL_FILES = "Add local model files to the models folder, then reopen /imagesetup."
+const MEDIA_ADD_LOCAL_FILES = "Add local model files to the models folder."
 const MEDIA_SETUP_UNREADABLE = "Media setup returned an unreadable response."
 const MEDIA_DOWNLOAD_FAILED = "Media download failed."
-const MEDIA_NO_PAUSE_RESULT = "Download did not return a pause result. Reopen /imagesetup."
+const MEDIA_NO_PAUSE_RESULT = "Download did not return a pause result."
 const MEDIA_SETUP_ABORTED = "This operation was aborted"
 function mediaSetupExited(code: int): string { return code < 0 ? "Media setup exited without a result." : `Media setup exited ${code}.` }
 const MEDIA_NAME_SOURCE = "Name a local checkpoint or a model download link."
@@ -1907,7 +1907,7 @@ const MEDIA_PREVIEW_EXCEEDS = "Image preview exceeds 1024 pixels."
 const MEDIA_MASK_PNG = "mask must be a PNG image; white paints and black keeps."
 const MEDIA_CONTROL_IMAGE_MODEL = "ControlNet needs an SD 1.5 or SDXL image model."
 function mediaNoControlRow(family: string, kind: string): string { return `No ${family} ControlNet row for ${kind}. Choose a control kind from media_models.` }
-function mediaMissingControl(id: string): string { return `Missing or incomplete control model ${id}. Pull ${id} in /imagesetup or run setup pull-model ${id}.` }
+function mediaMissingControl(id: string): string { return `Missing or incomplete control model ${id}.` }
 const MEDIA_CANNY_PNG = "Canny preprocessing needs a PNG image."
 const MEDIA_CANNY_WORDS = "Canny edge map computed from the PNG."
 const MEDIA_PREPARED_WORDS = "Prepared control map supplied by the user; no depth or pose detection is performed."
@@ -1917,7 +1917,7 @@ const MEDIA_UPSCALE_WHOLE = "upscale must be a positive whole-number factor."
 const MEDIA_UPSCALER_FACTOR = "upscaler requires an upscale factor greater than 1."
 const MEDIA_UPSCALE_LIMIT = "The runtime supports upscaled dimensions up to 8192 pixels on either axis."
 function mediaNoUpscaler(factor: int, model: string): string { return `No upscaler matches factor ${factor}${model} within the runtime's four-pass and 8192-pixel limits.` }
-function mediaPullUpscaler(id: string): string { return `Pull the upscaler in /imagesetup: ${id}. Its weights are missing, incomplete or failed SHA-256 verification.` }
+function mediaPullUpscaler(id: string): string { return `The weights for upscaler ${id} are missing, incomplete or failed SHA-256 verification.` }
 const MEDIA_UPSCALE_MEMORY = "Not enough memory is available for this upscale."
 function mercuryToolFailed(tool: string, why: string): string { return `${tool} failed: ${why}` }
 function mercuryInvalidArguments(tool: string, issues: string): string { return `Input validation error: Invalid arguments for tool ${tool}: ${issues}` }
@@ -2592,8 +2592,8 @@ function gitAskResolveRegions(count: int, regions: string, files: string[]): str
 function gitAskResolveConflict(path: string): string { return `resolve conflict ${path}` }
 
 
-const SAMPLES_ROAD_ON = "Samples is on in this session: a sample is a versioned page published from an Eval cell with `sample({ name, title?, doc, ask? })` — typed parts, never HTML; Mercury draws the page, serves it at a local URL and lists it under /samples (the nine parts arrive with the Eval tool's manual after the first cell). The operator asking to see a sample, page, mockup or report means this road, not a hand-written file — unless they name a file to write or mean a data or code sample."
-const SAMPLES_ROAD_OFF = "Samples — Mercury's versioned pages published from an Eval cell with `sample()` and listed under /samples — is off in this session, so `sample()` refuses. The Boot Menu's Samples row or MERCURY_SAMPLES=1 turns it on for new sessions; if the operator asked for one of these pages, say so before building any page by hand."
+const SAMPLES_ROAD_ON = "Samples is on in this session: a sample is a versioned page published from an Eval cell with `sample({ name, title?, doc, ask? })` — typed parts, never HTML; Mercury draws the page and serves it at a local URL (the nine parts arrive with the Eval tool's manual after the first cell). The operator asking to see a sample, page, mockup or report means this road, not a hand-written file — unless they name a file to write or mean a data or code sample."
+const SAMPLES_ROAD_OFF = "Samples — Mercury's versioned pages published from an Eval cell with `sample()` — is off in this session, so `sample()` refuses. The Boot Menu's Samples row or MERCURY_SAMPLES=1 turns it on for new sessions; if the operator asked for one of these pages, say so before building any page by hand."
 function debugWithheldLine(lldbHint: string): string { return `- The Debug tool is withheld on this machine: no debug adapter is reachable, so no launch could work. Arm one — Python \u{60}pip install debugpy\u{60} (or a build carrying the vendored adapter) · native: ${lldbHint} · Go \u{60}go install github.com/go-delve/delve/cmd/dlv@latest\u{60} — then start a new session or /clear for the tool to join.` }
 
 const GIT_SUMMARY = "Typed local Git work graph: bounded observation + preview-first atomic commit plans; repository-host PR/checks/issue context and the typed review record. Runs in the session folder or a given cwd: the repository containing that folder, or the one repository directly below it"

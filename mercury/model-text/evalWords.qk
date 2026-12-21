@@ -2,7 +2,7 @@ const DESCRIPTION = { today: "Runs one code cell in a retained Python or JavaScr
 
 const SHORT_DESCRIPTION = { today: "Run one code cell in a retained Python or JavaScript runtime: state persists across cells, and code can call session tools, spawn crewmates, and make model completions from inside the cell.", text: "Run one cell in a Python or JavaScript runtime that keeps state. Code can call session tools, start crewmates and run model completions." }
 
-const SAMPLES = { today: " With Samples on in this session, `sample()` in a cell publishes a versioned page to the operator's browser, listed under /samples: the road when the operator asks to see a sample, page, mockup or report.", text: " With Samples on, `sample()` publishes a page with a version in the operator browser under /samples. Use it for requests to see a sample, page, mockup or report." }
+const SAMPLES = { today: " With Samples on in this session, `sample()` in a cell publishes a versioned page to the operator's browser, listed under /samples: the road when the operator asks to see a sample, page, mockup or report.", text: " With Samples on, `sample()` publishes a page with a version in the operator browser. Use it for requests to see a sample, page, mockup or report." }
 
 const FIELD_LANGUAGE = { today: "The retained runtime this cell runs in.", text: "The runtime for this cell. It keeps state." }
 

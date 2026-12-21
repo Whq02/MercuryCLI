@@ -37,7 +37,7 @@ const TERMINAL_APPLE_TWEAK = "Mercury can make Option+Enter add a new line and s
 
 const TERMINAL_TWEAK = "Mercury can bind Shift+Enter in this terminal so the key adds a new line. Yes writes one keybinding into this terminal's own settings file, with a backup kept beside it."
 
-const TERMINAL_ROWS = ["yes, set it up", "not now; use /keysetup later"]
+const TERMINAL_ROWS = ["yes, set it up", "not now"]
 
 const RAIL_LABELS: Map<string, string> = { theme: "theme", provider: "sign in", "api-key": "key", guardrails: "guardrails", terminal: "terminal", trust: "trust" }
 
@@ -295,7 +295,7 @@ function chooseTerminal(mut b: Board) uses files, shell, screen, clock, random {
     return
   }
   keysetupCommand.setupTerminal() catch (e: keysetupCommand.SetupFailed) {
-    b.terminalError = `Terminal setup failed (${e.message}) \u{2014} run /keysetup later; press Enter to continue`
+    b.terminalError = `Terminal setup failed (${e.message}) \u{2014} press Enter to continue`
     return
   }
   advance(b)

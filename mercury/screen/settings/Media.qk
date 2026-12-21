@@ -27,7 +27,7 @@ type MediaState = {
   saving: bool
 }
 
-const NO_MODELS = "Open /imagesetup to choose a model."
+const NO_MODELS = "No local models."
 
 const ROOT_HINT = `Enter keeps the folder${itemGap.GAP}esc back`
 
@@ -90,7 +90,7 @@ function mediaItems(m: MediaState): configItems.SettingsItem[] {
   const settings = shown(m)
   const enabled = settings.enabled ?? false
   return [
-    { ...configItems.item("media.enabled", "Local media", "", "boolean", enabled ? "on" : "off"), setByYou: settings.enabled == true, warning: m.error != "" ? m.error : "/imagesetup installs the runtime and models." },
+    { ...configItems.item("media.enabled", "Local media", "", "boolean", enabled ? "on" : "off"), setByYou: settings.enabled == true, warning: m.error != "" ? m.error : "Local media needs a runtime and a model." },
     { ...configItems.item("media.root", "Media folder", "", "managed-enum", settings.root ?? m.home), setByYou: settings.root != null, open: "media-root" },
     { ...configItems.item("media.imageModel", "Default image model", "", "managed-enum", chosen(m, "image") ?? "Choose a model"), setByYou: settings.imageModel != null, open: "media-image" },
     { ...configItems.item("media.videoModel", "Default video model", "", "managed-enum", chosen(m, "video") ?? "Choose a model"), setByYou: settings.videoModel != null, open: "media-video" }

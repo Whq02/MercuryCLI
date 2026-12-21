@@ -60,7 +60,7 @@ function mediaGenerationDetails(kind: mediaSettings.MediaKind, input: json.Value
   const id = stringAt(input, "model") ?? (kind == "image" ? config.imageModel : config.videoModel)
   const model = catalogue.models.find(row => row.id == id && row.kind == kind && row.control == null && row.upscaler == null)
   if (model == null) {
-    fail mediaSettings.MediaFailed { message: `Choose the ${kind} model in /imagesetup.` }
+    fail mediaSettings.MediaFailed { message: `No ${kind} model selected.` }
   }
   const minimax = (model.recipe ?? model.id) == modelIds.MINIMAX_H3_FL2VA.value
   const width: json.Value = wirecore.at(input, "width") ?? model.width ?? (kind == "image" ? 1024 : minimax ? 864 : 1280)

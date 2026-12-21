@@ -56,16 +56,16 @@ function tick(now: int) uses files, shell, clock, random, screen {
   if (loaded == null) {
     debugLog.logForDebugging(`extensions: the boot load failed: ${outcome.detail}`, "info")
     extensionBoot.setExtensionsPending(false)
-    const words = notificationQueue.splitWayOut(`Extensions could not be loaded (${outcome.detail}) \u{2014} /extensions`)
+    const words = notificationQueue.splitWayOut(`Extensions could not be loaded (${outcome.detail}) \u{2014} ${product.binaryName()} extensions list`)
     chat.toast({ key: "extensions-load-failed", text: words.text, wayOut: words.wayOut, color: "warning", priority: "medium" }, now)
     return
   }
   if (loaded.broken > 0) {
-    const words = notificationQueue.splitWayOut(`${loaded.broken} extension${loaded.broken == 1 ? " is" : "s are"} broken \u{2014} /extensions`)
+    const words = notificationQueue.splitWayOut(`${loaded.broken} extension${loaded.broken == 1 ? " is" : "s are"} broken \u{2014} ${product.binaryName()} extensions list`)
     chat.toast({ key: "extensions-broken", text: words.text, wayOut: words.wayOut, color: "warning", priority: "medium" }, now)
   }
   if (loaded.undecided > 0) {
-    const words = notificationQueue.splitWayOut(`this project proposes ${loaded.undecided} extension${loaded.undecided == 1 ? "" : "s"} \u{2014} /extensions to review`)
+    const words = notificationQueue.splitWayOut(`this project proposes ${loaded.undecided} extension${loaded.undecided == 1 ? "" : "s"} \u{2014} ${product.binaryName()} extensions list`)
     chat.toast({ key: "extensions-proposed", text: words.text, wayOut: words.wayOut, priority: "low" }, now)
   }
 }

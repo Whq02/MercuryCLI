@@ -17,7 +17,7 @@ function known(): resourceContracts.ResourceChild[] {
 
 function blender(cwd: string): resourceContracts.ResourceResult uses files, shell, network, clock, random, screen {
   if (!blenderProject.blenderExtensionOn()) {
-    return resourceContracts.missing("unavailable", `the Blender extension (${blenderProject.EXTENSION_ID}) is off \u{2014} turn it on in /extensions`)
+    return resourceContracts.missing("unavailable", `the Blender extension (${blenderProject.EXTENSION_ID}) is off`)
   }
   const session = blenderBridgeSession.buildSession(cwd)
   const structured = wirecore.parse(json.stringify(session))

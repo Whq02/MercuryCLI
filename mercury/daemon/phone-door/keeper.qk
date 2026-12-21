@@ -119,11 +119,11 @@ function stillOpenWords(keeper: PortKeeper, port: int): string | null {
     case "another program":
       return `The phone\u{2019}s door is turned off, and a program that is not Mercury\u{2019}s listens on port ${port}.`
     case "a program not named":
-      return `The phone\u{2019}s door is turned off, but a program Mercury could not name still listens on port ${port}: if it is Mercury\u{2019}s daemon of another profile, type /daemon restart in a window of that profile, and the door closes.`
+      return `The phone\u{2019}s door is turned off, but a program Mercury could not name still listens on port ${port}: if it is Mercury\u{2019}s daemon of another profile, run ${product.binaryName()} daemon restart in a terminal for that profile, and the door closes.`
     case "a daemon of the family":
     case "the version before":
     case "this version":
-      return `The phone\u{2019}s door is turned off, but profile ${keeper.profile}\u{2019}s Mercury daemon${keeper.by == "the version before" ? " of the version before" : ""} still keeps it open and did not close it: type /daemon restart in a window of profile ${keeper.profile}, and the door closes.`
+      return `The phone\u{2019}s door is turned off, but profile ${keeper.profile}\u{2019}s Mercury daemon${keeper.by == "the version before" ? " of the version before" : ""} still keeps it open and did not close it: run ${product.binaryName()} daemon restart in a terminal for profile ${keeper.profile}, and the door closes.`
   }
   return null
 }

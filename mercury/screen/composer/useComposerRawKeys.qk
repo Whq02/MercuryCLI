@@ -1,10 +1,9 @@
 const CREW_NOTICE_MS = 5000
-const KEYSETUP_COMMAND = "/keysetup"
 const OPTION_META_CHARS = ["\u{e5}", "\u{df}", "\u{2202}", "\u{192}", "\u{a9}", "\u{2d9}", "\u{2206}", "\u{2da}", "\u{ac}", "\u{2026}", "\u{e6}", "\u{2211}"]
 const OPTION_META_MS = 5000
 
 function optionMetaHint(mut state: AppStateStore.AppState, produced: string) {
-  state.composer.notifications = notificationQueue.enqueueNotification(state.composer.notifications, { key: "option-meta-hint", text: `option produced "${produced}"; run ${KEYSETUP_COMMAND} to make option send meta`, priority: "low", timeoutMs: OPTION_META_MS }, state.now)
+  state.composer.notifications = notificationQueue.enqueueNotification(state.composer.notifications, { key: "option-meta-hint", text: `Option produced "${produced}" instead of Meta.`, priority: "low", timeoutMs: OPTION_META_MS }, state.now)
 }
 
 function notifyCrew(mut state: AppStateStore.AppState, text: string, warning: bool) {

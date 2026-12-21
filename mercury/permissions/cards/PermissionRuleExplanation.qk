@@ -1,5 +1,4 @@
 const RULES_HINT = "Rules live in /permissions"
-const HOOKS_HINT = "Hooks can be changed in /hooks"
 
 function isPath(word: string): bool {
   return word.includes("/") || word.includes("\\")
@@ -100,13 +99,11 @@ function PermissionRuleExplanation(decided: permissions.PermissionResult, mode: 
         return [
           ...middle(`The hook ${reason.hookName} required confirmation${source != "" ? ` [${source}]` : ""}`, width).map(row => color.paint(row, theme.warning)),
           ...(reason.reason == "" ? [] : middle(reason.reason, width).map(row => color.paint(row, theme.warning))),
-          ThemedText.dimColor(glyphs.truncateMiddleToWidth(HOOKS_HINT, width))
         ]
       }
       return [
         glyphs.truncateMiddleToWidth(`The hook ${style.paint(reason.hookName, { ...style.plain(), bold: true })} required confirmation${source != "" ? ` ${ThemedText.dimColor(`[${source}]`)}` : ""}`, width),
         ...(reason.reason == "" ? [] : middle(reason.reason, width)),
-        ThemedText.dimColor(glyphs.truncateMiddleToWidth(HOOKS_HINT, width))
       ]
     }
     case "workingDir":
