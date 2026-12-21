@@ -38,7 +38,8 @@ function withResults(parts: dialog.Part[], results: string): dialog.Part[] {
   return out
 }
 
-function renderToolDialectHistory(history: dialog.Turn[]): dialog.Turn[] {
+function renderToolDialectHistory(r: dialog.Request): dialog.Turn[] {
+  const history = r.history
   let names: Map<string, string> = new Map()
   for (const turn of history) {
     for (const part of turn.parts) {
@@ -84,7 +85,9 @@ function renderToolDialectHistory(history: dialog.Turn[]): dialog.Turn[] {
     let rest: dialog.Part[] = []
     for (const part of turn.parts) {
       if (part.kind == "result") {
-        const answer = part.failed ? "[tool error] " + part.text : part.text
+        const references = part.references ?? []
+        const said = references.length == 0 ? part.text : completions.admissionText(r, references, completions.declaredAt(r, part.id))
+        const answer = part.failed ? "[tool error] " + said : said
         pending.push(part.id == "" ? answer : toolDialectResult(part.id, names.get(part.id), answer))
       } else {
         rest.push(part)
@@ -106,8 +109,9 @@ function renderToolDialectHistory(history: dialog.Turn[]): dialog.Turn[] {
 
 function toolDialectRequest(r: dialog.Request): dialog.Request {
   const tools = r.tools.filter(tool => tool.deferred != true)
+  const late = r.tools.filter(tool => tool.deferred == true).map(tool => tool.name)
   const chat = r.chatSystem
-  const history = renderToolDialectHistory(r.history)
+  const history = renderToolDialectHistory({ ...r, deferral: "text-append", declarations: toolEconomy.admissionDeclarationsOf(r.history, r.tools, late, []) })
   if (chat != null) {
     return { ...r, chatSystem: { ...chat, system: toolDialectSystemText(chat.system, tools) }, history, tools: [], toolChoiceWire: null }
   }

@@ -233,7 +233,7 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   }
   const plan = target.wire == "anthropic" ? null : toolEconomy.planToolPayload(request, request.model)
   const forced = forcedTool(request, target)
-  const planned = { ...request, tools: plan == null ? request.tools : plan.tools, toolSteps: plan == null ? request.toolSteps : plan.toolSteps, deferral: plan == null ? request.deferral ?? "" : plan.form, foldReloadNames: plan?.foldReloadNames, toolChoice: forced?.name, toolChoiceWire: forced == null ? null : spelt(target.wire, forced) }
+  const planned = { ...request, tools: plan == null ? request.tools : plan.tools, toolSteps: plan == null ? request.toolSteps : plan.toolSteps, deferral: plan == null ? request.deferral ?? "" : plan.form, declarations: plan?.admissionDeclarations, foldReloadNames: plan?.foldReloadNames, toolChoice: forced?.name, toolChoiceWire: forced == null ? null : spelt(target.wire, forced) }
   const bases = route.bases()
   if (workflow != null) {
     return { stream: gitlabDuoAgentWorkflow.turn(workflow, target, planned, streamWindows(target, planned)), sentOn: "sign-in" }

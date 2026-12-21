@@ -10,21 +10,62 @@ type Stream = { text: string[], thinking: string[], field: string, calls: Call[]
 
 const GROWING_FIELDS = ["text", "summary", "data"]
 const PROVIDER_TERMINATIONS = ["content_filter", "insufficient_system_resource", "network_error"]
+const SYSTEM_DECLARES = ["deepseek", "moonshot"]
 const THINK_OPEN = "<think>"
 const THINK_CLOSE = "</think>"
 
 function appendTools(tools: dialog.Tool[], mut out: string[]) {
   for (let i = 0; i < tools.length; i += 1) {
-    out.push(i == 0 ? "[{\"type\":\"function\",\"function\":{\"name\":" : ",{\"type\":\"function\",\"function\":{\"name\":")
-    json.quote(tools[i].name, out)
-    if (tools[i].description != "") {
-      out.push(',"description":')
-      json.quote(tools[i].description, out)
-    }
-    out.push(",\"parameters\":")
-    out.push(tools[i].schema)
-    out.push(i + 1 == tools.length ? "}}]" : "}}")
+    out.push(i == 0 ? "[" : ",")
+    appendTool(tools[i], out)
   }
+  if (tools.length > 0) {
+    out.push("]")
+  }
+}
+
+function appendTool(tool: dialog.Tool, mut out: string[]) {
+  out.push("{\"type\":\"function\",\"function\":{\"name\":")
+  json.quote(tool.name, out)
+  if (tool.description != "") {
+    out.push(',"description":')
+    json.quote(tool.description, out)
+  }
+  out.push(",\"parameters\":")
+  out.push(tool.schema)
+  out.push("}}")
+}
+
+function declaredText(tools: dialog.Tool[]): string {
+  return prompts.declaredTools(tools.map(tool => {
+    let line: string[] = []
+    appendTool(tool, line)
+    return line.join("")
+  }))
+}
+
+function appendDeclared(tools: dialog.Tool[], family: string, mut out: string[]) {
+  out.push("{\"role\":\"system\",")
+  if (family == "moonshot") {
+    out.push("\"tools\":")
+    appendTools(tools, out)
+  } else {
+    out.push("\"content\":")
+    json.quote(declaredText(tools), out)
+  }
+  out.push("}")
+}
+
+function declaredAt(r: dialog.Request, callId: string): dialog.Tool[] {
+  return (r.declarations ?? []).find(one => one.toolUseId == callId)?.tools ?? []
+}
+
+function admissionText(r: dialog.Request, references: string[], declared: dialog.Tool[]): string {
+  if ((r.deferral ?? "") == "") {
+    return prompts.STRIPPED_ADMISSION_RECORD_TEXT
+  }
+  const record = prompts.admissionRecordText(references, r.deferral == "text-append")
+  return declared.length == 0 ? record : `${record}\n\n${declaredText(declared)}`
 }
 
 function encode(r: dialog.Request, variant: string, family: string, extra: string | null): string fails dialog.Fault {
@@ -104,6 +145,7 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
     let shown: string[] = []
     let documents: string[] = []
     let apart: string[] = []
+    let declared: dialog.Tool[][] = []
     for (const part of turn.parts) {
       switch (part.kind) {
         case "text":
@@ -126,8 +168,12 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
           }
         case "result":
           const references = part.references ?? []
-          const deferral = r.deferral ?? ""
-          let answer = references.length == 0 ? part.text : deferral == "" ? prompts.STRIPPED_ADMISSION_RECORD_TEXT : prompts.admissionRecordText(references, deferral == "text-append")
+          const admitted = declaredAt(r, part.id)
+          const apartly = SYSTEM_DECLARES.includes(family)
+          let answer = references.length == 0 ? part.text : admissionText(r, references, apartly ? [] : admitted)
+          if (apartly && admitted.length > 0) {
+            declared.push(admitted)
+          }
           for (const picture of part.images ?? []) {
             if (pictured && picture.data != "") {
               shown.push(`data:${picture.media};base64,${picture.data}`)
@@ -144,6 +190,11 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
         default:
           fail wirecore.fault("bad_request", `${family}: ${part.kind} in a user message`)
       }
+    }
+    for (const tools of declared) {
+      out.push(gap)
+      appendDeclared(tools, family, out)
+      gap = ","
     }
     if (said.length + shown.length + documents.length > 0) {
       out.push(`${gap}{"role":"user","content":`)

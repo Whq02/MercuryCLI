@@ -134,8 +134,7 @@ function encode(r: dialog.Request, variant: string, family: string): string {
           const images = part.images ?? []
           const references = part.references ?? []
           if (references.length > 0) {
-            const deferral = r.deferral ?? ""
-            put(out, ",\"output\":", deferral == "" ? prompts.STRIPPED_ADMISSION_RECORD_TEXT : prompts.admissionRecordText(references, deferral == "text-append"))
+            put(out, ",\"output\":", completions.admissionText(r, references, completions.declaredAt(r, part.id)))
           } else {
             let words: string[] = blocks.length > 0 ? [] : [part.text]
             let pictures: string[] = []

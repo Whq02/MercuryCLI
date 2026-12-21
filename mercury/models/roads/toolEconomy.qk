@@ -6,8 +6,6 @@ type RosterMark = { name: string, deferred: bool, definition?: string }
 
 type RosterRestore = { key: string, enabled: bool, marks: RosterMark[], model: string, toolSteps: dialog.ToolStep[] }
 
-type AdmissionDeclaration = { toolUseId: string, tools: dialog.Tool[] }
-
 type ToolPlan = {
   tools: dialog.Tool[],
   toolSteps: dialog.ToolStep[],
@@ -21,7 +19,7 @@ type ToolPlan = {
   admittedNames: string[],
   held: string[],
   restoredMissingTools: string[],
-  admissionDeclarations: AdmissionDeclaration[],
+  admissionDeclarations: dialog.ToolDeclaration[],
   foldReloadNames: string[]
 }
 
@@ -406,7 +404,7 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
   let deferredSet: Set<string> = new Set()
   for (const name of deferredNames) deferredSet.add(name)
   let roster = ordered.filter(tool => tool.name != namesToolSearch.TOOL_SEARCH_TOOL_NAME || enabled).map(tool => ({ ...tool, deferred: enabled && deferredSet.has(tool.name) }))
-  let admissionDeclarations: AdmissionDeclaration[] = []
+  let admissionDeclarations: dialog.ToolDeclaration[] = []
   if (enabled && (wire.form == "text" || lateOnly || wire.form == "text-append")) {
     const carried = boundaryAdmittedNames(messages)
     const pool = roster
@@ -473,9 +471,9 @@ function isBound(plan: ToolPlan, messages: dialog.Turn[], name: string): bool {
   return !plan.deferredNames.includes(name) || referencedToolNamesOf(messages).includes(name)
 }
 
-function admissionDeclarationsOf(messages: dialog.Turn[], available: dialog.Tool[], deferredNames: string[], listed: string[]): AdmissionDeclaration[] {
+function admissionDeclarationsOf(messages: dialog.Turn[], available: dialog.Tool[], deferredNames: string[], listed: string[]): dialog.ToolDeclaration[] {
   let declared: string[] = []
-  let out: AdmissionDeclaration[] = []
+  let out: dialog.ToolDeclaration[] = []
   for (const message of messages) {
     if (message.role != "user") {
       continue
