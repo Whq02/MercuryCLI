@@ -2,6 +2,9 @@ const GENERAL = 200
 const FLOATS = 208
 const COPIES = 216
 const STACK = 224
+const CIPHER_WORDS = 80
+const CIPHER_TAG = 16
+const CIPHER_ASKED = 2
 
 function call(fn: int, block: block): int {
   return fn - fn + block - block
@@ -486,4 +489,47 @@ function setReal(h: block, address: block, size: number, bits: number): int {
 
 function text(h: block, address: block): text {
   return rt_text.from(h, address, rt_bytes.strlen(address))
+}
+
+function ciphers(h: block, entry: block): int {
+  const data = rt_heap.alloc(h, CIPHER_WORDS)
+  store(data + 72, CIPHER_ASKED)
+  const able = direct(h, entry, data, 0, 0)
+  return rt_heap.freed(h, data, able)
+}
+
+function cipher(h: block, key: text, nonce: text, aad: text, data: text, at: number, size: number, seal: int, entry: block): text {
+  const width = load(key + layout.LENGTH)
+  const tagged = seal == 0 ? CIPHER_TAG : 0
+  if (width != 16 && width != 32 || load(nonce + layout.LENGTH) != 12 || at < 0 || size < tagged || size > load(data + layout.LENGTH) - at) {
+    return 0
+  }
+  const count = size - tagged
+  const from = data + layout.TEXT + at
+  const out = rt_text.make(h, count + CIPHER_TAG - tagged)
+  const words = rt_heap.alloc(h, CIPHER_WORDS + CIPHER_TAG)
+  const tag = words + CIPHER_WORDS
+  store(words, key + layout.TEXT)
+  store(words + 8, width)
+  store(words + 16, nonce + layout.TEXT)
+  store(words + 24, aad + layout.TEXT)
+  store(words + 32, load(aad + layout.LENGTH))
+  store(words + 40, from)
+  store(words + 48, count)
+  store(words + 56, out + layout.TEXT)
+  store(words + 64, tag)
+  store(words + 72, seal)
+  direct(h, entry, words, 0, 0)
+  let wrong = 0
+  if (seal != 0) {
+    rt_bytes.copy(out + layout.TEXT + count, tag, CIPHER_TAG)
+  } else {
+    wrong = load(tag) ^ load(from + count) | load(tag + 8) ^ load(from + count + 8)
+  }
+  rt_heap.free(h, words)
+  if (wrong != 0) {
+    rt_heap.free(h, out)
+    return 0
+  }
+  return out
 }

@@ -492,9 +492,9 @@ function readRange(url: string, start: int, end: int, token: string | null): Ran
   }
   let c = at.port == 443 ? secureio.request(at.host, "GET", path, sent, "", READ_TIMEOUT_MS) : secureio.requestAt(at.host, at.port, "GET", path, sent, "", READ_TIMEOUT_MS)
   while (!c.done && have < want) {
-    const got = secureio.next(c)
-    if (got.length > 0 && c.http.code >= 200 && c.http.code < 300) {
-      parts.push(String.fromCharCode(...got))
+    const got = secureio.text(c, 0)
+    if (got != "" && c.http.code >= 200 && c.http.code < 300) {
+      parts.push(got)
       have += got.length
     }
   }

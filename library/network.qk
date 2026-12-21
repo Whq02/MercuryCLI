@@ -31,9 +31,9 @@ door function request(r: Request, addresses?: string[]): Response uses network f
   let h = dial(at, r, true, addresses)
   let parts: string[] = []
   while (!h.ended) {
-    const got = head(h, at.host)
-    if (got.length > 0) {
-      parts.push(String.fromCharCode(...got))
+    const got = said(h, at.host)
+    if (got != "") {
+      parts.push(got)
     }
   }
   return { status: code(h), headers: heads(h), body: parts.join(""), id: mint() }
@@ -52,11 +52,11 @@ function download(url: string, path: string, deadlineMs: int, maxBytes: int): Do
     files.write(path, "")
     let bytes = 0
     while (!h.ended && bytes <= maxBytes && (code(h) == 0 || code(h) >= 200 && code(h) < 300)) {
-      const got = head(h, at.host)
-      if (got.length > 0 && code(h) >= 200 && code(h) < 300) {
+      const got = said(h, at.host)
+      if (got != "" && code(h) >= 200 && code(h) < 300) {
         bytes += got.length
         if (bytes <= maxBytes) {
-          files.append(path, String.fromCharCode(...got))
+          files.append(path, got)
         }
       }
     }
@@ -108,8 +108,8 @@ function resume(r: Request, path: string, deadlineMs: int, maxBytes: int, stoppe
         if (stopped != null && stopped()) {
           fail Closed { fd: h.fd }
         }
-        const got = head(h, at.host, stopped == null ? 0 : 100)
-        if (got.length > 0 && code(h) >= 200 && code(h) < 300) {
+        const got = said(h, at.host, stopped == null ? 0 : 100)
+        if (got != "" && code(h) >= 200 && code(h) < 300) {
           if (!begun && code(h) != 206) {
             files.write(path, "")
             bytes = 0
@@ -117,7 +117,7 @@ function resume(r: Request, path: string, deadlineMs: int, maxBytes: int, stoppe
           begun = true
           bytes += got.length
           if (bytes <= maxBytes) {
-            pieces.push(String.fromCharCode(...got))
+            pieces.push(got)
             pending += got.length
           }
         }
@@ -555,6 +555,21 @@ function head(mut h: Held, host: string, sliceMs?: int): int[] uses network fail
   const got = step(h, sliceMs)
   if (fault(h) == "untrusted" && code(h) == 0) {
     fail Untrusted { host, reason: h.kind == "plain" ? h.loop.error : h.tls.error }
+  }
+  settle(h)
+  return got
+}
+
+function said(mut h: Held, host: string, sliceMs?: int): string uses network fails TimedOut | Untrusted | Closed {
+  if (h.kind == "plain") {
+    return String.fromCharCode(...head(h, host, sliceMs))
+  }
+  let c = h.tls
+  const got = secureio.text(c, sliceMs ?? 0)
+  h.tls = c
+  h.ended = c.done
+  if (c.fault == "untrusted" && c.http.code == 0) {
+    fail Untrusted { host, reason: c.error }
   }
   settle(h)
   return got
