@@ -36,12 +36,12 @@ function readHint(cwd: string): Hint | null uses files, shell {
     return null
   }
   if (empty(cwd)) {
-    return { cwd, text: "Ask me to build a fresh app here, or to clone a repository you already work in" }
+    return { cwd, text: "Ask me to build an app here, or to clone a repository you work in" }
   }
   if (adaptersIndex.composedGuideFilesAt(cwd).length > 0) {
     return null
   }
-  return { cwd, text: "Run /orient to create a MERCURY.md file with standing orders for this project" }
+  return { cwd, text: "Run /orient to write a MERCURY.md of standing orders for this project" }
 }
 
 let shown = false
