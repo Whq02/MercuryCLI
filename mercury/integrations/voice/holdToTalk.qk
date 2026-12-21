@@ -146,10 +146,11 @@ function openTake(current: Hold) uses files, shell, clock, random, screen {
 }
 
 function tick(now: int) uses files, shell, clock, random, screen {
-  const held = standing()
-  if (held == null || held.phase == "spent") {
+  const before = standing()
+  if (before == null || before.phase == "spent") {
     voiceSession.dropPreroll()
   }
+  const held = standing()
   if (held == null) {
     return
   }
