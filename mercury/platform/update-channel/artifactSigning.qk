@@ -4,6 +4,16 @@ type DetachedVerdict = { state: "signed", keyId: string, keyLabel: string } | { 
 
 const KEY_TYPES: Map<string, string> = { "1.2.840.113549.1.1.1": "rsa", "1.2.840.113549.1.1.10": "rsa-pss", "1.2.840.10040.4.1": "dsa", "1.2.840.10045.2.1": "ec", "1.2.840.10046.2.1": "dh", "1.3.101.110": "x25519", "1.3.101.111": "x448", "1.3.101.113": "ed448" }
 
+type SigningKey = { seed: int[], publicKeySpkiB64: string, keyId: string }
+
+const PKCS8_ED25519 = [0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20]
+
+const SPKI_ED25519 = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00]
+
+function payloadSignedBytes(version: string, target: string, sha256: string): int[] {
+  return `mercury-payload-v1\n${version}\n${target}\n${sha256}\n`.bytes()
+}
+
 function archiveSignedBytes(archiveName: string, sha256: string): int[] {
   return `mercury-archive-v1\n${archiveName}\n${sha256}\n`.bytes()
 }
@@ -55,7 +65,7 @@ function verifyBytes(bytes: int[], signed: DetachedSignature, over: string, rost
   return { state: "unrecognized-key", keyId: embeddedKeyId }
 }
 
-function verifyArchiveSignature(signatureText: string, archiveName: string, sha256: string, roster: signingTrust.TrustedSigningKey[]): DetachedVerdict {
+function verifyDetached(signatureText: string, bytes: int[], over: string, roster: signingTrust.TrustedSigningKey[]): DetachedVerdict {
   let value: json.Value = null
   try {
     value = json.parse(signatureText)
@@ -80,5 +90,35 @@ function verifyArchiveSignature(signatureText: string, archiveName: string, sha2
   if (keyId == null || publicKeySpkiB64 == null || signatureB64 == null) {
     return { state: "malformed", note: "the signature file is missing keyId/publicKeySpkiB64/signatureB64" }
   }
-  return verifyBytes(archiveSignedBytes(archiveName, sha256), { keyId, publicKeySpkiB64, signatureB64 }, "the archive's name and SHA-256", roster)
+  return verifyBytes(bytes, { keyId, publicKeySpkiB64, signatureB64 }, over, roster)
+}
+
+function verifyArchiveSignature(signatureText: string, archiveName: string, sha256: string, roster: signingTrust.TrustedSigningKey[]): DetachedVerdict {
+  return verifyDetached(signatureText, archiveSignedBytes(archiveName, sha256), "the archive's name and SHA-256", roster)
+}
+
+function verifyPayloadSignature(signatureText: string, version: string, target: string, sha256: string, roster: signingTrust.TrustedSigningKey[]): DetachedVerdict {
+  return verifyDetached(signatureText, payloadSignedBytes(version, target, sha256), "the payload's version, target and SHA-256", roster)
+}
+
+function signingKeyOfPem(pem: string): SigningKey | null {
+  const lines = pem.split("\n").map(line => line.trim()).filter(line => line != "")
+  const begin = lines.indexOf("-----BEGIN PRIVATE KEY-----")
+  const end = lines.indexOf("-----END PRIVATE KEY-----")
+  const der = begin < 0 || end <= begin ? null : wirebase64.decode(lines.slice(begin + 1, end).join(""))
+  if (der == null || der.length != PKCS8_ED25519.length + 32) {
+    return null
+  }
+  for (let at = 0; at < PKCS8_ED25519.length; at += 1) {
+    if (der[at] != PKCS8_ED25519[at]) {
+      return null
+    }
+  }
+  const seed = der.slice(PKCS8_ED25519.length, PKCS8_ED25519.length + 32)
+  const publicKeySpkiB64 = wirebase64.encode(SPKI_ED25519.concat(ed25519.public(seed)))
+  return { seed, publicKeySpkiB64, keyId: keyIdOf(publicKeySpkiB64) }
+}
+
+function signDetached(key: SigningKey, bytes: int[]): string {
+  return `${json.stringify({ schema: 1, algorithm: "ed25519", keyId: key.keyId, publicKeySpkiB64: key.publicKeySpkiB64, signatureB64: wirebase64.encode(ed25519.sign(key.seed, bytes)) })}\n`
 }

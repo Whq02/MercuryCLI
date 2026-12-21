@@ -105,7 +105,7 @@ const ZIP_DATE = 0x5c21
 
 type Member = { name: string, from: string, text: string, mode: int }
 
-function membersFor(folder: string, target: string): Member[] uses files fails optionalAdapters.AdapterInstall {
+function membersFor(folder: string, target: string, key: artifactSigning.SigningKey | null): Member[] uses files fails optionalAdapters.AdapterInstall {
   const style = filesPath.style()
   const windows = target.startsWith("windows-")
   const binary = paths.join(style, folder, `quicksilver-${target}${windows ? ".exe" : ""}`)
@@ -116,6 +116,14 @@ function membersFor(folder: string, target: string): Member[] uses files fails o
   } else {
     members.push({ name: "mercury/mercury", from: binary, text: "", mode: 0o755 })
   }
+  const launcherDigest = files.digest(binary) catch {
+    fail optionalAdapters.AdapterInstall { message: `${binary} could not be read` }
+  }
+  let manifest: Map<string, json.Value> = { schema: 1, version: product.MERCURY_VERSION, target, sha256: launcherDigest }
+  if (key != null) {
+    manifest.set("signing", wirecore.parse(artifactSigning.signDetached(key, artifactSigning.payloadSignedBytes(product.MERCURY_VERSION, target, launcherDigest))))
+  }
+  members.push({ name: "mercury/manifest.json", from: "", text: `${json.stringify(manifest)}\n`, mode: 0o644 })
   members.push({ name: "mercury/packs/", from: "", text: "", mode: 0o755 })
   let seen: string[] = []
   for (const pack of assetsForTarget(target)) {
@@ -226,14 +234,20 @@ function writeZip(path: string, members: Member[]) uses files fails optionalAdap
   appended(path, central + "PK\x05\x06" + le(0, 2) + le(0, 2) + le(count, 2) + le(count, 2) + le(central.length, 4) + le(offset, 4) + le(0, 2))
 }
 
-function archives(folder: string, out: string): string[] uses files fails optionalAdapters.AdapterInstall {
+function archives(folder: string, out: string, key: artifactSigning.SigningKey | null): string[] uses files fails optionalAdapters.AdapterInstall {
   const style = filesPath.style()
+  if (key != null) {
+    const own = artifactSigning.verifyArchiveSignature(artifactSigning.signDetached(key, artifactSigning.archiveSignedBytes("", "")), "", "", signingTrust.trustedSigningKeys())
+    if (own.state != "signed") {
+      fail optionalAdapters.AdapterInstall { message: `signing key ${key.keyId} is not in the compiled trust roster \u{2014} fill PRODUCTION_SIGNING_KEY (mercury/platform/update-channel/signingTrust.qk), rebuild, then sign` }
+    }
+  }
   folders.make(out) catch {}
   let sums: string[] = []
   for (const target of releaseTarget.RELEASE_TARGETS) {
     const name = releaseTarget.releaseArchiveFor(target, product.MERCURY_VERSION)
     const path = paths.join(style, out, name)
-    const members = membersFor(folder, target)
+    const members = membersFor(folder, target, key)
     if (target.startsWith("windows-")) {
       writeZip(path, members)
     } else {
@@ -241,6 +255,11 @@ function archives(folder: string, out: string): string[] uses files fails option
     }
     const digest = files.digest(path) catch {
       fail optionalAdapters.AdapterInstall { message: `${path} could not be read` }
+    }
+    if (key != null) {
+      files.write(`${path}.sig`, artifactSigning.signDetached(key, artifactSigning.archiveSignedBytes(name, digest))) catch {
+        fail optionalAdapters.AdapterInstall { message: `${path}.sig could not be written` }
+      }
     }
     sums.push(`${digest}  ${name}`)
   }
