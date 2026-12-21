@@ -157,11 +157,12 @@ function sendNowArm(): json.Value uses files, shell, screen, network, clock, ran
   return { kind: "map", map: { queued: jsonvalue.number(receipt.queued), released: jsonvalue.number(receipt.released), crewmates: jsonvalue.number(receipt.crewmates), shells: jsonvalue.number(receipt.shells) } }
 }
 
-function pauseGateArm(params: json.Value): json.Value uses clock {
+function pauseGateArm(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets {
   const wanted = wirecore.at(params, "paused")
   const changed = pauseGate.state().paused != (wanted != null && wanted.kind == "bool" && wanted.bool)
   if (changed) {
     pauseGate.toggle(clock.now())
+    boardSeam.dispatchWakes()
   }
   const gate = pauseGate.state()
   return { kind: "map", map: { paused: { kind: "bool", bool: gate.paused }, parked: jsonvalue.number(gate.parked), changed: { kind: "bool", bool: changed } } }
@@ -188,7 +189,7 @@ function quiesce(params: json.Value): json.Value uses files, shell, screen, netw
   return { kind: "map", map: { token: jsonvalue.text(answer.token), phase: jsonvalue.text(answer.phase) } }
 }
 
-function postBoard(params: json.Value): json.Value uses files, clock, random fails wireErrors.RpcError {
+function postBoard(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   if (!(params is wireMethods.BoardPostParams)) {
     const refusal = wireErrors.invalidParams("session/board_post", { kind: "list", list: [] })
     fail refusal
