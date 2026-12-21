@@ -349,6 +349,7 @@ function models(): string[] {
     "mercury/routetable.qk",
     "mercury/models/roads/lane.qk",
     "mercury/models/roads/laneList.qk",
+    "mercury/models/facts/providerPages.qk",
     "mercury/models/facts/pins/modelIds.qk",
     "mercury/transport/percent.qk",
     "mercury/models/facts/pins/familyPins.qk",

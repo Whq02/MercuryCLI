@@ -388,7 +388,7 @@ door function forgot(id: string, kind: string): Outcome uses files, shell, clock
     return { note: "Hugging Face OAuth tokens dropped \u{2014} revoke the grant at huggingface.co \u{2192} Settings \u{2192} Connected applications to kill it server-side", mutated: true }
   }
   if (kind != "api-key" && id == "openrouter") {
-    return { note: "OpenRouter OAuth-minted key dropped locally \u{2014} delete it at openrouter.ai/settings/keys to end it server-side", mutated: true }
+    return { note: `OpenRouter OAuth-minted key dropped locally \u{2014} delete it at ${providerPages.OPENROUTER_KEYS} to end it server-side`, mutated: true }
   }
   if (kind != "api-key" && id == "meta") {
     return { note: "Muse Code sign-in dropped \u{2014} the minted key and account token are cleared locally", mutated: true }

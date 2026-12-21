@@ -46,9 +46,9 @@ function fireworksUsageView(): providerUsage.ActiveSourceUsage uses files, shell
     figures,
     spend: providerUsage.noSpend(),
     tier: providerUsageShared.API_BILLING_TIER,
-    credits: { state: "unreported", reason: "account credits are not read on this connection \u{2014} app.fireworks.ai/account/billing shows them", compact: "console only" },
+    credits: { state: "unreported", reason: `account credits are not read on this connection \u{2014} ${providerPages.FIREWORKS_BILLING} shows them`, compact: "console only" },
     readerNote: limited ? "The latest Fireworks response was rate limited; a retry asks the provider again." : null,
     readerNoteCompact: limited ? "last response: rate limited" : null,
-    absence: "The session ledger counts tokens and spend. TPM limits come from response headers; account credits and rated costs are shown at app.fireworks.ai/account/billing."
+    absence: `The session ledger counts tokens and spend. TPM limits come from response headers; account credits and rated costs are shown at ${providerPages.FIREWORKS_BILLING}.`
   }
 }

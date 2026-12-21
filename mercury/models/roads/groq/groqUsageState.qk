@@ -128,7 +128,7 @@ function groqUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets, f
     figures,
     spend: providerUsage.noSpend(),
     tier: providerUsageShared.API_BILLING_TIER,
-    credits: { state: "unreported", reason: "account spend is shown at console.groq.com/dashboard/usage", compact: "console only" },
-    absence: "The session ledger counts this key\u{2019}s tokens and spend; rate limits are last observed from response headers. Account spend is shown at console.groq.com/dashboard/usage."
+    credits: { state: "unreported", reason: `account spend is shown at ${providerPages.GROQ_USAGE}`, compact: "console only" },
+    absence: `The session ledger counts this key\u{2019}s tokens and spend; rate limits are last observed from response headers. Account spend is shown at ${providerPages.GROQ_USAGE}.`
   }
 }

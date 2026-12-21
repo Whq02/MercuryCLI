@@ -11,7 +11,7 @@ type DeviceBoard = {
 function storeHuggingfaceTokenLogin(token: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
   const probe = huggingfaceAccounts.fetchHuggingfaceIdentity(token)
   if (probe.state == "refused") {
-    return { ok: false, stored: false, receipt: `The Hub refused this token (HTTP ${probe.status}) \u{2014} it is not a valid Hugging Face token; check huggingface.co/settings/tokens and paste again.` }
+    return { ok: false, stored: false, receipt: `The Hub refused this token (HTTP ${probe.status}) \u{2014} it is not a valid Hugging Face token; check ${providerPages.HUGGINGFACE_TOKENS} and paste again.` }
   }
   const identity = probe.state == "confirmed" ? probe.identity : null
   try {

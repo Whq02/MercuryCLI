@@ -292,7 +292,7 @@ function remedyOf(target: route.Target, signInAuth: string | null): Remedy uses 
     return qwenCallModel.remedy()
   }
   if (target.family == "devin") {
-    return { auth: devinCallModel.DEVIN_AUTH_REMEDY, billing: "the Devin plan has no quota left for this model \u{2014} check the plan at app.devin.ai, then retry; /model picks another model meanwhile." }
+    return { auth: devinCallModel.DEVIN_AUTH_REMEDY, billing: `the Devin plan has no quota left for this model \u{2014} check the plan at ${providerPages.DEVIN_PLANS}, then retry; /model picks another model meanwhile.` }
   }
   if (target.family == "gemini") {
     return { auth: "set a valid GEMINI_API_KEY (or GOOGLE_API_KEY), or /logins reconnects Gemini — a fresh key, or the Google account again.", billing: target.auth == "bearer" ? `the Google sign-in's quota and billing cannot be changed from here${itemGap.GAP}/logins adds a Gemini API key on a project of your own; /model picks another model meanwhile.` : "check the billing and quota of the Google Cloud project behind this key, then retry; /model picks another model meanwhile." }

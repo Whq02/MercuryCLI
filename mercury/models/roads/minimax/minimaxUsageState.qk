@@ -1,4 +1,4 @@
-const MINIMAX_BALANCE_NOTE = "a pay-as-you-go key draws the Open Platform balance, shown at platform.minimax.io (the API states no balance to clients)"
+const MINIMAX_BALANCE_NOTE = `a pay-as-you-go key draws the Open Platform balance, shown at ${providerPages.MINIMAX_CONSOLE} (the API states no balance to clients)`
 const MINIMAX_PLAN_ABSENT_NOTE = "no M Plan window on this key \u{2014} turns draw the pay-as-you-go balance"
 const PROBE_TIMEOUT_MS = 10000
 

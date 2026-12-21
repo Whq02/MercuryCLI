@@ -43,7 +43,7 @@ function minimaxUsageView(): providerUsage.ActiveSourceUsage uses secrets, files
     pools: [],
     spend: providerUsage.noSpend(),
     tier: providerUsageShared.API_BILLING_TIER,
-    credits: { state: "unreported", reason: "the API states no balance to clients \u{2014} platform.minimax.io shows it", compact: "console only" },
+    credits: { state: "unreported", reason: `the API states no balance to clients \u{2014} ${providerPages.MINIMAX_CONSOLE} shows it`, compact: "console only" },
     absence: observation.plan == "none" ? minimaxUsageState.MINIMAX_PLAN_ABSENT_NOTE + "; " + minimaxUsageState.MINIMAX_BALANCE_NOTE : minimaxUsageState.MINIMAX_BALANCE_NOTE,
     readerNote: note,
     readerNoteCompact: note

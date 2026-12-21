@@ -1,7 +1,7 @@
 function storeDeepseekApiKeyLogin(key: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
   const probe = deepseekUsageState.fetchDeepseekBalance(key)
   if (probe.state == "refused") {
-    return { ok: false, stored: false, receipt: `DeepSeek refused this key (HTTP ${probe.status}) \u{2014} it is not a valid DeepSeek API key; check platform.deepseek.com \u{2192} API keys and paste again.` }
+    return { ok: false, stored: false, receipt: `DeepSeek refused this key (HTTP ${probe.status}) \u{2014} it is not a valid DeepSeek API key; check ${providerPages.DEEPSEEK_KEYS} and paste again.` }
   }
   const trouble = signin.kept("deepseek", key)
   if (trouble != "") {

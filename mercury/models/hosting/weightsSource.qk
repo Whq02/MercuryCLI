@@ -63,7 +63,7 @@ function weightsSourceWords(source: WeightsSource, recipe: recipes.HostRecipe, g
 }
 
 const TOKEN_CLEANUP_MS = 60000
-const TOKEN_REVOKE_WORDS = "revoke the token at https://huggingface.co/settings/tokens if the machine is kept"
+const TOKEN_REVOKE_WORDS = `revoke the token at https://${providerPages.HUGGINGFACE_TOKENS} if the machine is kept`
 const IMAGE_PATH = "if test -r /proc/1/environ; then image_path=\"$(tr '\\0' '\\n' < /proc/1/environ | sed -n 's/^PATH=//p')\"; if test -n \"$image_path\"; then export PATH=\"$image_path:$PATH\"; fi; fi\n"
 
 type PrivateRun = { docker: bool, pod: bool }

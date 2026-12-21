@@ -1,4 +1,4 @@
-const HUGGINGFACE_USAGE_ABSENCE_NOTE = "no spend or credit API is documented for Inference Providers \u{2014} the Hub states the plan and a payment method to the token (whoami-v2), not the credits used or left; huggingface.co/settings/billing is the view (monthly credits apply first, then pay-as-you-go at provider rates, no markup)"
+const HUGGINGFACE_USAGE_ABSENCE_NOTE = `no spend or credit API is documented for Inference Providers \u{2014} the Hub states the plan and a payment method to the token (whoami-v2), not the credits used or left; ${providerPages.HUGGINGFACE_BILLING} is the view (monthly credits apply first, then pay-as-you-go at provider rates, no markup)`
 const FACTS_PROBE_TIMEOUT_MS = 10000
 
 type HuggingfaceAccountFacts = { observedAtMs: int, accountType: string, isPro?: bool, canPay?: bool, periodEndMs?: int, billingMode?: string }

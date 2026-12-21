@@ -31,7 +31,7 @@ const ENGINE_USAGE_PRESENTATION: Map<string, Presentation> = {
   meta: {
     title: "Meta usage",
     connect: "/logins meta signs in with Meta or adds a Model API key (MODEL_API_KEY)",
-    limitsNote: "A Muse Code subscription meters its window and weekly allowance from the key endpoint; API keys bill pay-as-you-go at dev.meta.ai."
+    limitsNote: `A Muse Code subscription meters its window and weekly allowance from the key endpoint; API keys bill pay-as-you-go at ${providerPages.META_CONSOLE}.`
   },
   deepseek: {
     title: "DeepSeek usage",
@@ -61,32 +61,32 @@ const ENGINE_USAGE_PRESENTATION: Map<string, Presentation> = {
   minimax: {
     title: "MiniMax usage",
     connect: "/logins minimax adds a MiniMax API key or M Plan API key (MINIMAX_API_KEY works too)",
-    limitsNote: "A pay-as-you-go key draws the Open Platform balance shown at platform.minimax.io; an M Plan API key meters its 5-hour and weekly windows here."
+    limitsNote: `A pay-as-you-go key draws the Open Platform balance shown at ${providerPages.MINIMAX_CONSOLE}; an M Plan API key meters its 5-hour and weekly windows here.`
   },
   together: {
     title: "Together AI usage",
     connect: "/logins together adds a Together AI API key (TOGETHER_API_KEY works too)",
-    limitsNote: "One key bills the prepaid balance at each model's price; the balance and spend controls live at api.together.ai/settings/billing \u{2014} no polled meter exists here."
+    limitsNote: `One key bills the prepaid balance at each model's price; the balance and spend controls live at ${providerPages.TOGETHER_BILLING} \u{2014} no polled meter exists here.`
   },
   cohere: {
     title: "Cohere usage",
     connect: "/logins cohere adds a Cohere API key (COHERE_API_KEY works too)",
-    limitsNote: "A trial key is rate-limited for evaluation; a production key bills pay-as-you-go, with spend shown at dashboard.cohere.com \u{2014} no polled meter exists here."
+    limitsNote: `A trial key is rate-limited for evaluation; a production key bills pay-as-you-go, with spend shown at ${providerPages.COHERE_CONSOLE} \u{2014} no polled meter exists here.`
   },
   groq: {
     title: "Groq usage",
     connect: "/logins groq adds an API key (GROQ_API_KEY works too)",
-    limitsNote: "Rate limits are read from response headers; account spend is shown at console.groq.com/dashboard/usage."
+    limitsNote: `Rate limits are read from response headers; account spend is shown at ${providerPages.GROQ_USAGE}.`
   },
   melious: {
     title: "Melious AI usage",
     connect: "/logins melious adds an API key (MELIOUS_API_KEY works too)",
-    limitsNote: "Melious AI bills in EUR; melious.ai/account/usage shows account spend."
+    limitsNote: `Melious AI bills in EUR; ${providerPages.MELIOUS_USAGE} shows account spend.`
   },
   orcarouter: {
     title: "OrcaRouter usage",
     connect: "/logins orcarouter connects an account (ORCAROUTER_API_KEY works too)",
-    limitsNote: "Manage credits and spending limits at orcarouter.ai/console/billing."
+    limitsNote: `Manage credits and spending limits at ${providerPages.ORCAROUTER_BILLING}.`
   },
   cerebras: {
     title: "Cerebras usage",
@@ -96,7 +96,7 @@ const ENGINE_USAGE_PRESENTATION: Map<string, Presentation> = {
   fireworks: {
     title: "Fireworks usage",
     connect: "/logins fireworks adds an API key (FIREWORKS_API_KEY works too)",
-    limitsNote: "The session ledger counts spend and response headers state TPM limits; app.fireworks.ai/account/billing shows account credits."
+    limitsNote: `The session ledger counts spend and response headers state TPM limits; ${providerPages.FIREWORKS_BILLING} shows account credits.`
   },
   qwen: {
     title: "Qwen usage",

@@ -1,4 +1,4 @@
-const GEMINI_KEY_PAGE = "https://aistudio.google.com/apikey"
+const GEMINI_KEY_PAGE = `https://${providerPages.GEMINI_KEYS}`
 const GEMINI_CONNECT_TITLE = "Connect Google Gemini"
 const GEMINI_CONNECT_INTRO = "Sign in with Google runs Gemini on your plan's quota through Google's own Antigravity client (free, AI Pro or AI Ultra). An API key or your own OAuth client bills a Cloud project instead."
 const GEMINI_CONNECT_COMPACT_INTRO = "Google sign-in: your plan's quota; a key: a Cloud project."

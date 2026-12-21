@@ -31,10 +31,10 @@ function cerebrasUsageView(): providerUsage.ActiveSourceUsage uses files, shell,
     pools: [],
     spend: providerUsage.noSpend(),
     tier: providerUsageShared.API_BILLING_TIER,
-    credits: { state: "unreported", reason: "account spend is shown at cloud.cerebras.ai, Analytics \u{2192} Cost", compact: "console only" },
+    credits: { state: "unreported", reason: `account spend is shown at ${providerPages.CEREBRAS_CONSOLE}, Analytics \u{2192} Cost`, compact: "console only" },
     readerNote: limited ? "The latest Cerebras response was rate limited; a retry asks the provider again." : null,
     readerNoteCompact: limited ? "last response: rate limited" : null,
     figures: reading != null && retryAt != null ? [providerUsageShared.retryFigure(retryAt, reading.at)] : null,
-    absence: "The session ledger counts tokens and spend. Account spend and limits are shown at cloud.cerebras.ai; the API states no remaining credit balance here."
+    absence: `The session ledger counts tokens and spend. Account spend and limits are shown at ${providerPages.CEREBRAS_CONSOLE}; the API states no remaining credit balance here.`
   }
 }

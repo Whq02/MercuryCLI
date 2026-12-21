@@ -94,7 +94,7 @@ function troubles(): VendorTrouble[] uses files, shell, secrets {
     }
     const shown = entries.filter(row => !(row.operation == "stock" && row.failure.parked && entries.some(other => other.operation == "machines" && other.failure.status == row.failure.status)))
     const permission = entries.some(row => permissionOf(id, row.failure))
-    const help = permission ? "\nHugging Face Inference Endpoints need a token with the Inference Endpoints permission \u{2014} create one at https://huggingface.co/settings/tokens and paste it with /logins huggingface." : ""
+    const help = permission ? `\nHugging Face Inference Endpoints need a token with the Inference Endpoints permission \u{2014} create one at https://${providerPages.HUGGINGFACE_TOKENS} and paste it with /logins huggingface.` : ""
     found.push({ id, summary: [...new Set(shown.map(row => unreadWords(id, row)))].join("\n"), detail: `${entries.map(row => row.failure.detail).join("\n")}${help}`, parked: entries.every(row => row.failure.parked), permission, volumesOnly: entries.every(row => row.operation == "volumes"), stock: entries.some(row => row.operation == "stock" && !row.failure.parked) })
   }
   return found

@@ -8,7 +8,7 @@ function storeXaiApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, 
   let note = ""
   if ((listed.status == 401 || listed.status == 403) && listed.models.length == 0) {
     const said = listed.said
-    return { ok: false, stored: false, receipt: `xAI refused this key (HTTP ${listed.status})${said != null ? ` \u{2014} ${safe(said)}` : ""} \u{2014} nothing stored; check the key and its model-list permissions at console.x.ai and paste again.` }
+    return { ok: false, stored: false, receipt: `xAI refused this key (HTTP ${listed.status})${said != null ? ` \u{2014} ${safe(said)}` : ""} \u{2014} nothing stored; check the key and its model-list permissions at ${providerPages.XAI_KEYS} and paste again.` }
   } else if (listed.models.length == 0 && listed.error != "") {
     note = `UNVERIFIED \u{2014} the model list could not confirm the key (${safe(listed.error)})`
   } else {

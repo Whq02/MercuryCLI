@@ -1,6 +1,6 @@
 const QWEN_CODING_PLAN_FALLBACK_MODEL = cataloguePins.QWEN_CODING_PLAN_FALLBACK_MODEL.value
-const QWEN_KEY_PAGE_WORDS = "qwencloud.com (API Keys) or modelstudio.alibabacloud.com (API-KEY, in the region the key is for)"
-const QWEN_KEY_KINDS_LINE = "A QwenCloud (qwencloud.com) or Model Studio API key (pay-as-you-go or Token Plan), or a QwenCloud Token Plan or Coding Plan key (sk-sp-\u{2026}): each binds to the endpoint that accepts it."
+const QWEN_KEY_PAGE_WORDS = `${providerPages.QWENCLOUD} (API Keys) or ${providerPages.MODEL_STUDIO} (API-KEY, in the region the key is for)`
+const QWEN_KEY_KINDS_LINE = `A QwenCloud (${providerPages.QWENCLOUD}) or Model Studio API key (pay-as-you-go or Token Plan), or a QwenCloud Token Plan or Coding Plan key (sk-sp-\u{2026}): each binds to the endpoint that accepts it.`
 const QWEN_KEY_KINDS_SHORT = "Model Studio, QwenCloud or Coding Plan (sk-sp-\u{2026}) key"
 
 function authenticateQwenCodingKey(baseUrl: string, key: string, model: string | null) uses shell, network fails qwenCatalogue.QwenHttp, qwenCatalogue.QwenUnread {

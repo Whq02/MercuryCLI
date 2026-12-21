@@ -90,7 +90,7 @@ function meliousUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets
     figures,
     spend: providerUsage.noSpend(),
     tier: providerUsageShared.API_BILLING_TIER,
-    credits: { state: "unreported", reason: "account spend is shown at melious.ai/account/usage", compact: "console only" },
-    absence: "Melious AI bills in EUR. The session ledger counts tokens; melious.ai/account/usage shows account spend."
+    credits: { state: "unreported", reason: `account spend is shown at ${providerPages.MELIOUS_USAGE}`, compact: "console only" },
+    absence: `Melious AI bills in EUR. The session ledger counts tokens; ${providerPages.MELIOUS_USAGE} shows account spend.`
   }
 }

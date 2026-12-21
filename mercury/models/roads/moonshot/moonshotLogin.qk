@@ -7,7 +7,7 @@ function figure(value: float): string {
 function storeMoonshotApiKeyLogin(key: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
   const probe = moonshotUsageState.fetchMoonshotBalance(key)
   if (probe.state == "refused") {
-    return { ok: false, stored: false, receipt: `Moonshot refused this key (HTTP ${probe.status}) \u{2014} it is not a valid Moonshot API key; check platform.kimi.ai \u{2192} API keys and paste again.` }
+    return { ok: false, stored: false, receipt: `Moonshot refused this key (HTTP ${probe.status}) \u{2014} it is not a valid Moonshot API key; check ${providerPages.KIMI_KEYS} and paste again.` }
   }
   const trouble = signin.kept("moonshot", key)
   if (trouble != "") {

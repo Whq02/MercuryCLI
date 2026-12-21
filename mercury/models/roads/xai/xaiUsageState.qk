@@ -1,5 +1,5 @@
 const XAI_MANAGEMENT_KEY_HINT = "add a management key from the console's settings page to read usage \u{2014} /logins xai"
-const XAI_MANAGEMENT_KEY_PAGE = "Optional management key from console.x.ai's settings page unlocks the team usage meter."
+const XAI_MANAGEMENT_KEY_PAGE = `Optional management key from ${providerPages.XAI_CONSOLE}'s settings page unlocks the team usage meter.`
 const POOL_READ_DEADLINE_MS = 10000
 
 type XaiUsageFailure = { atMs: int, kind: "refused" | "unreachable" | "invalid", endpoint: "inference" | "management" | "subscription", status?: int, said?: string }

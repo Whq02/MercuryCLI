@@ -33,7 +33,7 @@ function storeNousApiKeyLogin(key: string): compatRoadLogin.Stored uses files, s
   }
   nousOauth.preferStoredKey()
   const shadowNote = signin.shadowOf(["NOUS_API_KEY"]) != "" ? " NOTE: NOUS_API_KEY is set in the environment and WINS over the store this session." : ""
-  const ride = `Requests ride ${compatRoadAccounts.apiBase("nous")} against the Portal credits or subscription behind the key (portal.nousresearch.com manages both); the Portal rows join /model.`
+  const ride = `Requests ride ${compatRoadAccounts.apiBase("nous")} against the Portal credits or subscription behind the key (${providerPages.NOUS_PORTAL} manages both); the Portal rows join /model.`
   const probe = nousUsageState.fetchNousAccount(key, "stored", null)
   switch (probe.state) {
     case "confirmed":

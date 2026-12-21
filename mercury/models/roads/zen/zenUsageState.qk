@@ -1,4 +1,4 @@
-const ZEN_BALANCE_NOTE = "the pay-as-you-go balance is shown in the OpenCode console (opencode.ai/auth \u{2192} Billing); the gateway states no balance to clients"
+const ZEN_BALANCE_NOTE = `the pay-as-you-go balance is shown in the OpenCode console (${providerPages.OPENCODE_CONSOLE} \u{2192} Billing); the gateway states no balance to clients`
 const ZEN_GO_ABSENT_NOTE = "no OpenCode Go plan on this key \u{2014} turns draw the pay-as-you-go balance"
 const PROBE_TIMEOUT_MS = 10000
 const WINDOW_KEYS = [["rolling", "5 hour"], ["weekly", "weekly"], ["monthly", "monthly"]]

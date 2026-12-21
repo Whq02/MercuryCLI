@@ -1,5 +1,4 @@
 const NO_RESPONSE_REQUESTED = "No response requested."
-const ANTHROPIC_BILLING_PAGE = "platform.claude.com/settings/billing"
 
 const KEYCHAIN_LOCKED_WORDS = "The macOS keychain is locked \u{2014} run `security unlock-keychain` in another terminal, then retry."
 
@@ -45,7 +44,7 @@ function AssistantTextMessage(theme: themeTheme.Theme, tok: mercuryTokens.Tokens
     return [...errored(theme, "Context limit reached. Run /compact to continue with a summarized history, or /clear to start fresh.", width), ...(tip == null ? [] : dimmed(tip, width))]
   }
   if (text == apiErrorRows.CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE) {
-    return errored(theme, `Anthropic says this account's credit balance is too low${itemGap.GAP}Add funds at https://${ANTHROPIC_BILLING_PAGE}`, width)
+    return errored(theme, `Anthropic says this account's credit balance is too low${itemGap.GAP}Add funds at https://${providerPages.CLAUDE_BILLING}`, width)
   }
   const missing = apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE
   const recorded = text.startsWith(`${missing} `) ? text.slice(missing.length + 1) : ""

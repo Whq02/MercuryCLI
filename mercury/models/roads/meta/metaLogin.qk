@@ -215,7 +215,7 @@ function storeMetaApiKeyLogin(typed: string): compatRoadLogin.Stored uses files,
   }
   const listed = compatRoadCatalogue.fetchLiveOn("meta", key, null)
   if (listed.status == 401 || listed.status == 403) {
-    return { ok: false, stored: false, receipt: `Meta refused this key (HTTP ${listed.status}) \u{2014} nothing stored; create a Model API key at dev.meta.ai and paste again.` }
+    return { ok: false, stored: false, receipt: `Meta refused this key (HTTP ${listed.status}) \u{2014} nothing stored; create a Model API key at ${providerPages.META_CONSOLE} and paste again.` }
   }
   const note = listed.error == "" ? `${listed.models.length} Muse Spark ${listed.models.length == 1 ? "model" : "models"} listed` : `UNVERIFIED \u{2014} the model list could not confirm the key (${listed.error.split(key).join("[redacted]")})`
   let trouble = metaAccounts.writePreferredMetaSource("api-key")

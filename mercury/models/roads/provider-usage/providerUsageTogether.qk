@@ -1,6 +1,6 @@
 function togetherUsageView(provider: "together" | "cohere"): providerUsage.ActiveSourceUsage uses secrets, files, shell {
   const label = provider == "together" ? "Together AI usage" : "Cohere usage"
-  const page = provider == "together" ? "api.together.ai/settings/billing" : "dashboard.cohere.com"
+  const page = provider == "together" ? providerPages.TOGETHER_BILLING : providerPages.COHERE_CONSOLE
   const name = provider == "together" ? "Together AI" : "Cohere"
   if (!compatRoadAccounts.keyed(provider)) {
     return providerUsageShared.unconnected(provider, label)
