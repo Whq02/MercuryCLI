@@ -747,7 +747,8 @@ function watchRound(ctx: JobCtx, recipe: recipes.HostRecipe, clients: Map<hostVe
   try {
     read = watchRead(ctx, recipe, clients, maxPrice, current)
   } catch (e: WatchStage) {
-    watch = { ...watch, wait: max(min(60000, watch.wait * 2), 0) }
+    const stored = watchRunOf(ctx.id)
+    watch = { ...stored, wait: max(min(60000, stored.wait * 2), 0) }
     keepWatchRun(ctx.id, watch)
     const step = `${e.stage}${itemGap.GAP}next read in ${seconds(watch.wait)} s${itemGap.GAP}${clean(ctx.id, e.message).slice(0, 200)}`
     log(ctx, step)
@@ -761,7 +762,9 @@ function watchRound(ctx: JobCtx, recipe: recipes.HostRecipe, clients: Map<hostVe
     if (jobStopped(ctx.id) || unauthorized(failed)) {
       fail e
     }
-    watch = { ...watch, wait: max(min(60000, watch.wait * 2), retryAfterOf(failed)) }
+    const retry = retryAfterOf(failed)
+    const stored = watchRunOf(ctx.id)
+    watch = { ...stored, wait: max(min(60000, stored.wait * 2), retry) }
     keepWatchRun(ctx.id, watch)
     const step = `${runpodRead(failed) ? "Runpod read failed" : "provider read failed"}${itemGap.GAP}next read in ${seconds(watch.wait)} s${itemGap.GAP}${clean(ctx.id, e.message).slice(0, 200)}`
     log(ctx, step)
@@ -769,7 +772,7 @@ function watchRound(ctx: JobCtx, recipe: recipes.HostRecipe, clients: Map<hostVe
     rest(ctx, watch.wait)
     return false
   }
-  watch = { ...watch, wait: pollMs }
+  watch = { ...watchRunOf(ctx.id), wait: pollMs }
   keepWatchRun(ctx.id, watch)
   const runpodClient = clients.get("runpod")
   let vendors: string[] = []
@@ -824,7 +827,7 @@ function watchRound(ctx: JobCtx, recipe: recipes.HostRecipe, clients: Map<hostVe
   }
   if (!managed && watch.publicKey == "") {
     const key = hostSsh.ensureHostKey()
-    watch = { ...watch, publicKey: key.publicKey, keyPath: key.path }
+    watch = { ...watchRunOf(ctx.id), publicKey: key.publicKey, keyPath: key.path }
     keepWatchRun(ctx.id, watch)
   }
   const made = catch hostCluster.createHostResource(api, offer, watch.publicKey, podName, mountOf(mount))
@@ -847,7 +850,8 @@ function watchRound(ctx: JobCtx, recipe: recipes.HostRecipe, clients: Map<hostVe
       fail made.failure
     }
     const detail = refusal.detail != "" ? `${itemGap.GAP}${refusal.detail}` : ""
-    keepWatchRun(ctx.id, { ...watch, refused: `${hostVendors.vendorLabel(hit)} could not place ${shapeWords}${detail}` })
+    const refused = `${hostVendors.vendorLabel(hit)} could not place ${shapeWords}${detail}`
+    keepWatchRun(ctx.id, { ...watchRunOf(ctx.id), refused })
     const step = `${hostVendors.vendorLabel(hit)} could not place ${shapeWords}${itemGap.GAP}no ${hostCluster.hostResourceKind(offer.recipe)} was created${itemGap.GAP}still watching${detail}`
     log(ctx, step)
     patch(ctx.id, row => ({ ...row, step }))
@@ -855,7 +859,8 @@ function watchRound(ctx: JobCtx, recipe: recipes.HostRecipe, clients: Map<hostVe
     return false
   }
   const pod = made.value
-  keepWatchRun(ctx.id, { ...watch, created: pod })
+  watch = { ...watchRunOf(ctx.id), created: pod }
+  keepWatchRun(ctx.id, watch)
   const rentedWords = `Rented ${model}${itemGap.GAP}${shapeWords}${itemGap.GAP}setting up`
   log(ctx, rentedWords)
   let next: hostStore.HostRecord = hostCluster.hostClusterRecord({ vendor: hit, id: pod.id, name: pod.name, recipe: offer.recipe.id, recipeRow: offer.recipe, price: offer.price, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, watchedFrom: ctx.id }, pod)

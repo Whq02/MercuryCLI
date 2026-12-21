@@ -44,6 +44,28 @@ door function unlatch(key: string) {
   rosterLatches.delete(key)
 }
 
+door function stepsLatched(key: string, fallback: RosterLatch, toolSteps: dialog.ToolStep[]) {
+  const now = rosterLatches.get(key) ?? fallback
+  rosterLatches.set(key, { ...now, toolSteps })
+}
+
+door function rosterGrown(key: string, fallback: RosterLatch, added: dialog.Tool[]): RosterLatch {
+  const now = rosterLatches.get(key) ?? fallback
+  let names = [...now.names]
+  let tools = [...now.tools]
+  let deferred = [...now.deferred]
+  for (const tool of added) {
+    if (!names.includes(tool.name)) {
+      names.push(tool.name)
+      tools.push(tool)
+      deferred.push(tool.name)
+    }
+  }
+  const grown: RosterLatch = { ...now, names, tools, deferred }
+  rosterLatches.set(key, grown)
+  return grown
+}
+
 door function holdAt(key: string, names: string[]) {
   heldAtLastPlan.set(key, names)
 }
@@ -342,28 +364,26 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
   if (latched != null && inline) {
     ordered = latched.tools
     toolSteps = toolTimeline.through(messages, ordered, latched.toolSteps, tools, enabled && wire.form == "openai-native")
-    if (decides) latch(latchKey, { ...latched, toolSteps })
+    if (decides) stepsLatched(latchKey, latched, toolSteps)
   } else if (latched != null) {
-    let grown = latched
     let known: Set<string> = new Set()
-    for (const name of grown.names) known.add(name)
+    for (const name of latched.names) known.add(name)
     let byName: Map<string, dialog.Tool> = new Map()
+    let added: dialog.Tool[] = []
     for (const tool of tools) {
       byName.set(tool.name, tool)
       if (known.has(tool.name)) {
         continue
       }
-      if (grown.enabled && (lateOnly || tool.deferred == true)) {
+      if (latched.enabled && (lateOnly || tool.deferred == true)) {
         known.add(tool.name)
-        grown.names.push(tool.name)
-        grown.tools.push(tool)
-        grown.deferred.push(tool.name)
+        added.push(tool)
         deferredNames.push(tool.name)
       } else {
         held.push(tool.name)
       }
     }
-    latch(latchKey, grown)
+    const grown = rosterGrown(latchKey, latched, added)
     for (const latchedTool of grown.tools) {
       ordered.push(byName.get(latchedTool.name) ?? latchedTool)
     }

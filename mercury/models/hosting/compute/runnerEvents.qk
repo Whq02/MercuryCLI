@@ -107,11 +107,12 @@ function runnerEventWriter(id: string): string uses files, shell fails computeTr
 }
 
 function append(id: string, line: string) uses files, clock, random fails computeTransport.ComputeFailed {
-  let writer = heldOf(id) ?? fail computeTransport.ComputeFailed { message: "database is not open" }
-  const file = writer.file
+  const opened = heldOf(id) ?? fail computeTransport.ComputeFailed { message: "database is not open" }
+  const file = opened.file
   const kept = line.length > MAX_LINE_BYTES ? json.stringify({ type: "omitted", bytes: line.length, reason: "event too large for the local log tail" }) : line.trimEnd()
   const lock = locked(file)
   try {
+    let writer = heldOf(id) ?? fail computeTransport.ComputeFailed { message: "database is not open" }
     if (sizeOf(file) != writer.size) {
       writer = loaded(file)
     }
