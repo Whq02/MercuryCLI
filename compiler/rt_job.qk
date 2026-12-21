@@ -1734,6 +1734,9 @@ function aside(h: block): bool {
 
 function slice(h: block, ms: number): int {
   rt_journal.spilled(h)
+  if (load(h + STATE) == 0) {
+    return rt_heap.trimIdle(h) != 0 ? 0 : ms
+  }
   if (!aside(h)) {
     return ms
   }
