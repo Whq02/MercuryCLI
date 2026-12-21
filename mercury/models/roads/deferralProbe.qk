@@ -166,7 +166,7 @@ function asked(road: anthropicClient.Road, body: string): GatewayProbeAnswer use
 }
 
 function probed(host: string, model: string, road: anthropicClient.Road): int uses files, shell, network, clock, random, screen, secrets {
-  const answer = asked(road, gatewayProbeBody(model))
+  const answer = asked(road, gatewayProbeBody(engineModel.normalizeModelStringForAPI(model)))
   const classification = classifyGatewayProbe(answer)
   if (classification.kind == "verdict") {
     recordGatewayProbe(host, { verdict: classification.verdict, evidence: classification.evidence, status: answer.status, probedAt: dates.iso(clock.now()) })
