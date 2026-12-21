@@ -329,6 +329,11 @@ function singularity(fault: dialog.Fault, body: string): dialog.Fault uses clock
   return { ...mapped, retryMs: delay(seconds, clock.now()) }
 }
 
+function retryInfoMs(error: json.Value, nowMs: int): int {
+  const info = wirecore.list(error, "details").find(item => wirecore.text(item, "@type").endsWith("google.rpc.RetryInfo"))
+  return retryAfter.rateLimitResetDelayMs(wirecore.text(info, "retryDelay"), nowMs) ?? -1
+}
+
 function compat(fault: dialog.Fault, body: string, numbered: string): dialog.Fault uses clock {
   const parsed = wirecore.parse(body)
   const envelope = parsed != null && parsed.kind == "list" ? parsed.list.find(item => wirecore.at(item, "error") != null || wirecore.text(item, "object") == "error") : parsed
@@ -347,7 +352,7 @@ function compat(fault: dialog.Fault, body: string, numbered: string): dialog.Fau
   const billing = allocation || status == 402 || BILLING.includes(word.toLowerCase()) || BILLING.includes(category)
   const code = (numbered != "" && !workers) || allocation ? (number != null && number > 0 ? `${numbered}-${number}` : `http-${status}`) : word != "" ? `api-${word}` : `http-${status}`
   const retryable = !authentication && !billing && (status == 429 || status == 408 || status == 409 || status >= 500)
-  const mapped: dialog.Fault = { retryable, kind: authentication ? "auth" : billing ? "billing" : fault.kind, message: fault.message, retryMs: authentication || billing ? -1 : fault.retryMs, status: fault.status, code, said: message, wire: fault.wire, headers: fault.headers, body: fault.body }
+  const mapped: dialog.Fault = { retryable, kind: authentication ? "auth" : billing ? "billing" : fault.kind, message: fault.message, retryMs: authentication || billing ? -1 : fault.retryMs >= 0 ? fault.retryMs : retryInfoMs(error, clock.now()), status: fault.status, code, said: message, wire: fault.wire, headers: fault.headers, body: fault.body }
   return numbered == "zai" ? zaiClient.mapZaiHttpFailure(mapped, number, clock.now()) : mapped
 }
 
