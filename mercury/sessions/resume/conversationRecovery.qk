@@ -9,6 +9,13 @@ door function firstOpen(record: string): bool {
 }
 
 function open(record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
+  if (!firstOpen(record)) {
+    const known = transcriptReader.read(record)
+    if (known == null) {
+      return null
+    }
+    return journaled(record, setting, known)
+  }
   let whole = transcriptReader.readWhole(record)
   if (whole == null) {
     return null
@@ -21,35 +28,37 @@ function open(record: string, setting: string): transcriptsWriter.Kept | null us
     }
   }
   let found = whole.read
-  if (firstOpen(record)) {
-    const settled = transcriptsFold.recovery(whole.text) catch (e) {
+  const settled = transcriptsFold.recovery(whole.text) catch (e) {
+    chat.say(`record: ${record} is damaged`)
+    return null
+  }
+  if (settled.length > 0 && !transcriptsWriter.recovered(record, settled)) {
+    return null
+  }
+  if (found.begun != "") {
+    const left: transcriptEntries.Note = json.parse(found.begun) catch (e) {
       chat.say(`record: ${record} is damaged`)
       return null
     }
-    if (settled.length > 0 && !transcriptsWriter.recovered(record, settled)) {
+    if (left.kind == "begin" && !transcriptsWriter.keep(record, transcriptsWriter.ended(left.turn, 1, [], -1, -1))) {
       return null
     }
-    if (found.begun != "") {
-      const left: transcriptEntries.Note = json.parse(found.begun) catch (e) {
-        chat.say(`record: ${record} is damaged`)
-        return null
-      }
-      if (left.kind == "begin" && !transcriptsWriter.keep(record, transcriptsWriter.ended(left.turn, 1, [], -1, -1))) {
-        return null
-      }
+  }
+  if (settled.length > 0 || found.begun != "") {
+    whole = transcriptReader.readWhole(record)
+    if (whole == null) {
+      return null
     }
-    if (settled.length > 0 || found.begun != "") {
-      whole = transcriptReader.readWhole(record)
-      if (whole == null) {
-        return null
-      }
-      found = whole.read
-    }
+    found = whole.read
   }
   restoreInvokedSkills(whole.text)
   if (whole.text.includes("\"bound_prefix\"")) {
     boundPrefixRecord.restoreBoundPrefixFromMessages(transcriptReader.past(record).history, {})
   }
+  return journaled(record, setting, found)
+}
+
+function journaled(record: string, setting: string, found: transcriptReader.Read): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   const kept: transcriptsWriter.Kept = { record: record, setting: setting, status: found.status, last: found.last, effort: "" }
   const path = `${record}.turn`
   const present = transcriptsWriter.entries(path) catch (e) {
