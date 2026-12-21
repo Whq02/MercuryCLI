@@ -68,7 +68,7 @@ function classifyInstallProvenance(f: InstallProbeFacts): InstallProvenanceV1 us
   }
   const checkout = f.devCheckoutRoot
   if (checkout != null) {
-    return { kind: "development", version: f.version, activeRoot: checkout, invokedPath: f.invokedPath, updateOwner: "source-build", evidence: ["build + mercury/ + .git above the entry \u{2014} a confirmed source checkout (IP-04)"], disagreements: [], managedCoResident: null }
+    return { kind: "development", version: f.version, activeRoot: checkout, invokedPath: f.invokedPath, updateOwner: "source-build", evidence: ["build + mercury/ above the entry \u{2014} a source build (IP-04)"], disagreements: [], managedCoResident: null }
   }
   const target = releaseTarget.releaseTargetOfThisSystem()
   const name = paths.basename(filesPath.style(), f.invokedPath)
@@ -120,7 +120,7 @@ function gatherInstallProbeFacts(): InstallProbeFacts uses files, shell {
   let devCheckoutRoot: string | null = null
   if (entryDir != "" && paths.basename(s, entryDir) == "bin" && paths.basename(s, paths.dirname(s, entryDir)) == ".mercury") {
     const root = paths.dirname(s, paths.dirname(s, entryDir))
-    if (folders.exists(paths.join(s, root, "build")) && folders.exists(paths.join(s, root, "mercury")) && folders.exists(paths.join(s, root, ".git"))) {
+    if (folders.exists(paths.join(s, root, "build")) && folders.exists(paths.join(s, root, "mercury"))) {
       devCheckoutRoot = root
     }
   }
@@ -146,12 +146,22 @@ function isSourceCheckout(p: InstallProvenanceV1): bool {
   return p.kind == "development"
 }
 
-function provenanceGuidance(p: InstallProvenanceV1): string {
+function rebuildRemedy(root: string): string uses files {
+  const windows = files.system() == "windows"
+  const build = windows ? "build.cmd" : "./build"
+  const cloned = catch files.stat(paths.join(filesPath.style(), root, ".git"))
+  if (!cloned.ok) {
+    return `rebuild it from new source with \`${build}\``
+  }
+  return windows ? `rebuild it with \`git pull\` then \`${build}\`` : `rebuild it with \`git pull && ${build}\``
+}
+
+function provenanceGuidance(p: InstallProvenanceV1): string uses files {
   const cli = product.binaryName()
   return match (p.kind) {
     "nix" => nixInstallRoot.UPDATE_WORDS,
     "managed" => `update with \`${cli} update\` (check: \`${cli} update --check\`; rollback: \`${cli} update --rollback\`)`,
-    "development" => "rebuild with `git pull && ./build`",
+    "development" => rebuildRemedy(p.activeRoot),
     "standalone" => `replace the standalone executable or adopt the managed layout with \`${cli} install\``,
     "unknown" => `installation shape unrecognized \u{2014} adopt the managed layout with \`${cli} install\` for update support`
   }
