@@ -302,11 +302,15 @@ function viewOf(turns: dialog.Turn[], truncatedRead: bool = false): CrewmateTran
   }
 }
 
-type Window = { turns: dialog.Turn[], truncated: bool }
+type Window = { turns: dialog.Turn[], truncated: bool, end: int }
 
 function transcriptWindow(given: string): Window | null uses files {
+  return transcriptAfter(given, null)
+}
+
+function transcriptAfter(given: string, prior: Window | null): Window | null uses files {
   if (seatHeld(given)) {
-    return { turns: turnsOf(heldRecords.textOf(given)), truncated: false }
+    return { turns: turnsOf(heldRecords.textOf(given)), truncated: false, end: 0 }
   }
   const file = files.realpath(given) catch {
     return null
@@ -315,10 +319,11 @@ function transcriptWindow(given: string): Window | null uses files {
     return null
   }
   if (stat.size <= MAX_FULL_READ_BYTES) {
-    const lines = files.notesFrom(file, 0) catch {
+    const lines = files.notesFrom(file, prior == null || prior.truncated || prior.end > stat.size ? 0 : prior.end) catch {
       return null
     }
-    return { turns: turnsOf(lines.text), truncated: false }
+    const turns = turnsOf(lines.text)
+    return { turns: prior != null && lines.from > 0 ? prior.turns.concat(turns) : turns, truncated: false, end: lines.end }
   }
   const first = files.part(file, 0, HEAD_READ_BYTES) catch {
     return null
@@ -328,7 +333,7 @@ function transcriptWindow(given: string): Window | null uses files {
   }
   const begin = last.indexOf("\n") + 1
   const end = last.lastIndexOf("\n") + 1
-  return { turns: turnsOf(first.slice(0, first.lastIndexOf("\n") + 1) + last.slice(begin, end)), truncated: true }
+  return { turns: turnsOf(first.slice(0, first.lastIndexOf("\n") + 1) + last.slice(begin, end)), truncated: true, end: 0 }
 }
 
 function readCrewmateTranscript(file: string): CrewmateTranscriptView | null uses files {
