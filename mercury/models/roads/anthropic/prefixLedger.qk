@@ -28,6 +28,7 @@ type PrefixRecord = {
   tools: ToolRecord[],
   messages: prefixMessages.MessageRecord[],
   wireMessageIds: (string | null)[],
+  wireRows?: int[],
   dropped: string[]
 }
 
@@ -156,8 +157,17 @@ function recordOf(owner: string, key: string, system: dialog.TextBlockParam[], r
     tools: fixed.entries.map(tool => ({ ...tool, bound: !tool.deferred || referenced.has(tool.name) })),
     messages: described.messages,
     wireMessageIds: described.ids,
+    wireRows: anthropic.wireRowMessages(r),
     dropped: []
   }
+}
+
+function idsOnWire(record: PrefixRecord): (string | null)[] {
+  const rows = record.wireRows
+  if (rows == null) {
+    return record.wireMessageIds
+  }
+  return rows.map(at => at >= 0 && at < record.wireMessageIds.length ? record.wireMessageIds[at] : null)
 }
 
 function lastThinkingMessageIndex(messages: prefixMessages.MessageRecord[]): int {
@@ -651,7 +661,7 @@ function judgeAndRecordPrefix(owner: string, key: string, system: dialog.TextBlo
     if (replaceRecord) {
       keepRecord(owner, { ...current, dropped: previous.dropped })
     }
-    return heldVerdict(owner) ?? { mismatch: null, lastThinkingIndex, compared: true, behind: 0, key, fixedPrefix, wireMessageIds: current.wireMessageIds }
+    return heldVerdict(owner) ?? { mismatch: null, lastThinkingIndex, compared: true, behind: 0, key, fixedPrefix, wireMessageIds: idsOnWire(current) }
   }
   let mismatch: PrefixMismatch | null = null
   const compared = previous != null && previous.key == key
@@ -667,7 +677,7 @@ function judgeAndRecordPrefix(owner: string, key: string, system: dialog.TextBlo
       }
     }
   }
-  const verdict: PrefixVerdict = { mismatch, lastThinkingIndex, compared, behind, key, fixedPrefix, wireMessageIds: current.wireMessageIds }
+  const verdict: PrefixVerdict = { mismatch, lastThinkingIndex, compared, behind, key, fixedPrefix, wireMessageIds: idsOnWire(current) }
   if (replaceRecord) {
     keepRecord(owner, current)
     keepVerdict(owner, verdict, false)
@@ -701,7 +711,9 @@ function recordDroppedThinking(owner: string, list: dialog.InputTransformation[]
     if (m == null) {
       continue
     }
-    const messageIndex = int(regex.group(m, drop.path, 1) ?? "") ?? -1
+    const onWire = int(regex.group(m, drop.path, 1) ?? "") ?? -1
+    const rows = record.wireRows
+    const messageIndex = rows == null ? onWire : onWire >= 0 && onWire < rows.length ? rows[onWire] : -1
     const index = int(regex.group(m, drop.path, 2) ?? "") ?? -1
     if (messageIndex >= 0 && messageIndex < record.messages.length && record.messages[messageIndex].thinking.some(block => block.index == index)) {
       marks.push(`${messageIndex}:${index}`)
