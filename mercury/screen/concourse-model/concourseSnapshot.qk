@@ -298,8 +298,24 @@ function recordRowOf(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int, s
     workspaceDir: rec.workspaceId,
     modelId,
     worktreeBranch,
-    transcriptPath
+    transcriptPath,
+    inAnotherWindow: shownInAnotherWindow(rec)
   }
+}
+
+function shownInAnotherWindow(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses shell {
+  let elsewhere = false
+  for (const stamp of concourseRecord.terminalStampsOf(rec)) {
+    const pid = concourseRecord.stampedTerminalPid(stamp)
+    if (pid == shell.self()) {
+      return false
+    }
+    if (pid == null || !ownerWatch.isProcessAlive(pid)) {
+      continue
+    }
+    elsewhere = true
+  }
+  return elsewhere
 }
 
 function olderChatsRow(projectDir: string, projectLabel: string, older: int): contracts.ConcourseRowV1 {
