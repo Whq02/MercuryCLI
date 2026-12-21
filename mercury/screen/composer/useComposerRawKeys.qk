@@ -57,6 +57,6 @@ function escape(mut state: AppStateStore.AppState, key: keys.Key): bool {
   }
   crewmateView.exitCrewmateView(state)
   const facts = viewed.facts
-  notifyCrew(state, crewmateWords.crewmateEscBackWords(viewed.name, facts != null ? crewFacts.crewStateLabel(facts) : "between turns"), false)
+  notifyCrew(state, viewed.pinned ? crewmateWords.crewmateStillMainWords(viewed.name) : crewmateWords.crewmateEscBackWords(viewed.name, facts != null ? crewFacts.crewStateLabel(facts) : "between turns"), false)
   return true
 }

@@ -106,7 +106,7 @@ function laid(state: AppStateStore.AppState, columns: int, termRows: int): Laid 
       parts.push(crewmateWords.CREW_OPEN_IN_VIEW_KEY)
     }
     if (selectedFacts != null) {
-      parts.push(state.mainChatTaskId == selectedFacts.id ? `${crewmateWords.CREW_MAIN_CHAT_KEY} (this one)` : crewmateWords.CREW_MAIN_CHAT_KEY)
+      parts.push(state.mainChatTaskId == selectedFacts.id ? crewmateWords.CREW_LEAD_CHAT_KEY : crewmateWords.CREW_MAIN_CHAT_KEY)
     }
     for (const key of doorKeys(selectedFacts, pauseDoor)) {
       parts.push(key)
@@ -328,8 +328,15 @@ function press(mut state: AppStateStore.AppState, key: keys.Key, columns: int, t
     return
   }
   if (typed == "m" && rows.length > 0) {
-    crewmateView.setMainChat(state, rows[sel].facts.id)
-    crewmateView.enterCrewmateView(state, rows[sel].facts.id)
+    const id = rows[sel].facts.id
+    if (state.mainChatTaskId == id) {
+      crewmateView.clearMainChat(state)
+      crewmateView.exitCrewmateView(state)
+      useComposerRawKeys.notifyCrew(state, crewmateWords.CREW_LEAD_AGAIN, false)
+    } else {
+      crewmateView.setMainChat(state, id)
+      crewmateView.enterCrewmateView(state, id)
+    }
     crewView.closeCrewView(state)
   }
 }
