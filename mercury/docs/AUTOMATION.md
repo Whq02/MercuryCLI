@@ -1,753 +1,331 @@
-# Driving Mercury from a program
+# Mercury in a script, in CI, from a program or in an editor
 
-Drive Mercury from a program through the `mercury run --format rows` one-shot
-stream or the `mercury runner` JSON-RPC session protocol over standard input
-and output.
+<!-- answers: how to use Mercury in a script without the screen (mercury run, headless), get JSON or set fields, what the exit codes mean, a time or money limit, why nobody could answer, CI, Docker, and how a program or an editor drives a chat. -->
 
-## Usage history
+`mercury run` answers one prompt without the screen, and then it ends. `mercury runner` lets a different program operate a full chat. `mercury acp` does that for a code editor. All three use the sign-ins, the settings and the models of the chat.
 
-`mercury usage --history` prints tokens, cache-hit rate and estimated USD
-across saved sessions, grouped by UTC day, model and project. Add `--days 30`
-for today and the preceding 29 UTC days, `--project` for the current project,
-or `--json` for the full report. `Unpriced` counts turns missing a rate.
-Their tokens still count and `Est. USD` includes the known part of the cost.
-
-The report reads local transcripts, including delegated work, without
-contacting providers or changing transcripts. A bounded local cache reuses
-unchanged transcript summaries: at most 4,096 files and 32,768 hourly rows.
-Evicted summaries are rebuilt when needed; eviction does not truncate totals.
-Provider meter readings are retained separately, one latest observation per
-hour, account and window, up to 4,096 rows. Neither cache stores message text.
-
-The report uses the charge the provider returned for a request, or estimates
-it at current local rates. It is not an invoice. DeepSeek rates
-were checked against its [pricing page](https://api-docs.deepseek.com/quick_start/pricing/)
-on 2026-10-23: peak hours are Monday–Friday 01:00–04:00 and 06:00–10:00 UTC,
-excluding Chinese public holidays; other hours cost half as much. Requests
-use their start time; older records without that timestamp use the recorded
-message time. The [2026 holiday calendar](https://en.bjhd.gov.cn/workinginhaidian/supportingservices/publicholidays/202512/t20251211_4797062.shtml)
-is included. Peak-window estimates for other years use the full rate.
-
-Without `--history`, `mercury usage` samples the current provider meters,
-like `/usage`; `--json` includes their windows, resets and observation times.
-
-## One-shot runs: `mercury run --format rows`
-
-The same build runs without the interactive interface.
-`mercury run --help` lists the flags a run takes, and [Run flags](#run-flags)
-says what each one does.
-
-`mercury run "<prompt>"` runs a prompt without a terminal UI:
+## Run one prompt from a script
 
 ```sh
-mercury run "Summarise this repository." --format text
-mercury run "Summarise this repository." --format json
-mercury run "Summarise this repository." --format rows
+mercury run "List the TODO comments in src"
 ```
 
-- `text` prints the answer; a failed turn's reason goes to stderr.
-- `json` prints the last `outcome` row as one JSON object.
-- `rows` writes one JSON object per line (`schema: 1`): `session`, then a `turn` and its
-  `text`, `reasoning`, `tool_call`, `tool_result` and `step` rows, ending in
-  `outcome`. Waits, the start and progress of tool calls, background tasks
-  and notices have their own rows. Every row carries `type`, `seq`, `timestamp`
-  and `session_id`; rows within a turn also carry its `turn` number. `parent_call_id`
-  names the call a row happened under: a crewmate's launch, or the Eval call
-  whose cell made the call ([EVAL.md](EVAL.md)). `seq` numbers this run's
-  stream contiguously from 1; `turn` counts the session's turns, so a run that continues
-  a stored conversation (`-c`, `-r`, `--fork`) numbers its turn after the
-  turns already in it, and its `session` row names the conversation it
-  continues in `resume_of`.
+The answer goes to standard output. Warnings and errors go to standard error. The run works in the current folder and has the tools of a chat.
 
-`--brief` and `--brief-add` set the session's standing instructions. They are
-recorded with the session: a run that continues it without the flag keeps
-them, and the flag given again replaces them. An empty `--brief` is a brief
-with no text, kept like any other: the model reads the built-in constitution,
-or on a model that takes the short prompt the short text in its place, and no
-default brief. An empty `--brief-add` removes the addition.
-`--default-brief` returns a continued session to the default brief: the brief
-it was given is forgotten, and an addition stays until it is removed.
-
-The output row types, by their `type` field:
-
-- `session`: the opening row: `version`, `build` (the first twelve hex
-  characters of the tree the bundle was built from, as `mercury daemon
-  status` prints it; absent when no manifest sits beside the bundle),
-  `resume_of` (on a continued run, the session id of the conversation it
-  continues; the same id as `session_id` unless the run was forked), `cwd`,
-  `model`, `mode`, the `tools`, `mcp_servers`, `commands`,
-  `skills` and `extensions` the session has, and `tools_withheld` (present
-  when a deny rule withholds a tool by its bare name: each entry's `tool`,
-  `rule` and `source`).
-- `turn`: a turn `started` or `waiting`, with its `turn_id`; `model`,
-  `message_ids` and the `agents` count when known. A background shell is not
-  counted as a crewmate.
-- `text`: a settled text block: `message_id`, `block`, `text`, and its
-  `phase` (`commentary` or `final_answer`).
-- `reasoning`: a settled reasoning block: `message_id`, `block`, `text`, or
-  `redacted: true`. The `text` is what the provider returned of the reasoning:
-  on a Claude model it is the summary of the thinking, and it is empty where
-  the provider returned none.
-- `tool_call`: a tool call: `call_id`, `tool`, `input`, with its
-  `message_id` and `block`.
-- `tool_start`: a call of the main thread began to run: `call_id`. The calls
-  of one reply can wait for each other: a call that must run alone waits
-  until the calls before it have finished, and calls that touch the same
-  file run one after the other. A call also begins only once it is allowed
-  and its `tool.before` hooks have run. Its `tool_start` row comes when it
-  begins, after its `tool_call` row and before its `tool_result` row: a
-  `tool_update` from a `tool.before` hook comes before it, the call's own
-  `tool_update` rows after it. A call that never ran has none, and neither
-  do a crewmate's calls.
-- `tool_result`: the call's result: `call_id`, `status` (`ok`, `error`,
-  `aborted` or `refused`) and `output`. A call whose arguments do not fit the
-  tool's schema, are not a JSON object, or name a tool the session does not
-  have is answered like any failed call: a `tool_call` row with the arguments
-  as delivered (`{}` when they were not an object) and a `tool_result` row
-  with status `error` whose `output` says what was wrong; the call never ran.
-  A call a limit leaves unanswered (the turn limit, `--budget`, or `--max-time`
-  met between steps) gets a `tool_result` row with status `aborted` whose
-  `output` begins `Cut off: ` and names the limit.
-  A call of a reply the turn withdrew (its stream was cut and the reply was
-  asked again) gets a `tool_result` row with status `aborted` and an empty
-  `output`; with `--partial` the `retracted` row withdraws it instead.
-  A call that cannot be paired at all (no call id, a reused id, no tool name,
-  or a function call the provider itself could not parse) gets a `tool_result`
-  row with status `refused` whose `output` is the reason, and the correction
-  `notice` follows. Neither is a denial.
-- `tool_update`: progress from a running tool: `call_id`, `tick`, `source`
-  (`shell`, `powershell`, `mcp` or `eval`), and whichever of `line`,
-  `elapsed_s`, `lines`, `bytes`, `budget_ms`, `progress` and `total` the call
-  reports. A shell or PowerShell call ticks as its output arrives (a command
-  that prints nothing never ticks), an MCP call when its server reports
-  progress, an Eval call while its cell runs; no other tool ticks; a Browser
-  or Crewmate call is silent until its result.
-- `step`: one model call of the main thread: `message_id`, `model`, `usage`,
-  and `stop` when the model said why it stopped.
-- `outcome`: the turn's result, described below.
-- `wait`: a wait on the model: `state` (`first_byte`, `retry`, `silence`,
-  `loading` or `done`) with the figures that state carries, such as
-  `since_ms`, `attempt` and `of`, `delay_ms`, `reason` and `http_status`.
-- `heartbeat`: the model stream showed life after at least a second without
-  a parsed event: bytes arrived that produced no row. The row carries nothing
-  else and comes at most once a second; how often depends on the provider's
-  streaming shape, so a stream that never pauses between events emits none.
-- `compaction`: a compaction `started`, in `progress` or `ended`: `trigger`
-  (`manual`, `auto` or `overflow`), `stage`, `fill`, `summary_tokens` and, at
-  the end, `exit` (`landed`, `cancelled` or `failed`).
-- `mode`: the permission mode changed: `mode`.
-- `rate_limit`: the provider's limit state: `status` (`allowed`, `warning` or
-  `rejected`), `window`, `resets_at`, `utilization` and the overage fields.
-- `task`: a background task `started`, in `progress` or `ended`: `task_id`,
-  `task_type`, `description`, `usage`, `summary`, `status` (`completed`,
-  `failed` or `stopped`) and `output_file` as they become known.
-- `notice`: a `warning` or `error` for the reader: `text`, and a `code` such
-  as `input_refused`.
-- `command_output`: the output of a slash command that never reached the
-  model: `command` and `text`.
-- `mission_updated`: the session's task ledger changed; read it again.
-- `samples_updated`: the session's samples changed; read them again.
-
-`--partial` with `--format rows` adds `block_start`, `text_delta`,
-`reasoning_delta`, `tool_input_delta` and `retracted` rows. Deltas belong to
-`message_id` and `block`; a `retracted` row withdraws that message's deltas.
-The settled text or tool row is the complete value.
-
-Each turn ends with an `outcome` row carrying `schema`, `turn_id`, `status`,
-`steps`, `wall_ms`, `usage`, `models` and `denials`, with `answer` on
-completion or a turn limit and `error` (`message`, `class`, optional `detail`)
-on failure. `stop`, `api_ms`, `cost_usd`, requested `structured` output and
-`notices` are included when available. `wards` is included when a ward fired in
-the turn, one entry a firing: the `ward` (its name; `project-rule` for a rule of
-a folder that is not trusted), the `tool`, the `call_id` and the `effect`,
-`refused` when the call did not run or `warned` when the `Wards` row of `/config`, set to `warn`, let it run. A ward's refusal is not a permission denial: it is not listed in `denials`
-and does not end the turn `blocked`. `wall_ms` is the turn's elapsed time.
-`api_ms` is the sum of the durations of every model request the turn made
-(including retries and the crewmates' requests that ran alongside the main
-thread), so it can exceed `wall_ms` when requests overlapped. `cost_usd` is the
-USD of the turn's priced requests, whatever the status: a request Mercury
-cannot price (no rate on file, no cost stated in the response) adds nothing to
-it and leaves its model listed in `models` without a `cost_usd` of its own; the
-field is absent only when nothing in the turn was priced. On a Claude
-subscription sign-in the Anthropic requests have no dollar price, so neither
-they nor the row carry a `cost_usd`; the usage stays. Usage names
-`input_tokens` (cached tokens included), `cached_input_tokens`,
-`cache_write_input_tokens`, `output_tokens` and, when reported,
-`reasoning_output_tokens`, summed over the main thread and the crewmates.
-`models` breaks token usage down by model. `steps` counts only the main agent's
-model calls; model calls made by crewmates appear as their own `step` rows
-tagged with `parent_call_id`. `recoveries` is included when Mercury asked the
-model again inside the turn, one entry an ask, each with its `kind`:
-`announced_step` when a reply announced a next step and ended the turn with no
-tool call, `empty_reply` when a reply came back with no words and no tool
-call.
-
-A turn that ends while a background crewmate is running holds its `outcome`
-row, and so does each later turn that ends while one still runs. The held rows
-are written in the order the turns ran, once a turn ends with no background
-crewmate running, nothing is left to wait for, or an interrupt ends the wait.
-A held row can follow a later turn's `turn` row; its `turn_id` names the turn
-it ends.
-
-The status is `completed`, `blocked`, `refused`, `failed`, `interrupted`,
-`turn_limit`, `budget_limit`, `time_limit`, `schema_unmet` or `loop_stopped`.
-A run under `--max-time` (seconds, or `10m`, `1h`) ends `time_limit` when the
-time is up: a reply still streaming or a tool still running is cut at the
-deadline, and the outcome names the limit. A run under `--budget` ends
-`budget_limit` once its spend reaches the budget, and before a model call whose
-input alone would cost more than what is left, counted at the model's lowest
-rate (what the last call carried, as the provider reported it, at the cached
-rate); the last call's output, what was added since it and input billed above
-that rate can still pass the budget, and a model Mercury cannot price is not
-held to it. A completed run (`status: "completed"`) exits `0`, other outcomes exit `1`,
-and a command-line usage error exits `2`. A run whose session record could not
-be written still prints its outcome and exits `1`. A command line the parser cannot read
-(an unknown option) exits `2` with the parser's line on stderr and no row,
-whatever the format; a refusal Mercury composes prints one `refused` outcome
-row first. SIGINT, SIGTERM and SIGHUP exit 130,
-143 and 129 after the interrupted turn's outcome is flushed, and a shell tool
-still running ends with the run. On Windows, Ctrl+Break (SIGBREAK) does the
-same and exits 149; it is the signal a host can send a run it started in its
-own process group (`CTRL_BREAK_EVENT`). A one-shot run has no host to
-answer interactive permission asks: a refused tool call is listed in `denials`,
-and when the refusal was an ask nobody could answer (a run with no host in a
-mode that asks, `--mode dontAsk`, or a host's ask that expired) and no later
-tool call in the turn succeeds, the turn ends `blocked` with its `answer` kept,
-`error` naming the tool and how to resume (`--allowed-tools`, another `--mode`,
-or a host that answers asks), and the run exits `1`. Pass `--mode` (`sovereign`,
-`flow` or `dontAsk`) or `--allowed-tools` to grant what the run
-needs up front, and read `error.message` beside `answer` on an outcome that is
-not `completed`. Under `--mode flow` everything runs except five things, which
-a hostless run refuses in one sentence naming the item (`sudo`, a `git push` or
-history rewrite, a publish or deploy, a delete or overwrite outside the project
-(the temp folders and this run's own scratch aside), your own ask rules); a run
-with a host puts those five to
-the host and runs the rest. If a later tool call in the same turn succeeds, the turn
-recovers and finishes `completed` (exit 0) with a warning `notice` (`"<Tool> was
-not approved; the run continued with other tools."`). A refusal you did answer
-(through a deny rule, a hook, or a host that said no) leaves a completed turn
-completed. An unanswered `AskUserQuestion` call also ends the run `blocked`,
-with the question quoted in `error`; Mercury reads the outcome from the run's
-recorded asks, not from the reply text; a question written only in the reply
-finishes `completed`. An unknown slash command is `refused` with the same
-sentence the interactive screen gives (`Unknown command: /name   /help lists
-commands`) and exits 1.
-
-A reply that ends the turn right after announcing the model's own next step
-("Next I will run the tests."), with no tool call, is answered once a turn
-where nobody is at the run (a one-shot run, a runner session no screen belongs
-to, a crewmate): Mercury asks the model in one line to take the step or to give
-its final answer, and lists the ask in `recoveries` and in `notices`. A second
-such reply in the same turn ends it as any reply does, with one more line in
-`notices`. The test reads the last sentence of the reply and knows English
-only; a question, and a sentence that says it waits or stops, is never taken
-for an announcement.
-
-Pass `--input rows` with `--format rows` to send one JSON input row per line on
-`stdin`:
-
-```sh
-printf '%s\n' '{"type":"prompt","content":"Summarise this repository."}' | mercury run --input rows --format rows
-```
-
-- `{"type":"prompt","content":"Summarise this repository."}` where `content` is
-  a string or an array of `{"type":"text","text":"..."}` and
-  `{"type":"image","media_type":"image/png","data":"<base64>"}` blocks.
-- `{"type":"shell","command":"git status --short"}` to run a shell command in
-  the session.
-- `{"type":"note","to":"<agent_id>","content":"..."}` to deliver a note to a
-  running crewmate at its next tool boundary.
-- `{"type":"outside-report","sender":"<name>","content":"..."}` to deliver an
-  `outside-report` row from another agent: the session reads it as a report from the
-  named sender, never as an instruction, and it carries no authority over the
-  session's task or permissions (the `mercury mcp-server` road).
-
-Each input row accepts an optional `id`; `prompt` and `shell` rows also accept
-`priority` (`"now"`, `"next"` or `"later"`), `sent_at` and `origin`. An input
-line whose shape is invalid emits a `notice` row with `code: "input_refused"`
-and is skipped; a line that is not valid JSON ends the run with exit `1`.
-These rows carry input only; permission answers use the runner protocol below.
-
-A `prompt` row can also include `schema`, a JSON Schema object for that turn's
-structured output. For that turn, Mercury binds the `StructuredOutput` tool to
-`schema`, the model replies through the tool, and the `outcome` row returns
-the validated object in `structured`. A value that differs from one member of an
-enum only by letter case is accepted as that member (`"Done"` becomes `done`),
-while an exact member stays unchanged and an enum whose members differ only by
-case is left alone and refused. A prompt without `schema` uses the
-session's default schema (`--schema` or `initialize.schema`), and a prompt with
-its own `schema` never batches into another prompt's turn. If `schema` is not a
-valid JSON Schema, only that row is rejected and the session continues:
-`--input rows` emits a `notice` row (`code: "input_refused"`) naming the row
-`id` and reason, and `queue/add` on the runner returns `-32602` with the same
-message under `error.data.issues` (`path: ["schema"]`).
-
-Use `mercury run -` or pipe text into `mercury run` to read the whole prompt
-from stdin: it is read to its end, so the run starts when the pipe closes,
-however long that takes. Beside a prompt argument, piped text is appended as
-delimited context: the pipe is read until it closes or has been silent for
-one second, so a stream that keeps delivering is read to its end and a pipe
-that stays open and silent does not hold the run. With no prompt and a
-terminal on stdin, `run` prints its usage and exits 2.
-
-`--mode <mode>` selects the permission posture. `--sovereign` runs without
-permission prompts, and `--allow-sovereign` makes that posture available for
-a later switch. Permission policy and deny rules still apply. A root user
-entering sovereign mode gets one notice on stderr; the run continues.
-
-Use `-c` to continue this folder's most recent saved conversation, `-r <id>`
-to resume one by its session id or its `.jsonl` transcript path (a run takes
-no title and opens no picker), `-w` to run in a managed worktree, and `--lean`
-for a minimal session.
-A `run` has no host to answer permission asks: its permission rules and mode
-decide what can run, and a call that still needs approval is denied.
-
-A project's MCP servers (`.mercury/mcp.json`) join a run only in a trusted
-folder and only once you approved each server on the card an interactive start
-there shows, or with `kit.trustProjectServers` set in your user or local
-settings. An approval is keyed to the server's definition as written (its
-command, arguments, URL, headers helper and environment variable names, and
-the values of the variables a runtime loads its code by, such as `PATH` and
-`NODE_OPTIONS`), so a changed definition needs approving again. Until then the run skips the server, says so
-on stderr and in a `notice` row (`code: "mcp_server_skipped"`), and continues;
-`mercury mcp list` and `mercury mcp get` skip it the same way.
-
-### TypeScript (Node 26, zero dependencies)
-
-```ts
-import { spawn } from 'node:child_process'
-import { createInterface } from 'node:readline'
-
-const proc = spawn('mercury', ['run', '--input', 'rows', '--format', 'rows', '--allowed-tools', 'Read', 'Glob', 'Grep'], {
-  stdio: ['pipe', 'pipe', 'inherit'],
-})
-proc.stdin.write(`${JSON.stringify({ type: 'prompt', content: 'Summarise this repository.' })}\n`)
-for await (const line of createInterface({ input: proc.stdout })) {
-  const row = JSON.parse(line)
-  if (row.type === 'outcome') {
-    if (row.status !== 'completed') {
-      console.error(row.error?.message ?? row.status)
-      process.exitCode = 1
-    }
-    if (row.answer) console.log(row.answer)
-    proc.stdin.end()
-  }
-}
-```
-
-### Python (3.10+, standard library only)
-
-```py
-import json, subprocess, sys
-
-proc = subprocess.Popen(
-    ["mercury", "run", "--input", "rows", "--format", "rows", "--allowed-tools", "Read", "Glob", "Grep"],
-    stdin=subprocess.PIPE,
-    stdout=subprocess.PIPE,
-    text=True,
-)
-assert proc.stdin is not None and proc.stdout is not None
-proc.stdin.write(json.dumps({"type": "prompt", "content": "Summarise this repository."}) + "\n")
-proc.stdin.flush()
-for line in proc.stdout:
-    row = json.loads(line)
-    if row.get("type") == "outcome":
-        if row.get("status") != "completed":
-            print(row.get("error", {}).get("message", row.get("status")), file=sys.stderr)
-        if row.get("answer"):
-            print(row["answer"])
-        proc.stdin.close()
-raise SystemExit(proc.wait())
-```
-
-### Run flags
-
-`mercury run` takes the flags below; `mercury run --help` prints the same
-list. The switches of an interactive start (`--chat`, `--concourse-off`,
-`--concourse-on`, `--multiplex` and `--pr`) are not among them.
-
-| Flag | What it does |
+| What you want | What to write |
 | --- | --- |
-| `--advise` | Turns the advisor on from the first turn; its switch in the run's config home must be on ([ADVISOR.md](ADVISOR.md)). |
+| A prompt from a file | `mercury run - < prompt.txt` |
+| A prompt about the output of a command | `git diff \| mercury run "Review this change"` |
+| A model and an effort | `mercury run "..." --model claude-haiku-5-5 --effort low` |
+| A different folder | `mercury --project /path/to/repo run "..."` |
+| A git worktree of its own | `mercury run "..." -w nightly` |
 
-| `--allow-sovereign` | Lets the session switch into sovereign mode later; it does not start there. |
-| `--allowed-tools <tools...>` | Rules that run without asking: `Read`, `Bash(git *)`, `Edit(docs/**)`, `mcp__server__tool`. |
+With `-w nightly`, the run works in `.mercury/worktrees/nightly` on the branch `worktree-nightly`. The worktree stays after the run.
 
-| `--block-tools <tools...>` | Deny rules, in the shape of `--allowed-tools`. |
-| `--brief <prompt>` | Replaces the session's standing instructions, recorded with the session as described above. |
-| `--brief-add <prompt>` | Appends to them, recorded the same way. |
-| `--budget <usd>` | Ends the turn `budget_limit` once its spend reaches the amount. |
-| `-c`, `--continue` | Continues this folder's most recent saved conversation. |
-| `--code-mode` | Starts a new session in Code mode to group tool calls in one `Eval` cell. Requires `--mode flow` or `--sovereign`; otherwise the run starts without Code mode and says so. A resumed chat keeps its last choice. In chat, `/codemode` switches Code mode between turns ([EVAL.md](EVAL.md#code-mode)). |
-| `--config <file-or-json>` | Extra settings for this launch, as a path or inline JSON. |
-| `--config-layers <sources>` | Which settings files apply: `user`, `project`, `local`, comma-separated. |
-| `-d` | Writes debug output to `debug/<session id>.txt` under the config home. |
-| `--debug [filter]` | The same; `--debug=api,hooks` keeps those categories and `--debug=!api` drops one. |
-| `--default-brief` | Returns a continued session to the default brief. |
-| `--effort <level>` | `low`, `medium`, `high`, `xhigh` or `max`. |
-| `--ephemeral` | Keeps nothing of the run ([What a run keeps](#what-a-run-keeps)). |
-| `--extension <path>` | Approves an extension folder for this run only; repeatable. |
-| `--fork` | With `-c` or `-r`, continues the conversation under a new session id and leaves the original as it was. |
-| `--format <format>` | `text` (the default), `json` or `rows`. |
-| `--input <format>` | `rows`: JSON input rows on stdin; needs `--format rows`. |
-| `--lean` | No hooks, LSP, extensions, memory, configured MCP servers or automatic project instructions; without `--toolset` the tools are Bash, Read, Edit and Write. |
-| `--log-file <path>` | Writes debug output to that file. |
-| `--max-time <time>` | Ends the turn `time_limit` after `600` seconds, `90s`, `10m` or `1h30m`. |
-| `--mcp <configs...>` | MCP server configs, as JSON (`{"mcpServers": {…}}`) or file paths. |
-| `--mode <mode>` | `default`, `dontAsk`, `sovereign` or `flow`. Without the flag, `guardrails.mode` from your settings (a saved `sovereign` needs `--sovereign`), else `flow`. |
-| `--model <model>` | The model; a name that matches no model, or several, is refused. |
-| `--no-commands` | No slash commands. |
-| `--only-mcp` | Only the servers `--mcp` names; your user, project and extension servers stay out. |
-| `--partial` | Adds delta rows; needs `--format rows`. |
-| `--project <directory>` | Starts in that folder. It goes before the command word (`mercury --project <dir> run …`); after `run` it is refused. |
-| `--provider-preview <betas...>` | Provider beta headers; one Mercury does not allow is dropped with a warning. |
-| `-r`, `--resume <value>` | Continues a saved session by its id (a UUID) or its `.jsonl` transcript path. |
-| `--schema <schema>` | An inline JSON Schema object the answer must satisfy; the `outcome` row carries the answer in `structured`. |
-| `--session-id <uuid>` | The new session's id: refused when a session already has it, and beside `-c` or `-r` unless `--fork` is given. |
-| `--sovereign` | Starts in sovereign mode: nothing asks, and a deny rule still refuses. |
-| `--title <name>` | The session's title. |
-| `--toolset <tools...>` | Limits the built-in tools to those named; it grants no permission, and MCP tools stay. |
-| `-v`, `--version` | Prints the version. |
-| `-w`, `--worktree [name]` | Runs inside a managed worktree. |
+Write the prompt before an option that takes a list, for example `--allowed-tools`. If not, the option takes the prompt as a list item, and Mercury says `No prompt reached run`.
 
-### What a run keeps
+If the run starts crewmates, it waits for them. A shell command in the background stops when the run ends.
 
-A run without `--ephemeral` is kept like any other session:
+## Get JSON from a run
 
-- its transcript, `<session id>.jsonl` in a folder under
-  `<config home>/projects/` named after the working directory, which
-  `mercury sessions list`, `-c` and `-r <id>` find;
-- a row in the project's lineage ledger
-  (`<config home>/projects/<project>/lineage/ledger.jsonl`), opened when the
-  run starts and closed when it ends ([MNEME.md](MNEME.md#the-journal)). A run
-  writes no note for the next session unless its prompt is `/handoff`.
+`--format json` prints one JSON object on one line. This is the output of one run. It has line breaks added, and it does not show each field:
 
-Every later session of the project reads that ledger: the `# Lineage` page at
-its start counts the run among the sessions before it and names its model.
-That includes a later run given `--ephemeral`, and `--ephemeral -c` continues
-the kept run's conversation.
+```json
+{"type":"outcome","schema":1,"turn":1,"status":"completed",
+ "answer":"There is one TODO comment: `src/sum.ts` line 2, `refuse NaN`.",
+ "steps":2,"wall_ms":400,"cost_usd":0.000282,
+ "usage":{"input_tokens":2400,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":84},
+ "denials":[],"session_id":"7138f48a-9750-43db-a824-88fa223b2b6e"}
+```
 
-`--ephemeral` keeps nothing of its own run: no transcript, no lineage row and
-no journal line, so no later session counts or continues it. With `-c` or `-r`
-it reads the stored conversation and appends nothing to it. It still reads
-what earlier sessions kept, and Mercury's own settings and counters in the
-config home are still updated; a run that must see no earlier session needs a
-config home of its own (`MERCURY_CONFIG_DIR`). An interactive session is
-always kept, so `--ephemeral` without `run` is refused.
+| Field | What it holds |
+| --- | --- |
+| `status` | `completed`, or the reason why the run is not complete. See [the exit codes](#what-the-exit-codes-mean). |
+| `answer` | Last text of the model. Without `--format`, the run prints only this. |
+| `error` | `message` is a sentence and `class` is one word for your program. |
+| `denials` | Each refused tool call: `tool`, `call_id`, `input`. |
+| `notices` | Warnings. If there are none, the field is absent. |
+| `steps`, `wall_ms` | The number of model replies, and the time in milliseconds. |
+| `usage`, `cost_usd` | The tokens and the cost in US dollars. A Claude subscription has no cost here. |
+| `session_id` | Use this id with `--resume`. |
 
-### Project instructions need a trust grant
+### Get set fields, not text
 
-A run reads the folder's instruction files (`MERCURY.md`, or `AGENTS.md` and
-the other tools' files when no `MERCURY.md` stands in the chain;
-[COMPATIBILITY.md](COMPATIBILITY.md)), its `.mercury/settings.json` and
-`.mercury/settings.local.json` beyond their deny and ask rules, and its hooks,
-skills and MCP servers only in a folder that holds a trust grant.
-Without one the run goes ahead without them, finishes as usual and says
-nothing about the instruction files; stderr names only the project MCP servers
-and hooks it left out. A fresh config home (an empty `MERCURY_CONFIG_DIR`, as
-in CI or a benchmark) holds no grant, and no flag or command records one.
-Start `mercury` in the folder once and accept the trust card, or add the grant
-to `.mercury.json` in the config home before the run:
+`--schema` takes a JSON Schema object. The value is then in the field `structured`.
+
+```sh
+mercury run "Which files have TODO comments?" --format json --schema '{"type":"object","properties":{"files":{"type":"array","items":{"type":"string"}}},"required":["files"]}'
+```
+
+The output of this run has `"structured":{"files":["src/sum.ts"]}`. If the model gives no correct value in five tries, the run ends with the status `schema_unmet`.
+
+## What the exit codes mean
+
+| Exit code | Result |
+| --- | --- |
+| 0 | Complete. This does not tell you that the answer is correct. |
+| 1 | Not complete, or Mercury refused to start the run. |
+| 2 | Incorrect command line. Mercury sent nothing to a model. |
+| 130, 143, 129 | Stopped by a signal: `SIGINT` (`ctrl+c`), `SIGTERM`, `SIGHUP`. On Windows, `Ctrl+Break` gives 149. |
+
+When Mercury refuses the command line, it prints one sentence on standard error and no JSON. When a run is not complete, the field `status` tells the reason:
+
+| Status | Reason |
+| --- | --- |
+| `blocked` | [Nobody could answer](#a-run-says-that-nobody-could-answer) a question of a tool or of the model. |
+| `failed` | Mercury or the provider had an error, for example `API Error: Not logged in`. Read `error.message`. |
+| `time_limit`, `budget_limit` | The run reached `--max-time` or `--budget`. |
+| `schema_unmet` | No correct value for `--schema` in five tries. |
+| `loop_stopped` | Three failed tool calls with the same arguments. |
+| `refused` | Unknown slash command, or one that needs the screen. |
+| `interrupted` | You or the system stopped the run. |
+
+## A run says that nobody could answer
+
+The message is `Blocked on the operator: Bash asked for an answer nobody could give, so the run could not do what was asked`.
+
+A run has no screen. If a tool call needs your permission, Mercury refuses it and tells the model. If no later tool call of that turn is successful, the run ends with the status `blocked` and exit code 1. Mercury still prints the answer.
+
+If a later tool call is successful, the run ends with exit code 0. Standard error and `notices` then say `Bash was not approved; the run continued with other tools.`
+
+Do one of these:
+
+- To permit that command, add `--allowed-tools "Bash(git push *)"`.
+- To let your own program answer, use [`mercury runner`](#let-a-program-operate-a-chat).
+- To permit all commands, add `--sovereign`. Use it only where the agent can do no harm, for example in a container.
+
+The model can also ask you a question. The message is then `Blocked on the operator: the run asked «Which database do you want?» and nobody could answer`. Put the answer in the prompt. Then run it again.
+
+## Choose what a run can do
+
+A run starts in Flow, as a chat does. In Flow, the agent works in the project without a question. These actions need your permission, so a run refuses them:
+
+- `sudo`, `git push`, and commands that rewrite the git history
+- a publication or a deployment
+- a change outside the project
+- what the ask rules of your settings name
+
+| Option | Effect |
+| --- | --- |
+| `--mode default` | Refuses each edit and each command that can change something, unless a rule permits it. |
+| `--mode dontAsk` | As `default`. Mercury also tells the model not to try a different method. |
+| `--sovereign` | Permits all actions. A deny rule still refuses. |
+| `--allowed-tools` | Permits what you list: `Read`, `"Edit(docs/**)"`, `"Bash(npm test *)"`. |
+| `--block-tools` | Refuses what you list, in each mode: `"Bash(curl *)"`. |
+| `--toolset Read Glob Grep` | Gives the model only these built-in tools, here to read and not to edit. MCP tools stay. |
+
+The mode and the rules of your settings also apply to a run. A saved Sovereign mode does not. [Trust and permissions](TRUST.md) tells how to write a rule.
+
+## A run does not read `MERCURY.md`
+
+In a folder that you did not trust, a run works without `MERCURY.md`, project settings, skills, hooks and MCP servers. Standard error names the hooks and MCP servers that it left out. It says nothing about `MERCURY.md`. Deny rules and ask rules of the project still apply.
+
+To trust a folder, start `mercury` in it one time and answer `Trust this folder?`. No command does this. On a computer without a screen, add the folder to `.mercury.json` in Mercury's home folder, `~/.quicksilver`:
 
 ```json
 { "projects": { "/home/me/repo": { "hasTrustDialogAccepted": true } } }
 ```
 
-The key is the folder's absolute path as `pwd -P` prints it: symlinks
-resolved, no trailing slash, and on Windows with forward slashes
-(`C:/Users/me/repo`). A grant on a folder covers every folder under it. When
-the config home holds a `.config.json`, Mercury reads that file instead.
-`--lean` leaves project instructions out even with a grant, and `--brief-add`
-hands a run instructions without one. [TRUST.md](TRUST.md#non-interactive-sessions)
-lists what the grant opens.
+Write the full path that `pwd -P` prints. The entry also applies to each folder in it. If the project settings change later, a run uses the approved settings and says `Project settings changed`. To approve the change, run `mercury trust --yes`.
 
-## Interactive sessions: `mercury runner`
+- `--brief-add "Answer in French"` gives a run instructions in any folder.
+- `--lean` leaves out `MERCURY.md`, skills, extensions and hooks, also in a trusted folder. The model then has `Bash`, `Read`, `Edit` and `Write`.
+- `--mcp servers.json` gives a run its own MCP servers. The file has the same form as `.mercury/mcp.json`.
+- If you did not approve a project server, the run says `MCP server marsh (project) skipped: not approved`. Open Mercury in the folder to approve it.
 
-`mercury runner` serves a multi-turn session over `stdin` and `stdout` using
-newline-delimited JSON-RPC 2.0 messages (`protocol: 1`). Every request `id` is
-a positive integer (`1`, `2`, `3`, and so on); a request with any other `id`
-is answered `-32600` with `id: null`. A runner your script or the SDK drives
-is a headless session: an ask the host leaves unanswered expires on its
-clock, and a turn that ends on a question nobody answers ends `blocked`. The
-sessions the Mercury screen hosts through the same door are oculus
-([SESSIONS.md](SESSIONS.md), Oculus); the door and its frames are the same
-for both.
+## Set a time limit or a money limit
 
-The host sends `initialize` first and waits for the answer before sending work:
+```sh
+mercury run "Fix the failing test" --max-time 10m --budget 2.50
+```
+
+`--max-time` takes `600` (seconds), `90s`, `10m` or `1h30m`. When the time is up, Mercury stops the command or the reply that is not complete. It prints `Reached the maximum run time (10m)`.
+
+`--budget` is in US dollars. The run ends after the model reply that reaches it, so the cost can be higher than the budget. Mercury counts only replies that have a known price. For a subscription or a local model, use `--max-time`.
+
+Without these options, a run that makes no progress for 20 minutes ends with `unattended turn: no progress for 20m`. The variable `MERCURY_HEADLESS_IDLE_MINUTES` sets a different time, and `0` removes this limit.
+
+Each of these limits gives exit code 1. The session stays. To continue it, run `mercury run "Continue" -c`.
+
+## Continue a session, name it, or keep nothing
+
+Each run is a saved session. The Session Manager and `mercury sessions list` show it.
+
+| Option | Effect |
+| --- | --- |
+| `-c` | Continues the last session of this folder. |
+| `-r <id>` | Continues the session with that id. A run does not accept a title here. |
+| `--fork` | With `-c` or `-r`: continues in a copy. The first session does not change. |
+| `--title "Nightly check"` | Sets the title of the session. |
+| `--ephemeral` | Keeps no session. With `-c`, it reads the last session and adds nothing to it. |
+
+The transcript is `projects/<folder>/<session id>.jsonl` in Mercury's home folder.
+
+On macOS and Linux, `HOME=/tmp/empty mercury run "..."` gives a run an empty home folder. It then sees none of your settings, sessions and sign-ins. Put a provider key in the environment.
+
+## Use a slash command in a run
+
+`mercury run "/context"` prints the context table. `/review`, `/verify`, `/goal`, `/audit`, `/handoff`, `/compact`, `/seats` and all skills also work. `/handoff` and `/compact` need a session, so add `-c`.
+
+Other commands need the screen: `The /config command is an interactive surface — it needs the foreground session and has no headless form.`
+
+`/goal` works until the model reaches the goal. Set `--max-time` with it: `mercury run "/goal all tests pass" --max-time 1h`.
+
+## Read a run while it works
+
+`--format rows` prints one JSON object for each event, one on a line. The examples are lines from runs. They do not show all fields.
+
+| Row | What it tells | Example |
+| --- | --- | --- |
+| `session` | First: the folder, model, mode, tools, MCP servers, commands and skills | `{"type":"session","schema":1,"version":"2.0.0","model":"claude-haiku-5-5","mode":"flow"}` |
+| `turn` | Start of a turn. With `waiting`, the run waits for crewmates. | `{"type":"turn","state":"started","model":"claude-haiku-5-5","turn":1}` |
+| `text`, `reasoning` | One full part of the reply | `{"type":"text","block":0,"text":"There is one TODO comment.","turn":1}` |
+| `tool_call` | Tool call of the model | `{"type":"tool_call","tool":"Bash","input":{"command":"grep -rn TODO src"},"turn":1}` |
+| `tool_start` | Start of the tool. `call_id` connects the tool rows. | `{"type":"tool_start","call_id":"toolu_17978924247422810","turn":1}` |
+| `tool_update` | Progress of a shell command or an `Eval` cell | `{"type":"tool_update","tick":2,"source":"eval","line":"0","elapsed_s":1,"turn":1}` |
+| `tool_result` | End of the tool: `ok`, `error` or `aborted` | `{"type":"tool_result","status":"ok","output":"src/sum.ts:2:  // TODO: refuse NaN","turn":1}` |
+| `step` | End of one model reply, with its tokens | `{"type":"step","model":"claude-haiku-5-5","stop":"end_turn","usage":{"input_tokens":1200,"output_tokens":42},"turn":1}` |
+| `wait` | Wait for the provider: `first_byte`, `retry`, `done` | `{"type":"wait","state":"retry","attempt":1,"of":10,"reason":"a 503","delay_ms":526,"http_status":503,"turn":1}` |
+| `heartbeat` | Data from the provider that has no text | `{"type":"heartbeat","turn":1}` |
+| `task` | Start, progress or end of a crewmate or of a background command | `{"type":"task","state":"ended","summary":"Crewmate \"Report at once\" completed","status":"completed"}` |
+| `notice` | Warning or error | `{"type":"notice","level":"warning","text":"Bash was not approved; the run continued with other tools.","turn":1}` |
+| `command_output` | Output of a slash command or a shell row | `{"type":"command_output","command":"echo from a shell row","text":"from a shell row","turn":2}` |
+| `compaction` | [Compaction](CHAT.md) of the context | `{"type":"compaction","state":"ended","trigger":"auto","exit":"landed","tokens_before":70301,"turn":1}` |
+| `mode`, `mission_updated` | New permission mode, or a change of the goal | `{"type":"mode","mode":"default"}` |
+| `outcome` | Last: the object of `--format json` | `{"type":"outcome","schema":1,"status":"completed","answer":"There is one TODO comment.","turn":1}` |
+
+A row with `parent_call_id` is from a crewmate. With a Claude subscription, there are also `rate_limit` rows.
+
+When a background crewmate gives its report, the model gets a new turn. One run can then have two outcomes. Use the last one.
+
+`--partial` adds the text while the model writes it: `block_start`, `text_delta`, `reasoning_delta`, `tool_input_delta`. A `retracted` row removes the text of one message.
+
+### Send more than one prompt
+
+With `--input rows`, a run reads prompts from standard input, one JSON object on a line. It ends when standard input closes.
+
+```sh
+printf '%s\n' '{"type":"prompt","id":"p1","content":"Summarize src"}' | mercury run --input rows --format rows
+```
+
+- Send a prompt. Wait for its `outcome`. Then send the next prompt. If you do not wait, Mercury can put two prompts in one turn with one outcome. The field `message_ids` of the `turn` row shows them.
+- `content` is a string, or a list of `{"type":"text","text":"..."}` and `{"type":"image","media_type":"image/png","data":"<base64>"}`.
+- A prompt with its own `"schema":{...}` always gets its own turn. `--schema` applies to the other prompts.
+- `{"type":"shell","command":"git status"}` runs a shell command in the session.
+- An incorrect row gives a `notice` with the code `input_refused`, and the run continues. A line that is not JSON ends the run. The last turn sets the exit code.
+
+## Let a program operate a chat
+
+`mercury runner` keeps a session open for your program. It uses JSON-RPC 2.0 on standard input and standard output, one message on a line. Your program sends prompts and answers the permission questions. This Python program is complete:
+
+```python
+import json
+import subprocess
+
+chat = subprocess.Popen(["mercury", "runner"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+
+def send(message):
+    chat.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+    chat.stdin.flush()
+
+
+send({"id": 1, "method": "initialize", "params": {
+    "protocol": 1,
+    "host": {"name": "my-program", "version": "1.0"},
+    "capabilities": {"holds_asks": True, "elicitation": False, "partial_rows": False}}})
+
+for line in chat.stdout:
+    message = json.loads(line)
+    method = message.get("method")
+    if method is None and message["id"] == 1:
+        send({"id": 2, "method": "queue/add", "params": {"type": "prompt", "id": "p1", "content": "Push the branch"}})
+    elif method == "permission/request":
+        answer = input(f"{message['params']['reason']} y/n ")
+        send({"id": message["id"], "result": {"outcome": "allow" if answer == "y" else "deny"}})
+    elif method == "row" and message["params"]["type"] == "outcome":
+        print(message["params"]["status"], message["params"].get("answer"))
+        chat.stdin.close()
+chat.wait()
+```
+
+It prints `Flow asks before git push: it publishes history. y/n`. After your answer, it prints the status and the last text of the model.
+
+The runner takes these options of `mercury run`: `--model`, `--mode`, `--allowed-tools`, `--sovereign` and `--resume <id>`.
+
+| Your program sends | The runner answers |
+| --- | --- |
+| `initialize`, always first | `{"protocol":1,"runner":{"version":"2.0.0","pid":123},"session_id":"..."}` |
+| `queue/add` with a row of `--input rows` | `{"accepted":true}`, or `false` if it already has that id |
+| `queue/withdraw` with `{"id":"p1"}` | `{"withdrawn":true,"text":"..."}` if the prompt still waits |
+| `turn/interrupt` with `{}` | `{"interrupted":true}`, and then the outcome `interrupted` |
+| `session/set_mode` with `{"mode":"default"}` | `{"mode":"default"}`. The mode changes immediately. |
+| `session/set_model`, `session/set_effort` | `"at":"now"`, or `"at":"turn_end"` during a turn |
+| `session/facts` with `{}` | The model, usage and context of the session |
+| `session/rewind` with `{"user_message_id":"p1","mode":"code"}` | The files that it put back to their state before that prompt. This needs `"file_checkpoints":true` in `initialize`. |
+
+- Rows arrive as `{"method":"row","params":{...}}`. They are the rows of `--format rows`.
+- A permission question is the request `permission/request`. It has `tool_name`, `title`, `input`, `reason` and `suggestions`. Answer with its `id` and `{"outcome":"allow"}` or `{"outcome":"deny","message":"..."}`. The model reads your `message`. The runner waits until you answer.
+- The ids of the runner also start at 1. A message with `method` is from the runner. A message without `method` is an answer to you.
+- With `"holds_asks":false`, the runner refuses each question, as a run does.
+- To end the session, close standard input. The exit code is 0 if the last turn is complete.
+
+An incorrect message gets a JSON-RPC error. The code is `-32002` before `initialize`, `-32601` for an unknown method and `-32602` for an incorrect parameter. The code `-32010` is a refusal, and `data.kind` gives the reason. After three lines that are not JSON, the runner ends.
+
+For an agent that uses MCP, see [Mercury as an MCP server](MCP-SERVER.md).
+
+## Use Mercury in an editor
+
+### VS Code, Cursor, Windsurf and VSCodium
+
+Run `mercury bridge install` in a terminal. Then reload the editor window. The editor command `Mercury: Open Chat` opens a chat. Its keys are `ctrl+alt+m`, and `cmd+alt+m` on macOS. `mercury bridge uninstall` removes the extension.
+
+### Zed and other editors
+
+Add this to the settings of Zed. Then start a new thread with `Mercury`.
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1,"host":{"name":"my-host","version":"1.0.0"},"capabilities":{"holds_asks":true,"elicitation":false,"partial_rows":false}}}
+{ "agent_servers": { "Mercury": { "type": "custom", "command": "mercury", "args": ["acp"] } } }
 ```
 
-- **Initialise:** The host's name and version travel under `host`;
-  `capabilities` declares `holds_asks`, `elicitation` and `partial_rows`. Wait
-  for the `initialize` result (`{"protocol":1,"runner":{"version":"...","pid":123},"session_id":"..."}`)
-  before sending other requests. A request sent before `initialize` answers
-  `-32002`. `initialize` also accepts an optional `schema` (a JSON Schema object
-  used for any turn that does not specify its own `schema`); an invalid schema
-  returns `-32602` (`path: ["schema"]`), after which `initialize` can be sent
-  again. A notification sent before `initialize` is answered
-  (`credentials/changed`) is kept until an `initialize` is answered with a
-  result. The notifications that waited and the requests that waited with
-  them are then taken in the order they arrived; a request of a scope, one
-  the runner takes one at a time (`session/claim`, `session/set_mode`,
-  `queue/add` and their like), is taken after those, in its scope's turn.
-- **File checkpoints:** A hosted runner does not capture per-turn file
-  checkpoints by default, so `session/rewind` with `mode: "code"` returns
-  `capture-off`. Pass `"file_checkpoints": true` in `initialize` to enable
-  them: each turn then records the pre-edit bytes of every file its tools
-  modify, `session/rewind` can restore those files, and crewmates run
-  normally. Both the `initialize` result and `session/facts` include
-  `file_checkpoints` with `capture` (`true` or `false`) and `source`:
-  `initialize` (enabled by `initialize`), `headless` (the default when not
-  requested), `setting` (disabled by `fileCheckpointingEnabled: false`, which
-  overrides all modes), `seat` (the interactive screen's session runner) or
-  `interactive`. `session/facts` also includes `restorable`, the list of prompt
-  IDs with saved checkpoints.
-- **Send a prompt and read rows:** Call `queue/add` with a `prompt`, `shell` or
-  `note` input row; the runner answers `{"accepted":true}` (or
-  `{"accepted":false,"reason":"duplicate"}` when `id` was already processed, so
-  give each row an `id` and a resend is harmless). `queue/withdraw` recalls an
-  unconsumed queued row by `id`. Session rows arrive from the runner as `row`
-  notifications (`{"jsonrpc":"2.0","method":"row","params":<Row>}`).
-  `session/facts` reads the current session state. `session/set_mode` changes
-  the permission mode at once, during a turn included, and answers
-  `{"mode":"..."}`. `session/set_model`, `session/set_effort` and
-  `session/set_spawn_switch` answer `at: "now"` when no turn is running; while
-  a turn runs they answer `at: "turn_end"` and a `session/applied` notification
-  (`request_id`, `verb`) follows when the turn ends.
-- **Tell a reply from a request:** The runner numbers its own requests to the
-  host (`permission/request`) from `1` as well, so a message with `id: 1` is
-  either the reply to your `initialize` or the runner's first ask. A reply
-  carries `result` or `error` and no `method`; a request carries `method`.
-- **Answer a permission ask:** When a tool call needs approval, the runner
-  sends a `permission/request` request to the host with `kind: "tool"`
-  (`tool_use_id`, `tool_name`, `input`, optional `title`, `display_name`,
-  `description`, `suggestions`, `cwd`, `reason`, `agent_id`, `mode`,
-  `request_id`, `virtual`); that is the one kind of ask. `request_id` is the
-  ask's own id, a UUID that the session's rows for the ask carry, sent for an
-  ask about a recorded call of the main thread or a crewmate; `virtual: true`
-  marks an ask about a call the session records nowhere, such as a tool an
-  Eval cell calls or a project check. Reply with the request's `id` and
-  `{"outcome":"allow"}` (with optional modified `input` and `rules`) or
-  `{"outcome":"deny"}` (with optional `message` and `stop`). Either answer may
-  carry `by`, who answered: `phone:<device>` for a paired phone, `timeout`
-  when nobody answered in time, `nobody` when the ask was withdrawn
-  unanswered; any other value, or none, is an answer at the terminal. Only a
-  named ask has a leaving row, which records `timeout` as `expired` and
-  `nobody` as `withdrawn`. When the runner withdraws a pending ask, the
-  `request_id` in `$/cancel_request` is the numeric `id` of the runner's
-  request, not the ask's UUID. `holds_asks` gives the host ownership of the
-  ask's clock. An MCP question uses `elicitation/request` only when the host
-  declares `elicitation`; otherwise it is answered `cancel`.
-- **Interrupt and leave:** Send `turn/interrupt` (`{"hard":true}` also stops
-  running background shells) to abort an active turn; the runner answers
-  `{"interrupted":true}` and flushes an `outcome` row with
-  `status: "interrupted"`. Wait for the turn to end, then send `session/leave`
-  (`{}`). The runner answers `{"ledger":"closed","note":"none"}` if it closed
-  the session's lineage entry, or `{"ledger":"absent","note":"none"}` if it
-  did not. Close `stdin` to exit. Neither step asks the model for a note or
-  sends a `close` row.
-  The `note` field lets hosts on version 0.3.0 of the TypeScript or Python
-  SDK use `leave()` unchanged.
-- **Leave a note:** Before `session/leave`, send `/handoff` as a `prompt` with
-  `queue/add` and wait for its `outcome`. The `answer` holds the note's text
-  or says why no note was kept. Unlike `/handoff` in the terminal, this does
-  not clear the chat. If you send more work, the next session does not start
-  from that note ([MNEME.md](MNEME.md#the-journal)).
-- **Errors:** Unknown methods answer `-32601`, invalid parameters `-32602`, an
-  `id` that is not a positive integer `-32600`, a request before initialization
-  `-32002`, cancelled requests `-32800`, and rule refusals `-32010` with a
-  sentence in `error.message` and a reason in
-  `error.data.kind` (`protocol`, `claim`, `model`, `effort`, `mode`,
-  `spawn-switch`, `kit`, `rewind`, `pause-gate`, `quiesce`, `queue`, `agent`,
-  `no-shell`, `nothing-to-resume`, `already-initialized`, `capability`,
-  `trust` or `project`). A fault of the runner's own, or of the daemon it
-  asked, answers `-32603` with a sentence in `error.message`. A malformed JSON
-  line answers `-32700`; three consecutive malformed lines end the runner.
+In a different editor that supports the Agent Client Protocol (ACP), set the command `mercury` with the argument `acp`.
 
-### TypeScript (Node 26, zero dependencies)
+### In each editor
 
-```ts
-import { spawn } from 'node:child_process'
-import { createInterface } from 'node:readline'
+An editor session starts in Default mode. Mercury asks before each edit and each command that can change something, and the editor shows the question. You can select Flow or a different model in the editor.
 
-const proc = spawn('mercury', ['runner'], { stdio: ['pipe', 'pipe', 'inherit'] })
-const send = (msg: Record<string, unknown>) => proc.stdin.write(`${JSON.stringify(msg)}\n`)
-send({
-  jsonrpc: '2.0',
-  id: 1,
-  method: 'initialize',
-  params: { protocol: 1, host: { name: 'example-host', version: '1.0.0' }, capabilities: { holds_asks: true, elicitation: false, partial_rows: false } },
-})
-for await (const line of createInterface({ input: proc.stdout })) {
-  const msg = JSON.parse(line)
-  const reply = msg.method === undefined
-  if (reply && msg.id === 1) send({ jsonrpc: '2.0', id: 2, method: 'queue/add', params: { type: 'prompt', id: 'note-1', content: 'Write note.txt and confirm.' } })
-  if (msg.method === 'permission/request') send({ jsonrpc: '2.0', id: msg.id, result: { outcome: 'allow' } })
-  if (msg.method === 'row' && msg.params.type === 'outcome') {
-    console.log(msg.params.answer)
-    send({ jsonrpc: '2.0', id: 3, method: 'session/leave', params: {} })
-  }
-  if (reply && msg.id === 3) proc.stdin.end()
-}
+If the editor says `Authentication required`, run `mercury acp --login` in a terminal. Then sign in.
+
+## Read usage, models and sessions in a script
+
+| Command | Output |
+| --- | --- |
+| `mercury usage --json` | What each signed-in provider says about your usage |
+| `mercury usage --history --days 30 --json` | Tokens and approximate cost by day, model and project, from the sessions on this computer |
+| `mercury models --json` | Models that your sign-ins can use, with their ids and efforts |
+| `mercury sessions list --limit 5` | Text, not JSON. The line of a session starts with its id. |
+| `mercury sessions delete <id> --yes` | Deletes one session without a question |
+
+## Run Mercury in CI
+
+[Install](INSTALL.md) Mercury on the machine, put a provider key in the environment, and run one prompt. You do not need a sign-in.
+
+```sh
+export ANTHROPIC_API_KEY="$YOUR_CI_SECRET"
+git diff origin/main... | mercury run "Review this change. List only defects." --model claude-haiku-5-5 --toolset Read Glob Grep --max-time 10m --budget 1
 ```
 
-### Python (3.10+, standard library only)
+- Always write `--model`. A new machine has no settings, and the default model costs more.
+- [Providers](ENGINES.md) lists the variable of each provider.
+- The folder is not trusted on a new machine. See [A run does not read `MERCURY.md`](#a-run-does-not-read-mercurymd).
 
-```py
-import json, subprocess
+### Use a container
 
-proc = subprocess.Popen(["mercury", "runner"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-def send(msg: dict) -> None:
-    assert proc.stdin is not None
-    proc.stdin.write(json.dumps(msg) + "\n")
-    proc.stdin.flush()
-
-send({
-    "jsonrpc": "2.0",
-    "id": 1,
-    "method": "initialize",
-    "params": {"protocol": 1, "host": {"name": "example-host", "version": "1.0.0"}, "capabilities": {"holds_asks": True, "elicitation": False, "partial_rows": False}},
-})
-assert proc.stdout is not None
-for line in proc.stdout:
-    msg = json.loads(line)
-    reply = "method" not in msg
-    if reply and msg.get("id") == 1:
-        send({"jsonrpc": "2.0", "id": 2, "method": "queue/add", "params": {"type": "prompt", "id": "note-1", "content": "Write note.txt and confirm."}})
-    if msg.get("method") == "permission/request":
-        send({"jsonrpc": "2.0", "id": msg["id"], "result": {"outcome": "allow"}})
-    if msg.get("method") == "row" and msg["params"].get("type") == "outcome":
-        print(msg["params"].get("answer", ""))
-        send({"jsonrpc": "2.0", "id": 3, "method": "session/leave", "params": {}})
-    if reply and msg.get("id") == 3 and proc.stdin is not None:
-        proc.stdin.close()
-raise SystemExit(proc.wait())
-```
-
-### The headless image
-
-The `Dockerfile` at the repository root builds a Linux x64 image for CI and
-servers. Its entry point is `mercury` and its default verb is `run`, so the
-image runs one prompt against a mounted tree and exits with the run's code:
+The `Dockerfile` in the source of Mercury builds an image for Linux x64. The image runs `mercury run` in `/work` as the user `mercury`.
 
 ```sh
 docker build -t mercury .
-docker run --rm -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" -v "$PWD":/work mercury run "Summarise this repository." --format text
-docker run --rm mercury --version
+docker run --rm -e ANTHROPIC_API_KEY -v "$PWD":/work mercury run "Summarize this repository" --model claude-haiku-5-5
 ```
 
-The image carries the bundle, its Node 26 runtime (on `PATH`), the vendored
-search, shell, debugger, language and image tools, `git` and the certificate
-store; no enter screen and no sign-in flow. It runs as the non-root user
-`mercury` with its config home inside the container (`MERCURY_CONFIG_DIR`),
-and `/work` is its working directory. Colour and mouse follow the product's
-own terminal detection, and `--user 0` runs as root with the one sovereign
-notice above.
-
-Every container starts on an empty config home, so what a run keeps leaves
-with its container, and no trust grant is there: a run in `/work` reads none
-of the mounted tree's instruction files, project settings, hooks or skills
-until `.mercury.json` in that config home grants `/work`
-([Project instructions need a trust grant](#project-instructions-need-a-trust-grant)).
-
-A provider key arrives as an environment variable, the same spellings the
-product reads everywhere: `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`,
-`OPENAI_API_KEY`, `GEMINI_API_KEY` or `GOOGLE_API_KEY`, `XAI_API_KEY` (and
-`XAI_MANAGEMENT_API_KEY` for its usage meter), `DEEPSEEK_API_KEY`,
-`MOONSHOT_API_KEY`, `ZAI_API_KEY`, `OPENROUTER_API_KEY`, `HF_TOKEN`,
-`MISTRAL_API_KEY` (and `MISTRAL_ADMIN_API_KEY` for its organisation meter),
-`NOUS_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`,
-`TOGETHER_API_KEY` or `TOGETHER_AI_API_KEY`, `COHERE_API_KEY` or `CO_API_KEY`,
-`GROQ_API_KEY`, `MELIOUS_API_KEY`, `ORCAROUTER_API_KEY`, `CEREBRAS_API_KEY`,
-`FIREWORKS_API_KEY`, `DASHSCOPE_API_KEY`, `WINDSURF_API_KEY`,
-`AWS_BEARER_TOKEN_BEDROCK` (with `MERCURY_BEDROCK_REGION` or `AWS_REGION`
-naming the Region the key works in),
-`MODEL_API_KEY` or `META_API_KEY`, `MERCURY_COMPAT_API_KEY` for a custom
-OpenAI-compatible endpoint and `MERCURY_LOCAL_API_KEY` for a local server;
-each built-in key host's variables are in its row of
-[the key-host table](ENGINES.md#built-in-key-hosts). With no key the run
-refuses in one line and exits 1. `docker run -i … mercury run -` reads the
-prompt from stdin.
-
-### Other commands
-
-Available commands include:
-
-- **`mercury health`**: diagnostic report, also called the
-  health certificate. `--json` returns the full report, `--deep` runs the deep
-  inventory, and `--fix` runs guided fixes.
-- **`mercury auth login [<family>]|list|status [<family>]|logout [<family>]|mint`**:
-  sign in (`login [<family>]`), list provider families (`list`), check whether
-  an account is signed in (`status [<family>]`), sign out (`logout [<family>]`),
-  or mint a long-lived Anthropic token (`mint`). `login <family> --device` signs
-  in by a device code where the family has one: `openai` (a ChatGPT
-  subscription), `huggingface`, `moonshot`, `xai`, `meta`, `nous` and
-  `orcarouter`.
-- **`mercury models [--json]`**: print the models the signed-in accounts reach
-  (the same facts as `mercury://models`).
-- **`mercury mcp`**: manage MCP servers with `add`, `import`, `list`, `get`,
-  `remove`, `trust-reset` and `serve`.
-- **`mercury extensions`**: install extensions and manage their sources.
-  Actions: `list`, `sources`, `add`, `remove`, `refresh`, `install`, `trust`,
-  `enable`, `disable`, `update`, `uninstall`, `fence`, `unfence`, `inspect`
-  and `scaffold`.
-
-- **`mercury usage`**: print the compact figures line the `/usage` screen
-  shows; `--json` prints the whole reading: each signed-in provider's windows
-  with used and reset, the figures and credits it stated, each with its source
-  and age, and the session spend per model on the credential the provider is
-  on now, with `signIn`, `keys` or `otherKeys`, and `unrecorded` beside it when
-  the session also spent there, read the way the screen reads it
-  (each signed-in provider's reader sampled once, as on open).
-- **`mercury daemon run|status|stop|restart`**: run, inspect, stop or restart
-  the background daemon. Its session seats are `mercury runner` children; the
-  daemon sends their prompts and hosts their permission asks.
-- **`mercury sessions list`** (also a bare `mercury sessions`): list this
-  project's saved sessions, newest first: the id, when it was last written,
-  its size, `live` when the daemon hosts it now, and its title or first
-  prompt; `--all` reads every project, `--limit <n>` bounds the list. The id
-  is what `mercury --resume <id>` reopens and `sessions delete` removes.
-- **`mercury sessions delete <id>`**: delete one saved session (its
-  transcript and the records kept beside it (receipts, resume snapshot)
-  after a question; `--yes` skips the question for scripts. A session the
-  daemon hosts now is refused, and an unknown id is refused with a hint to the
-  roster (`/sessions` inside Mercury). Saved sessions are otherwise never
-  deleted on their own.
-- **`mercury host [status|start|stop|restart|logs|uninstall|add|remove|recipes]`**:
-  run a local or SSH computer as a model server for every session sharing the
-  config home (`compat/box-<name>/<model>`), using a verified local weight bank
-  or a confirmed download. See [LLM-HOST.md](LLM-HOST.md).
-- **`mercury cloud [mode|ci|agent|profile|ls|logs|attach|down]`**: run a
-  command, CI shards or a Mercury agent on a Linux machine you rent or own,
-  and bring the result back. Turn it on with `mercury cloud mode ask` or
-  in `/cloud`. See [CLOUD-RUNNERS.md](CLOUD-RUNNERS.md).
-- **`mercury trust`**: show what changed in this project's settings since you
-  approved them, and approve it; `--yes` approves without asking, for a
-  terminal with no one at it. It refuses when a Mercury session started it.
-  See [TRUST.md](TRUST.md#what-a-trusted-folder-runs-after-a-change).
-- **`mercury lsp list`** and **`mercury lsp install <server>`**: the
-  language-server catalogue, each server installed (with its binary) or
-  absent (with its install remedy); `install` shows a server's remedy, asks,
-  runs exactly it (`--yes` skips the question for scripts) and reports where
-  the binary landed. An unknown server is refused with the roster. Mercury
-  never installs a language server on its own; opening a file only starts a
-  server that is already installed.
-- **`mercury acp`**: serve an editor over the Agent Client Protocol, with a
-  runner child for each session. Signing in from the editor: with nothing
-  signed in, the editor lists *Sign in from a terminal* (Mercury's sign-in
-  screen opens in a terminal; pick a provider and finish there) and *Claude
-  subscription* (the sign-in page opens in your browser); editors that show
-  links also list the device-code sign-ins (Kimi, Hugging Face, xAI, Meta,
-  Nous Portal, OrcaRouter) with the code to enter. `mercury acp --login` is
-  that terminal screen on its own. `mercury bridge install` installs the
-  VS Code extension; `mercury bridge status` checks it;
-  `mercury bridge uninstall` removes it.
-- **`mercury image <image>`**: display an image in the terminal.
-- **`mercury install`** and **`mercury update`** (alias `upgrade`): install or
-  update release archives; with `--json` the document is on stdout whatever
-  the verdict, and the exit code says whether it failed. See [INSTALL.md](INSTALL.md).
-- **`mercury version`** and **`mercury help [command]`**: print the version
-  line or a help page, the same as `--version` and `--help`; neither starts a
-  session.
+Each container starts with an empty home folder, `/home/mercury/.quicksilver`. When you remove the container, its sessions go with it.

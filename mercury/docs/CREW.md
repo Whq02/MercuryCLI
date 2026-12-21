@@ -79,7 +79,7 @@ A small window does not show the card. Use `/crewmates` to open a crewmate. To g
 | `tab` | Show the messages between crewmates. |
 | `esc` | Close the list. The crewmates continue. |
 
-To undo `m`, press `tab` in the empty composer. Move to `Mercury Lead` with `↑`. Press `m`.
+To undo `m`, open `/crewmates`, select the same crewmate and press `m` again. The chat then says `what you type goes to Mercury Lead again`.
 
 `/runs` shows only what runs now: crewmates and background commands. `↵` opens a row, and `x` `x` stops it.
 

@@ -5,6 +5,7 @@ const MERCURY_DOC_PAGES: [string, string][] = [
   ["docs/BROWSER.md", carried("mercury/docs/BROWSER.md")],
   ["docs/BUILD-FROM-SOURCE.md", carried("mercury/docs/BUILD-FROM-SOURCE.md")],
   ["docs/CHANGE-TRANSACTIONS.md", carried("mercury/docs/CHANGE-TRANSACTIONS.md")],
+  ["docs/CHAT.md", carried("mercury/docs/CHAT.md")],
   ["docs/CLOUD-RUNNERS.md", carried("mercury/docs/CLOUD-RUNNERS.md")],
   ["docs/COMPATIBILITY.md", carried("mercury/docs/COMPATIBILITY.md")],
   ["docs/COMPUTER-USE.md", carried("mercury/docs/COMPUTER-USE.md")],

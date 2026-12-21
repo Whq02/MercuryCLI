@@ -1,134 +1,60 @@
-# The advisor: a second model that advises the working model
+# The advisor: a second model that gives advice
 
-The advisor is a second model that reads the working model's conversation on
-a cadence and writes it one short note (what it may be missing, a course
-correction, or what to verify before going on). It advises the working model directly:
-its notes land in the agent's context as muted rows marked `[advisor]`,
-styled like the `[Saturn]` rows, and are addressed to the agent.
-The agent can also ask it a question between notes. The advisor can use any
-model and provider, local included, with a memory of its own. It serves the
-main chat; crewmates never get an advisor.
+<!-- answers: how to let a second model read the chat and give advice: /advise on and off, its model, how often it writes a note, what it costs, and how to turn it off for all chats. -->
 
-It is off by default, and each chat turns its own on.
+The advisor is a second model. It reads your chat at intervals and writes a short note to the model of the chat. The note is not for you, but you can read it. Use it when a small and fast model runs the chat and you want a larger one to check it.
 
-## Turning it on
+The advisor is off until you turn it on, because it uses tokens.
 
-Each chat has its own advisor switch, and the settings hold the master
-switch above every chat. The advisor runs for a chat only when both are on.
+## Turn the advisor on
 
-- **`/advise on`** turns the advisor on for the chat you type it in, mid-session
-  or at the start, and `/advise off` turns it off again. A new chat starts
-  with its advisor off, even when the settings are on. A model switch (`/model`) leaves the
-  switch as it is. A resumed session remembers whether its advisor was on.
-- **`/advise`** alone says the state in one line: on or off for this chat, the
-  model, `every N minutes`, and, when the settings are off, that `/config`
-  → Advisor must be on for any chat to get notes.
-- **`/config` → Advisor**: the master switch in settings, on or off. Off
-  stops the advisor in every chat at once; nothing is written and nothing is
-  sent. Turning it back on leaves each chat's own switch as
-  it was. With the settings on the row reads
-  `on   every 10 minutes   /advise turns it on per chat`.
-- **`/config` → Advisor interval**: how many minutes pass between notes:
-  2 · 5 · 10 · 20 · 30 · 45 · 60 (10 by default; the floor is 1).
-- **`/submodels`**: picks the advisor's model from any connected
-  provider, gateway or local server. `↵` selects a row; `e` sets the effort level.
-  `MERCURY_ADVISOR_MODEL` pins it from the environment and locks the picker.
-- **`mercury run --advise`**: turns the advisor on for a headless run from its start. The settings in the run's
-  own config home still hold the master switch.
+You do steps 1 and 2 one time. You do step 3 in each chat.
 
-While a chat's advisor is on, its status row carries a small chip:
-`advisor   every 10 minutes`. If the settings are off while the chat's switch
-is on, the chip reads `advisor   off in settings` instead; when the chat's
-switch is off there is no chip.
+1. Type `/submodels`. Select a model. Press `Enter`. You can choose a model of every provider that you signed in to, also a local one. The key `e` changes its effort.
+2. Open `/config`. Select `Advisor`. Press `→` for `on`. Press `Enter` to save.
+3. In the chat, type `/advise on`.
 
-Any pairing works either way round: a local Qwen advised by Fable, Astra
-advised by Fable, Fable advised by Astra, Qwen advised by Astra. The advisor
-model may be the same family as the agent or any other. With the advisor on
-but no model pinned, the advisor stays silent. A signed-out or refused model
-puts no error in the agent's context: the round shows as a muted `[advisor]`
-row, addressed to you, that says the advisor had nothing to say this round
-and why. A note the provider cuts off part-way ends the same way: the part
-that arrived is not delivered as advice.
+The answer is `advisor on for this chat   claude-fable-5-2   every 10 minutes`. If a step is missing, the answer tells you which one:
 
-## What the agent sees
+- `no advisor model pinned — /submodels sets one`
+- `off in the settings — /config → Advisor must be on for any chat to get notes`
 
-Once `interval` minutes have passed since the advisor's last note (for the
-first note, since the advisor began reading this chat), a note is due, and
-the next boundary of the agent's work takes it: the end of a turn or a
-tool-round boundary. There the advisor is shown the new rows of the agent's
-conversation since its last look (your messages, the agent's replies,
-and its tool calls and results; never the system prompt and never
-a slash command's own echo) beside its own earlier notes, and asked for one
-note of at most eight lines, addressed to the agent. Tool input keys are kept
-while long string values are shortened individually, tool results reach the
-advisor whole within the 60,000-character digest budget, and any shortened text
-or omitted earlier rows carry an explicit marker (`… [N more characters not
-shown]` or `[N earlier rows; M characters not shown]`). The advisor is told
-not to raise a correction based on what might lie past a marker or outside the
-shown conversation window, and to treat its own earlier notes as hypotheses to
-recheck against the visible results. No timer runs: an idle
-agent produces no rows, and a note that is due waits until there is
-something new to read. The note lands in the agent's context as a row with
-the advisor's provenance:
+A new chat always starts with its advisor off. If you change the model of the chat, or continue the chat later, its advisor stays on. `/advise` alone shows the state.
+
+## Read a note
 
 ```
-10:00:04 [advisor]   claude-opus-5-5   every 10 minutes
-  The parser change has not been checked against an empty input.
-  Add that case and run the tests before changing another file.
+22:21:50 [advisor]   claude-fable-5-2   every 10 minutes
+  The new parser has no test for an empty input.
+  Add that test before you change the next file.
 ```
 
-The note lands inside the agent's next turn, at its next boundary (beside
-your next prompt, or after the next tool result of a turn already
-running), framed for the model as advice from a second model, not as a user
-prompt or a turn of its own. An advisor that
-has nothing to say answers `carry on`, and nothing lands.
+The model of the chat reads the note before its next step. The note is advice. It is not an order from you, and it gives no permission.
 
-The advisor thinks at its configured effort level before it writes, and
-the call leaves room for both that thinking and the note. An answer that comes back
-with no text is retried once; if the advisor still returns no text, the
-main chat shows a muted `[advisor]` row saying so without starting a model turn:
+If the advisor has nothing to add, you see no note. If its model gives no answer, one row tells you why, and the chat continues: `had nothing to say this round — Invalid API key   Fix ANTHROPIC_API_KEY`.
 
-```
-10:00:04 [advisor]   claude-opus-5-5   every 10 minutes
-  had nothing to say this round — answered with no text, twice
-```
+## Change how often it writes
 
-A round that ends this way counts as the advisor's look: the interval runs
-from it, and the next boundary asks nothing more until the minutes have
-passed again.
+The advisor writes its first note after 10 minutes, at the next step of the chat. Then it writes one note for each 10 minutes. If the chat does nothing, the advisor does nothing.
 
-## Asking the advisor
+To change the time, open `/config` and select `Advisor interval`: 2, 5, 10, 20, 30, 45 or 60 minutes.
 
-While the chat's advisor is on, the agent has one more tool, `AskAdvisor`,
-with one input: a question. The advisor answers with the same view (its
-memory of the conversation, the rows since its last look, and the question)
-in at most eight lines. Crewmates never have the tool.
-The reply is framed as advice from a model, not as an instruction from you
-or an approval. When the advisor's provider fails, part-way through an answer
-included, the agent is told that the advisor did not answer and why, and
-decides with what it has.
+Between two notes, the model of the chat can ask the advisor a question. It uses the tool `AskAdvisor` for that.
 
-## Its own memory, its own clock
+## See what the advisor costs
 
-The advisor keeps its own context per advised chat: the digests it was
-shown and the notes it wrote, on disk beside the chat's transcript under
-`<session>/advisor/<session id>.jsonl`, so a resumed session finds it. The
-interval's clock reads that record too: it runs from the advisor's last
-note there, so a session resumed after longer than the interval hears from
-its advisor at its first boundary. That context compacts against the advisor model's own context window,
-independently of the agent's. When the agent's context folds, the advisor
-still holds what came before.
+Each note is one request to the model of the advisor, with the new part of the chat. `/usage` shows the total on its own line: `Advisor: 1,200 input   42 output tokens   $0.0113`. For a lower cost, choose a longer interval, a lower effort or a smaller model.
 
-## What it costs
+## Use the advisor in a run
 
-Every call the advisor makes is counted under its own workload. `/usage`
-shows it as its own line in each family's active slot, beneath the
-scheduled work's:
+`mercury run --advise "Check the tests"` turns the advisor on for one run. Do steps 1 and 2 before that. Without them, the run has no advisor, and Mercury does not tell you.
 
-```
-Scheduled: 1,500 input   60 output tokens   $0.01
-Advisor: 90 input   14 output tokens   $0.00
-```
+The variable `MERCURY_ADVISOR_MODEL` sets the model for one start of Mercury. During that time you cannot choose a different one in `/submodels`.
 
-The agent's own turn that reads a note is the agent's work and bills as the
-session's own; only the advisor's calls are the advisor's spend.
+## Turn the advisor off
+
+`/advise off` turns it off in this chat.
+
+To turn it off in all chats, open `/config` and select `Advisor`. Press `←` for `off`. Press `Enter` to save. Mercury then sends nothing to that model. To delete the model, select `Unset` in `/submodels`.
+
+[Crewmates](CREW.md) never have an advisor.
