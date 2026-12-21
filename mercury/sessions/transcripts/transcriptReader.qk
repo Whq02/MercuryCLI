@@ -133,7 +133,10 @@ function opened(record: string): string | null uses files, shell, screen, clock,
   if (first.startsWith("{\"kind\":")) {
     return transcriptsWriter.migrated(record, text)
   }
-  return text
+  if (held(record)) {
+    return text
+  }
+  return sealPart.unfolded(record, text) ?? text
 }
 
 function begun(fields: Map<string, json.Value>): string {

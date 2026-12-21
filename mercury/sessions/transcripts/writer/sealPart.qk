@@ -145,3 +145,30 @@ function sealHistoryPart(file: string, text: string, line: string, after: string
   fileStore.publishAtomicSync(file, sealed, { mode: 0o600 })
   return sealed
 }
+
+function unfolded(file: string, text: string): string | null uses files, shell, clock, random {
+  const head = historyParts.historyHead(file)
+  if (head.boundary == null || head.start >= text.length || text.indexOf("\n", head.start) != text.length - 1) {
+    return null
+  }
+  if (isFoldBoundary(text.slice(head.start, text.length - 1)) == null) {
+    return null
+  }
+  const parts = historyParts.sealedExtents(head)
+  if (parts.length == 0) {
+    return null
+  }
+  const part = parts[parts.length - 1]
+  const whole = files.read(part.path) catch {
+    return null
+  }
+  if (whole.length != part.end) {
+    return null
+  }
+  fileStore.publishAtomicSync(file, whole, { mode: 0o600 }) catch {
+    return null
+  }
+  files.remove(`${part.path}.index`) catch {}
+  files.remove(part.path) catch {}
+  return whole
+}
