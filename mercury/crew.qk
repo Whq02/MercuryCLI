@@ -320,7 +320,7 @@ door function restored(name: string, path: string, turns: dialog.Turn[]): Kept |
   return back
 }
 
-type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string, stoppedByUser?: bool, compactOnResume?: bool, outputSchema?: string, schemaMode?: string, endedAt?: int, contextTokens?: int }
+type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string, stoppedByUser?: bool, compactOnResume?: bool, outputSchema?: string, schemaMode?: string, endedAt?: int, contextTokens?: int, inputTokens?: int, outputTokens?: int, spentTokens?: int }
 
 function seatMetaFile(record: string, name: string): string {
   return `${crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)}.json`
@@ -402,6 +402,11 @@ door function writeSeatMeta(name: string, running: bool, status: string) uses fi
   if (seat != null && (meta.status == "completed" || meta.status == "failed")) {
     if (seat.ended > 0) meta.endedAt = seat.ended
     if (seat.tokens > 0) meta.contextTokens = seat.tokens
+  }
+  if (seat != null && seat.spent > 0) {
+    meta.inputTokens = seat.input
+    meta.outputTokens = seat.output
+    meta.spentTokens = seat.spent
   }
   files.write(seatMetaFile(record, name), json.stringify(meta)) catch {
     return

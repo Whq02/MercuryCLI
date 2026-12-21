@@ -156,7 +156,7 @@ function restoreCrew(live: runnerPorts.Live, held: Map<string, Queued>, now: int
     const name = resumeCrewmateCall.restoreSeat(live.record, meta, live.allowed)
     if (name != null) {
       const status: "stopped" | "failed" | "ended" = meta.stoppedByUser == true || meta.running || meta.status == "stopped" ? "stopped" : meta.status == "failed" ? "failed" : "ended"
-      chat.crewed(crew.change(name, { state: status, doing: "", wait: "", ended: meta.endedAt ?? now, tokens: meta.contextTokens ?? 0 }))
+      chat.crewed(crew.change(name, { state: status, doing: "", wait: "", ended: meta.endedAt ?? now, tokens: meta.contextTokens ?? 0, input: meta.inputTokens ?? 0, output: meta.outputTokens ?? 0, spent: meta.spentTokens ?? 0 }))
       pauseCarry.restore(live.record, name)
     }
     const notice = held.get(meta.agentId)
