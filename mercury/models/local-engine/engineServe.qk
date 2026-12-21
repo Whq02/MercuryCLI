@@ -337,7 +337,7 @@ function startEngine(request: localEngineContracts.EngineServeRequest, io: Serve
   if (localFitEvaluate.localStartShort(startNeed, freeBytes)) {
     const needBytes = startNeed.needBytes
     const ollama = !portFree(11434)
-    const gguf = serviceManager.reconcileRecord(cwd, "local-gguf")
+    const gguf = serviceManager.reconcileRecord(cwd, ggufServers.GGUF_SERVICE)
     const offers = memoryOffers(role == "session" && gguf != null && LIVE_STATES.includes(gguf.state), ollama)
     const windows = engineFit.engineLadder(checkpoint, machine).map(rung => rung.window).filter(window => window < request.window).reverse()
     const holds = windows.find(window => {
