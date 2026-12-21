@@ -500,7 +500,8 @@ function launchCloudCrewmate(launch: SeatLaunch, cloud: json.Value): crew.Launch
   if (launch.captain) {
     fail crewResult.refusal(crewResultWords.CLOUD_NO_CAPTAIN)
   }
-  const name = (launch.name ?? launch.description).trim()
+  const asked = launch.name
+  const name = asked != null ? asked.trim() : crew.freeName(launch.description.trim())
   if (name == "") {
     fail crewResult.refusal(crewResultWords.CLOUD_NAME)
   }

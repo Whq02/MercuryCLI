@@ -1,5 +1,21 @@
-function crewmateTranscriptFileIn(record: string, agentId: string): string {
-  return `${record}.${agentId}.seat`
+const SEAT_FILE_UNSAFE = regex.compile("[\\x00-\\x1f\\x7f/\\\\:*?\"<>|]", "")
+const SEAT_FILE_NAME_BYTES = 128
+const SEAT_FILE_HEAD_BYTES = 48
+
+function seatFileName(name: string): string {
+  const safe = regex.replace(SEAT_FILE_UNSAFE, name, "-")
+  if (safe == name && name.length <= SEAT_FILE_NAME_BYTES) {
+    return name
+  }
+  let cut = min(safe.length, SEAT_FILE_HEAD_BYTES)
+  while (cut > 0 && cut < safe.length && (safe.charCodeAt(cut) & 0xc0) == 0x80) {
+    cut -= 1
+  }
+  return `${safe.slice(0, cut)}-${hash.sha256Hex(name).slice(0, 8)}`
+}
+
+function crewmateTranscriptFileIn(record: string, name: string): string {
+  return `${record}.${seatFileName(name)}.seat`
 }
 
 function row(turn: dialog.Turn): string {

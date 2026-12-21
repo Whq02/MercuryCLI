@@ -905,6 +905,8 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
     for (const block of noticeRows.taskNoticeBlocks(said)) {
       w.rows.push({ kind: "task", at, delivered: null, block })
     }
+  } else if (said.startsWith(`<${messageTags.TASK_NOTIFICATION_TAG}>`)) {
+    noticeText(w, board, systemNotice.task(said), at)
   } else if (said.startsWith(`<system-reminder>\n${prompts.MONITOR_EVENT_HEAD}`) || said.startsWith(messageTags.MONITOR_BLOCK_OPENING)) {
     for (const block of noticeRows.monitorNoticeBlocks(said)) {
       w.rows.push({ kind: "task", at, delivered: null, block })
