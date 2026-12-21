@@ -2,7 +2,7 @@ function CompactWorkSummary(c: useComposerState.Composer, facts: useComposerStat
   const tokens = useMercuryTokens.tokens()
   const current = c.notifications.current
   const noticeText = Notifications.noticeRowText(current)
-  const rung = facts.viewedLive == null ? escRung.escRungOf(facts.busy, false, false) : facts.viewedLive ? "in-flight" : "idle"
+  const rung = facts.viewedLive == null ? escRung.escRungOf(facts.busy, facts.waiting, false, false) : facts.viewedLive ? "in-flight" : "idle"
   const focused = c.workFocus == "summary"
   const wayBackStays = noticeText != "" && facts.wayBack
   const hint = noticeText != "" && !wayBackStays ? "" : compactModeChip.compactSummaryHint(focused, c.vim.enabled && c.vim.mode == "INSERT", facts.escapeOwned ? "" : escRung.escRungHint(rung), facts.strip)

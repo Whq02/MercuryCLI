@@ -30,5 +30,15 @@ function onlySleepToolActive(l: streamToScreen.Live): bool {
 }
 
 function statusLive(state: AppStateStore.AppState): streamToScreen.Live {
-  return { ...state.live, began: seatBegan(state.live.began, state.composer.asks.length > 0, state.now) }
+  return { ...state.live, label: waitingOnCrew(state) ? waitingVerb(state) : state.live.label, began: seatBegan(state.live.began, state.composer.asks.length > 0, state.now) }
+}
+
+function waitingOnCrew(state: AppStateStore.AppState): bool {
+  return state.busy && state.live.label == toolVerb.WAITING_VERB
+}
+
+function waitingVerb(state: AppStateStore.AppState): string {
+  const seat = state.seat
+  const words = seat != null ? SwitchboardTagBar.waitingStatusWords(seat.live) : state.status
+  return words == "" ? toolVerb.WAITING_VERB : strings.capitalize(words)
 }
