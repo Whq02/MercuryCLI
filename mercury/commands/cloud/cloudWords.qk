@@ -34,6 +34,7 @@ const OFF_FOR_GRANT = "Cloud runners are off, so nothing was started. The operat
 const PROFILE_GONE = "The project\u{2019}s CI profile, .mercury/cloud-ci.json, is gone, so nothing was started. The operator chooses the CI row in /cloud to make it again."
 const PROFILE_CHANGED = ".mercury/cloud-ci.json changed after the operator granted this session, so nothing was started. The operator reads it and chooses the CI row in /cloud again."
 const PROFILE_FIX = "Nothing was started. Once the file is right, the operator chooses the CI row in /cloud again."
+const STILL_STOPPING = "Not every machine confirmed its end. See them: mercury cloud ls"
 const SCREEN_LEFT = "The Mercury window that held this session\u{2019}s grant closed, so its run was stopped. The operator opens /cloud and chooses the CI row again."
 
 function keyTitle(vendor: string, word: string, replaces: bool): string {
@@ -106,6 +107,10 @@ function agentStarted(runner: string, target: string): string {
 
 function agentEnded(runner: string, last: string): string {
   return `The cloud agent ${runner} the operator started from /cloud has ended: ${last}. mercury cloud logs ${runner} has its lines. Reply with one line.`
+}
+
+function stopping(runs: int): string {
+  return runs == 1 ? "Stopping the cloud runner this window started\u{2026}" : `Stopping the ${runs} cloud runners this window started\u{2026}`
 }
 
 function agentRuns(runner: string, target: string): string {

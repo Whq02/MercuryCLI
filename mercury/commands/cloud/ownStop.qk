@@ -8,6 +8,10 @@ let untold = ""
 
 let telling = false
 
+let runs = 0
+
+let registered = false
+
 door function stopAsked(): bool {
   return asked
 }
@@ -58,6 +62,21 @@ function endTelling() uses clock {
   while (!toldAll()) {
     pace.beat(TELL_MS, "the last lines are written by another job")
   }
+}
+
+door function began(): bool {
+  runs += 1
+  const first = !registered
+  registered = true
+  return first
+}
+
+door function over() {
+  runs -= 1
+}
+
+door function going(): int {
+  return runs
 }
 
 function hear() uses shell, clock {
