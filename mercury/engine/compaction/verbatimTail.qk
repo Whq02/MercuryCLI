@@ -10,7 +10,7 @@ type TailOpts = { tokenBudget: int, density?: float, maxRounds?: int, fits?: (ke
 
 type Tail = { keep: int, roundsKept: int, tokenBudget: int, estimatedTokens: int, reason: string }
 
-type FoldableResult = { id: string, name: string, file: string, bytes: int }
+type FoldableResult = { id: string, name: string, file: string, bytes: int, unread: bool }
 
 function isMercuryFoldKeepTailEnabled(): bool uses shell {
   const flag = flagRegistry.flagEnv("MERCURY_COMPACT_KEEP_TAIL")
@@ -96,7 +96,8 @@ function workingRoundsTokens(history: dialog.Turn[], density: float = 1.0): int 
 }
 
 function foldedResultPlaceholder(result: FoldableResult): string {
-  return prompts.foldedResult(overflowSignal.fmt(result.bytes), result.file == "" ? result.name : `${result.name} ${result.file}`)
+  const where = result.file == "" ? result.name : `${result.name} ${result.file}`
+  return result.unread ? prompts.unreadResult(overflowSignal.fmt(result.bytes), where) : prompts.foldedResult(overflowSignal.fmt(result.bytes), where)
 }
 
 function foldableResults(keep: dialog.Turn[]): FoldableResult[] {
@@ -110,23 +111,30 @@ function foldableResults(keep: dialog.Turn[]): FoldableResult[] {
       }
     }
   }
+  let lastReply = -1
+  for (let at = 0; at < keep.length; at += 1) {
+    if (keep[at].role == "assistant") {
+      lastReply = at
+    }
+  }
   let out: FoldableResult[] = []
-  for (const turn of keep) {
+  for (let at = 0; at < keep.length; at += 1) {
+    const turn = keep[at]
     if (turn.role != "user") {
       continue
     }
     for (const part of turn.parts) {
-      if (part.kind != "result" || part.text.startsWith(prompts.FOLDED_RESULT_KEY)) {
+      if (part.kind != "result" || part.text.startsWith(prompts.FOLDED_RESULT_KEY) || part.text.startsWith(prompts.UNREAD_RESULT_KEY)) {
         continue
       }
       const call = calls.get(part.id)
       if (call == null || call.kind != "call") {
         continue
       }
-      out.push({ id: part.id, name: call.name, file: wirecore.text(wirecore.parse(call.text), "file_path"), bytes: part.text.length })
+      out.push({ id: part.id, name: call.name, file: wirecore.text(wirecore.parse(call.text), "file_path"), bytes: part.text.length, unread: at > lastReply })
     }
   }
-  return out.sort((a, b) => b.bytes - a.bytes)
+  return out.sort((a, b) => a.unread == b.unread ? b.bytes - a.bytes : a.unread ? 1 : -1)
 }
 
 function withFoldedResults(keep: dialog.Turn[], replacements: Map<string, string>): dialog.Turn[] {

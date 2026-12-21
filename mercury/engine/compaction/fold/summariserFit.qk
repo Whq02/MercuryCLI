@@ -45,7 +45,7 @@ function capOlderToolResults(messages: dialog.Turn[]): dialog.Turn[] {
     }
     for (let index = turn.parts.length - 1; index >= 0; index -= 1) {
       const part = turn.parts[index]
-      if (part.kind != "result" || part.text.includes(prompts.FOLDED_RESULT_KEY) || part.text.includes(PERSISTED_OUTPUT_TAG) || part.text.includes(prompts.PRUNE_CLEARED_PLACEHOLDER)) {
+      if (part.kind != "result" || part.text.includes(prompts.FOLDED_RESULT_KEY) || part.text.includes(prompts.UNREAD_RESULT_KEY) || part.text.includes(PERSISTED_OUTPUT_TAG) || part.text.includes(prompts.PRUNE_CLEARED_PLACEHOLDER)) {
         continue
       }
       const estTokens = roughTokenEstimation.estimateContentTokens(part.text)
