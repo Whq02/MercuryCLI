@@ -441,7 +441,7 @@ function startCloudSeatRun(run: SeatRun): crew.Launch uses files, shell, screen,
     const expires = dates.parse(opened.expiresAt) catch {
       clock.now()
     }
-    runnerSession.launchRunner(place, { program: staged.program, model: run.on.selector, seconds: Math.max(1, (expires - clock.now() + 999) / 1000), capabilityFile, promptFile, seat: { name, team, captain: captain == "" ? null : captain }, codeMode: codeMode.codeModeOfSession() ? true : null }, stopped)
+    runnerSession.launchRunner(place, { program: staged.program, author: runnerSync.authorOf(admitted.repo, id), model: run.on.selector, seconds: Math.max(1, (expires - clock.now() + 999) / 1000), capabilityFile, promptFile, seat: { name, team, captain: captain == "" ? null : captain }, codeMode: codeMode.codeModeOfSession() ? true : null }, stopped)
     folders.remove(scratch) catch {
     }
     note({ runner: id, type: "started", models: [run.on.selector], modelBudgetUsd: budget, maxCalls: admitted.maxCalls, ref: pullBack.pullBackRef(id), seat: name })

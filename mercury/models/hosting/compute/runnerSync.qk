@@ -4,13 +4,15 @@ type Snapshot = { commit: string, pack: string, patch: string | null }
 
 type Synced = { worktree: string, commit: string }
 
+type Author = { name: string, email: string }
+
 const CONFIG_FILE_ENV = ["XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"]
 
 const COMMIT_ID = regex.compile("^(?:[0-9a-f]{40}|[0-9a-f]{64})$", "")
 
 const CONFIG_READ_MS = 30000
 
-function checkoutLineEndings(repo: string): string[] uses files, shell {
+function configured(repo: string, key: string): string uses files, shell {
   const host = hostEnv.hostEnv("own")
   let env = computeTransport.cloudChildEnv()
   env.set("GIT_TERMINAL_PROMPT", "0")
@@ -22,12 +24,22 @@ function checkoutLineEndings(repo: string): string[] uses files, shell {
     }
     env.set(name, value)
   }
+  const ran = shell.run(["git", "config", "--get", key], { timeout: CONFIG_READ_MS, env, cwd: repo }) catch {
+    return ""
+  }
+  return ran.code == 0 ? ran.stdout.trim() : ""
+}
+
+function authorOf(repo: string, runner: string): Author uses files, shell {
+  const name = configured(repo, "user.name")
+  const email = configured(repo, "user.email")
+  return name != "" && email != "" ? { name, email } : { name: "Mercury cloud runner", email: `${runner}@cloud-runner.invalid` }
+}
+
+function checkoutLineEndings(repo: string): string[] uses files, shell {
   let settings: string[] = []
   for (const key of ["core.autocrlf", "core.eol"]) {
-    const ran = shell.run(["git", "config", "--get", key], { timeout: CONFIG_READ_MS, env, cwd: repo }) catch {
-      continue
-    }
-    const value = ran.code == 0 ? ran.stdout.trim() : ""
+    const value = configured(repo, key)
     if (value != "") {
       settings.push("-c", `${key}=${value}`)
     }
