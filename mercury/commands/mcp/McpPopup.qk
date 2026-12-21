@@ -329,7 +329,7 @@ function serversView(h: Held, now: int, inner: int, height: int, plain: bool, t:
   const win = paneWindow.paneWindow(rows.length, at, max(1, height - MCP_POPUP_CHROME_ROWS))
   let top = [widgetsComponents.ProductLockup(VIEW, "", itemGap.GAP, plain, t), color.paint(`${servers.length} ${servers.length == 1 ? "server" : "servers"}${itemGap.GAP}this session`, t.textMuted), ""]
   if (rows.length == 0) {
-    top.push(color.paint(h.filter != "" ? "No matching servers" : `No MCP servers${itemGap.GAP}mercury mcp add to add one`, t.textMuted))
+    top.push(color.paint(h.filter != "" ? "No matching servers" : `No MCP servers${itemGap.GAP}${product.binaryName()} mcp add to add one`, t.textMuted))
   }
   let list: string[] = []
   for (let i = win.start; i < win.end; i += 1) {

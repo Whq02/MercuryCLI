@@ -92,10 +92,10 @@ function untoldHeldInstructionLinkLines(): string[] uses files, shell {
   let lines = fresh.filter(held => held.inConfigFolder).map(held => `Instruction file not read${itemGap.GAP}${shown(held.link)} links into Mercury\u{2019}s config folder${itemGap.GAP}never read as project instructions`)
   const outside = fresh.filter(held => !held.inConfigFolder)
   if (outside.length == 1) {
-    lines.push(`Instruction file not read${itemGap.GAP}${shown(outside[0].link)} links outside this project, to ${hiddenCodePoints.escapeControlCharacters(outside[0].target, false)}${itemGap.GAP}approve in a terminal: mercury trust`)
+    lines.push(`Instruction file not read${itemGap.GAP}${shown(outside[0].link)} links outside this project, to ${hiddenCodePoints.escapeControlCharacters(outside[0].target, false)}${itemGap.GAP}approve in a terminal: ${product.binaryName()} trust`)
   }
   if (outside.length > 1) {
-    lines.push(`${outside.length} instruction files not read${itemGap.GAP}${outside.map(held => shown(held.link)).join(", ")} link outside this project${itemGap.GAP}approve in a terminal: mercury trust`)
+    lines.push(`${outside.length} instruction files not read${itemGap.GAP}${outside.map(held => shown(held.link)).join(", ")} link outside this project${itemGap.GAP}approve in a terminal: ${product.binaryName()} trust`)
   }
   return lines
 }

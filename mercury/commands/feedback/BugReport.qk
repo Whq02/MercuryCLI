@@ -134,7 +134,7 @@ function platformLine(): string uses files, shell, screen {
 function installLine(): string uses files, shell {
   const p = installProvenance.resolveInstallProvenance()
   const home = envUtils.getMercuryHome() ?? ""
-  const option = p.kind == "development" ? "Built from source (node dist/mercury.mjs)" : p.kind == "managed" ? "A release archive (mercury install)" : home != "" && p.invokedPath.startsWith(paths.join(filesPath.style(), home, "runtime")) ? "The mercury launcher over a deployed runtime" : "Unrecognized install shape"
+  const option = p.kind == "development" ? "Built from source (node dist/mercury.mjs)" : p.kind == "managed" ? `A release archive (${product.binaryName()} install)` : home != "" && p.invokedPath.startsWith(paths.join(filesPath.style(), home, "runtime")) ? "The mercury launcher over a deployed runtime" : "Unrecognized install shape"
   return `${option} \u{2014} ${installProvenance.provenanceLine(p)}`
 }
 

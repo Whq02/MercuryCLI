@@ -758,7 +758,7 @@ function projectChangeNotices(headless: bool): Notices uses files, shell, clock,
     lines.push(`Project settings approved${itemGap.GAP}they apply now`)
   }
   if (fresh.length > 0) {
-    lines.push(headless ? `Project settings changed${itemGap.GAP}${classCounts(fresh)} not applied${itemGap.GAP}the approved settings were used${itemGap.GAP}approve in a terminal: mercury trust` : `Project settings changed${itemGap.GAP}the approved settings keep applying${itemGap.GAP}approve in another terminal: mercury trust`)
+    lines.push(headless ? `Project settings changed${itemGap.GAP}${classCounts(fresh)} not applied${itemGap.GAP}the approved settings were used${itemGap.GAP}approve in a terminal: ${product.binaryName()} trust` : `Project settings changed${itemGap.GAP}the approved settings keep applying${itemGap.GAP}approve in another terminal: ${product.binaryName()} trust`)
   }
   return { lines, approved }
 }

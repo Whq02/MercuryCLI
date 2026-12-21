@@ -197,7 +197,7 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
   if (files.system() == "windows" && !argv.some(word => OUTPUT_REQUESTS.includes(word.split("=")[0])) && !STARTS_NOTHING.includes(command)) {
     const refused = holdSessionJob.holdSessionJob()
     if (refused != null) {
-      screen.error(`Mercury did not start: it could not put itself in a process job of its own (${refused}). On Windows that job is how mercury trust and the cloud's yes tell this session's tool shells from your own terminal.`)
+      screen.error(`Mercury did not start: it could not put itself in a process job of its own (${refused}). On Windows that job is how ${product.binaryName()} trust and the cloud's yes tell this session's tool shells from your own terminal.`)
       return 1
     }
     if (waitedBy != null && !OUTLIVES_ITS_CALLER.includes(command) && !holdSessionJob.endWithWaiters(waitedBy)) {
