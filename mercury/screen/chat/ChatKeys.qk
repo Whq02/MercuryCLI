@@ -362,6 +362,10 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
     }
     switch (pressed.act) {
       case "submit":
+        if (bornSession.firstBirthPending() && useComposerSubmit.leaves(pressed.text)) {
+          s.state.order = exitCommand.ORDER
+          continue
+        }
         const landing = (root || bornSession.firstBirthPending()) && !viewing && useComposerSubmit.seatedInSession(pressed.text)
         queuedWith(s, pressed.text, false, pressed.pastedContents ?? new Map(), entryMode, landing ? boardSeam.uuid() : null)
       case "close":

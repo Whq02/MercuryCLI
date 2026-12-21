@@ -35,6 +35,10 @@ function seatedInSession(text: string): bool {
   return command != null && !(command.name == "copyedit" && space >= 0) && screenCommand.needsBinding(command.name, text)
 }
 
+function leaves(text: string): bool {
+  return text.startsWith("/") && commands.findCommand(text.slice(1).trim(), commands.builtinCommands())?.name == "exit"
+}
+
 function sessionLine(text: string): bool {
   for (const word of ["/tool", "/image", "/voice", "/speak"]) {
     if (text == word || text.startsWith(`${word} `)) {
