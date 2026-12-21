@@ -111,13 +111,23 @@ function usage(h: block, pid: handle): int {
     store(packed + layout.TEXT, resident < 0 ? 0 : resident * 1024)
     store(packed + layout.TEXT + 8, resident < 0 ? 0 : resident * 1024)
     store(packed + layout.TEXT + 16, peak < 0 ? 0 : peak * 1024)
-    store(packed + layout.TEXT + 24, now(h) - running(h) / 1000000 + ticks(stat) * 10)
+    store(packed + layout.TEXT + 24, booted(h) * 1000 + ticks(stat) * 10)
     rt_heap.free(h, stat)
   }
   if (status != 0) {
     rt_heap.free(h, status)
   }
   return packed
+}
+
+function booted(h: block): int {
+  const text = pseudo(h, literal("/proc/stat"))
+  if (text == 0) {
+    return 0
+  }
+  const seconds = labelled(text, literal("btime"), 0)
+  rt_heap.free(h, text)
+  return seconds
 }
 
 function named(stat: text): block {
@@ -137,11 +147,19 @@ function pseudo(h: block, path: text): int {
   if (fd < 0) {
     return 0
   }
-  const text = rt_text.make(h, 16384)
+  let room = 16384
+  let text = rt_text.make(h, room)
   let size = 0
   let got = 1
-  while (got > 0 && size < 16384) {
-    got = read(fd, text + layout.TEXT + size, 16384 - size)
+  while (got > 0) {
+    if (size == room) {
+      const wider = rt_text.make(h, room * 4)
+      rt_bytes.copy(wider + layout.TEXT, text + layout.TEXT, size)
+      rt_heap.free(h, text)
+      text = wider
+      room = room * 4
+    }
+    got = read(fd, text + layout.TEXT + size, room - size)
     size += got > 0 ? got : 0
   }
   close(fd)
