@@ -23,6 +23,8 @@ type GeminiKey = { key: string, source: "env-google" | "env-gemini" | "stored" }
 
 type Seen = { identity: string, label: string, keySource: string, off: string }
 
+type ListSource = { kind: "api-key" | "oauth", identity: string, label: string, keySource: string }
+
 type Fetched = { models: GeminiLiveModel[], error: string, status: int, said: string }
 
 type Availability = { ready: bool, why: string, reason: string, source: string }
@@ -110,6 +112,14 @@ function geminiApiBase(): string uses shell {
   return pinned != "" ? pinned : GEMINI_API_BASE
 }
 
+function listSource(): ListSource | null uses files, shell, secrets {
+  if (geminiAccounts.activeGeminiSource()?.kind == "oauth") {
+    return { kind: "oauth", identity: `oauth:${geminiAccounts.geminiSourceIdentity("oauth")}:${geminiApiBase()}`, label: geminiAccounts.GEMINI_OAUTH_LABEL, keySource: "oauth" }
+  }
+  const key = resolveGeminiApiKey()
+  return key == null ? null : { kind: "api-key", identity: `api-key:${credentialIdentity.credentialFingerprint(key.key)}:${geminiApiBase()}`, label: keyLabel(key.source), keySource: key.source }
+}
+
 function str(value: json.Value): string | null {
   return value != null && value.kind == "string" && value.string.trim() != "" ? value.string : null
 }
@@ -148,7 +158,9 @@ function googleErrorWords(body: string): string {
   return wirecore.text(wirecore.at(wirecore.parse(body), "error"), "message").trim()
 }
 
-function fetchGeminiLiveModels(baseUrl: string, key: string): Fetched uses shell, network {
+function fetchGeminiLiveModels(kind: "api-key" | "oauth", secret: string): Fetched uses shell, network {
+  let headers: Map<string, string> = { "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
+  headers.set(kind == "oauth" ? "authorization" : "x-goog-api-key", kind == "oauth" ? `Bearer ${secret}` : secret)
   let models: GeminiLiveModel[] = []
   let pageToken = ""
   for (let page = 0; page < GEMINI_MAX_PAGES; page += 1) {
@@ -156,9 +168,9 @@ function fetchGeminiLiveModels(baseUrl: string, key: string): Fetched uses shell
     if (pageToken != "") {
       pairs.push(["pageToken", pageToken])
     }
-    const answer = fetchDeadline.fetchWithProviderDeadline("gemini", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${baseUrl}/models?${percent.query(pairs)}`, { "x-goog-api-key": key, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+    const answer = fetchDeadline.fetchWithProviderDeadline("gemini", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${geminiApiBase()}/models?${percent.query(pairs)}`, headers, "")
     if (answer.status == 0) {
-      return { models: [], error: answer.error.split(key).join("[redacted]"), status: 0, said: "" }
+      return { models: [], error: answer.error.split(secret).join("[redacted]"), status: 0, said: "" }
     }
     if (answer.status < 200 || answer.status > 299) {
       const body = answer.body.replaceAll("\n", " ").trim().slice(0, CATALOGUE_ERROR_BODY_LIMIT)
@@ -182,19 +194,32 @@ function fetchGeminiLiveModels(baseUrl: string, key: string): Fetched uses shell
   return { models, error: "", status: 0, said: "" }
 }
 
-function refreshGeminiCatalogue(force: bool, now: int): GeminiCatalogueSnapshot | null uses files, shell, network, secrets {
+function listSecret(kind: "api-key" | "oauth", renew: bool): string | null uses files, shell, network, clock, secrets {
+  return kind == "oauth" ? geminiAccounts.currentGeminiTokens(renew) : resolveGeminiApiKey()?.key
+}
+
+function readGeminiLiveModels(kind: "api-key" | "oauth"): Fetched uses files, shell, network, clock, secrets {
+  const secret = listSecret(kind, false)
+  if (secret == null) {
+    return { models: [], error: "gemini models endpoint refused the credential", status: 0, said: "" }
+  }
+  const answered = fetchGeminiLiveModels(kind, secret)
+  const renewed = kind == "oauth" && answered.status == 401 ? listSecret(kind, true) : null
+  return renewed == null ? answered : fetchGeminiLiveModels(kind, renewed)
+}
+
+function refreshGeminiCatalogue(force: bool, now: int): GeminiCatalogueSnapshot | null uses files, shell, network, clock, secrets {
   if (geminiAccounts.activeGeminiSource()?.kind == "ai-plan") {
     return heldAiPlan()
   }
-  const key = resolveGeminiApiKey()
-  if (key == null) {
+  const source = listSource()
+  if (source == null) {
     noted(null)
     return null
   }
-  const base = geminiApiBase()
-  const identity = `api-key:${credentialIdentity.credentialFingerprint(key.key)}:${base}`
+  const identity = source.identity
   const verdict = catalogueGate.catalogueTrafficVerdict("gemini")
-  noted({ identity, label: keyLabel(key.source), keySource: key.source, off: verdict.allowed ? "" : verdict.reason ?? "" })
+  noted({ identity, label: source.label, keySource: source.keySource, off: verdict.allowed ? "" : verdict.reason ?? "" })
   const before = cached(identity)
   if (!verdict.allowed) {
     return before
@@ -203,7 +228,7 @@ function refreshGeminiCatalogue(force: bool, now: int): GeminiCatalogueSnapshot 
   if (!force && before != null && !catalogueKeep.due(anchor, now)) {
     return before
   }
-  const fetched = fetchGeminiLiveModels(base, key.key)
+  const fetched = readGeminiLiveModels(source.kind)
   const after: GeminiCatalogueSnapshot = fetched.error != "" ? { models: before?.models ?? [], fetchedAtMs: before?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: fetched.error, lastStatus: fetched.status != 0 ? fetched.status : null, lastSaid: fetched.said != "" ? fetched.said : null } : { models: fetched.models, fetchedAtMs: now }
   store(identity, after)
   if (fetched.error == "") {
@@ -220,17 +245,16 @@ function primed() uses files, shell, secrets {
     heldAiPlan()
     return
   }
-  const key = resolveGeminiApiKey()
-  const text = key == null ? null : catalogueKeep.kept("gemini")
-  if (key == null || text == null) {
+  const source = listSource()
+  const text = source == null ? null : catalogueKeep.kept("gemini")
+  if (source == null || text == null) {
     return
   }
-  const identity = `api-key:${credentialIdentity.credentialFingerprint(key.key)}:${geminiApiBase()}`
   try {
     const shot: GeminiCatalogueSnapshot = json.parse(text)
-    if (cached(identity) == null && shot.models.length > 0) {
-      store(identity, { models: shot.models, fetchedAtMs: shot.fetchedAtMs })
-      noted({ identity, label: keyLabel(key.source), keySource: key.source, off: "" })
+    if (cached(source.identity) == null && shot.models.length > 0) {
+      store(source.identity, { models: shot.models, fetchedAtMs: shot.fetchedAtMs })
+      noted({ identity: source.identity, label: source.label, keySource: source.keySource, off: "" })
     }
   } catch {
   }
@@ -262,11 +286,14 @@ function refusedReason(keySource: string, status: int | null, said: string | nul
   if (keySource == "env-gemini") {
     return `the Gemini API key from GEMINI_API_KEY was refused${http}${itemGap.GAP}update GEMINI_API_KEY`
   }
+  if (keySource == "oauth") {
+    return `the Google account's token was refused${http}${itemGap.GAP}/logins signs in again`
+  }
   return `the stored Gemini API key was refused${http}${itemGap.GAP}/logins replaces it`
 }
 
 function unreachableReason(keySource: string, lastError: string): string {
-  const source = keySource == "env-google" ? "the Gemini API key from GOOGLE_API_KEY" : keySource == "env-gemini" ? "the Gemini API key from GEMINI_API_KEY" : "the stored Gemini API key"
+  const source = keySource == "env-google" ? "the Gemini API key from GOOGLE_API_KEY" : keySource == "env-gemini" ? "the Gemini API key from GEMINI_API_KEY" : keySource == "oauth" ? "the Google account" : "the stored Gemini API key"
   return `${source} could not reach the live catalogue (${lastError})${itemGap.GAP}retry from /model, or /model <id> names a model directly`
 }
 

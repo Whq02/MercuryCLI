@@ -76,7 +76,7 @@ function readCatalogueIfPending(family: string, force: bool): bool uses files, s
     return devinCatalogue.refreshDevinCatalogue(force) != null
   }
   if (family == "gemini") {
-    if (geminiCatalogue.resolveGeminiApiKey() == null || !catalogueGate.catalogueTrafficVerdict(family).allowed) {
+    if (!catalogueGate.catalogueTrafficVerdict(family).allowed) {
       return false
     }
     const cached = geminiCatalogue.held()
