@@ -241,12 +241,13 @@ function submitKey(mut l: Logins, leg: string, now: int) uses files, shell, scre
     paint(l, clock.now())
     const key = leg == "anthropic-workspace" ? l.held : value
     const outcome = anthropicLogin.storeAnthropicApiKeyLogin(key, leg == "anthropic-workspace" ? value : "")
-    l.draft = ""
     if (outcome.stored) {
+      l.draft = ""
       l.held = ""
       l.flow = loginsFlowLines.receiptFlow(outcome.receipt, true, false)
       refreshFacts(l, now)
     } else if (outcome.needsWorkspace) {
+      l.draft = ""
       l.held = key
       showKeyLeg(l, "anthropic-workspace")
     } else {
