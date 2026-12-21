@@ -15,7 +15,7 @@ function isProcessAlive(pid: int): bool uses shell {
 }
 
 function getProcessStartToken(pid: int): string | null uses shell {
-  const probed = shell.run(["ps", "-o", "lstart=", "-p", `${pid}`], { env: { LC_ALL: "C" }, timeout: 2000 }) catch {
+  const probed = shell.run(["ps", "-o", "lstart=", "-p", `${pid}`], { env: processSweep.psEnvironment(), timeout: 2000 }) catch {
     return null
   }
   if (probed.code != 0) {

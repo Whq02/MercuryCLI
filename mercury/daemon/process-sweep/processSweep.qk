@@ -248,6 +248,16 @@ function processSweepIdentityKey(kind: ProcessSweepKind, pid: int, startToken: s
   return `${kind}:${pid}:${startToken ?? ""}`
 }
 
+function psEnvironment(): Map<string, string> uses shell {
+  let env: Map<string, string> = new Map()
+  env.set("LC_ALL", "C")
+  const zone = shell.env("TZ")
+  if (zone != null) {
+    env.set("TZ", zone)
+  }
+  return env
+}
+
 function parseProcessStartToken(token: string, zone: localtime.Zone | null = null): int | null uses files, shell {
   if (ownerWatch.isProcessStartInstant(token)) {
     return dates.parse(token.trim()) catch {

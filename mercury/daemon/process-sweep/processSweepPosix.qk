@@ -69,7 +69,7 @@ function linuxExecutableName(pid: int, args: string[], commandName: string): str
 }
 
 function ps(args: string[], waitMs: int): string uses shell fails PsFailed {
-  const out = shell.run(["ps", ...args], { env: { LC_ALL: "C" }, timeout: waitMs }) catch {
+  const out = shell.run(["ps", ...args], { env: processSweep.psEnvironment(), timeout: waitMs }) catch {
     e => fail PsFailed { code: e.kind == "timeout" ? "ETIMEDOUT" : "ENOENT" }
   }
   if (out.code != 0 && !args.includes("-p")) {
