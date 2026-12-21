@@ -500,7 +500,7 @@ door function transcriptExport(): string | null {
     return null
   }
   app.state.transcript.exporting = false
-  return useChatSearch.plainTranscript(app.state, max(80, app.columns - 6))
+  return useChatSearch.plainTranscript(CrewmateTranscript.TranscriptSwap(app.state), max(80, app.columns - 6))
 }
 
 door function transcriptExported(status: string, now: int) {

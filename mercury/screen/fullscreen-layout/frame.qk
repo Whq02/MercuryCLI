@@ -154,7 +154,7 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
   const drawn = click.readScreen(rows)
   const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
   const framed = raster(lit, a.columns, a.rows, row, caret != null ? caret.column : below.column, mercuryTokens.estateGroundBg(tokens, depth), depth)
-  const searched = { ...framed, rows: useChatSearch.highlighted(framed.rows, drawn.zones, a.state, pane.shifted(middle.pane, lanesW), a.columns) }
+  const searched = { ...framed, rows: useChatSearch.highlighted(framed.rows, drawn.zones, shown, pane.shifted(middle.pane, lanesW), a.columns) }
   const backdrop = a.state.composer.surface?.kind == "rewind" ? null : seen ?? raised
   const frame = backdrop == null || target == null ? searched : { ...searched, rows: recessBackdrop.applyRecessPass(searched.rows, a.columns, backdrop, target) }
   return { frame, zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, unfit: raised != null && !PopupGutter.fits(raised), slot: crewSlot, helm }
