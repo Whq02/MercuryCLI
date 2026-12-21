@@ -29,7 +29,7 @@ function recoveryRow(line: string, detail: string, verbose: bool, width: int): s
   return verbose ? head.concat(wrap.flowed(color.paint(detail, dim), width)) : head
 }
 
-function renderFallbackSystemRow(tok: mercuryTokens.Tokens, level: "info" | "warning" | "error" | "suggestion", content: string, verbose: bool, columns: int): string[] {
+function renderFallbackSystemRow(tok: mercuryTokens.Tokens, level: "info" | "warning" | "error" | "suggestion" | "recovery", content: string, verbose: bool, columns: int): string[] {
   if (level == "info" && !verbose) {
     return []
   }

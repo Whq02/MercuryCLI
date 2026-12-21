@@ -35,7 +35,7 @@ type Part =
     roadNote?: bool,
     system?: bool,
     virtual?: bool,
-    level?: "info" | "warning" | "error" | "suggestion",
+    level?: "info" | "warning" | "error" | "suggestion" | "recovery",
   }
   | { kind: "thinking", id: string, binding: string, text: string }
   | { kind: "call", id: string, name: string, text: string, searchItem?: string, callNamespace?: string, extraContent?: string, providerText?: string, providerBinding?: string }

@@ -28,7 +28,7 @@ type Row =
   | { kind: "channel", text: string }
   | { kind: "resource-update", text: string }
   | { kind: "image" }
-  | { kind: "notice", detail?: string, level: "info" | "warning" | "error" | "suggestion", text: string }
+  | { kind: "notice", detail?: string, level: "info" | "warning" | "error" | "suggestion" | "recovery", text: string }
   | { kind: "system", level: "info" | "warning" | "error" | "suggestion", text: string, note: SystemTextMessage.SystemNote }
   | { kind: "folding", status: foldStatus.FoldStatus }
   | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool, owner?: bool, cloud?: string, fold?: string[] }

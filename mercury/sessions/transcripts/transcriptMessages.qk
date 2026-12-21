@@ -1009,12 +1009,13 @@ function appendRows(given: dialog.Turn[], prior: string, rows: Map<string, json.
   return turns
 }
 
-function noticeLevel(level: string | null): "info" | "warning" | "error" | "suggestion" | null {
+function noticeLevel(level: string | null): "info" | "warning" | "error" | "suggestion" | "recovery" | null {
   return match (level ?? "") {
     "info" => "info",
     "warning" => "warning",
     "error" => "error",
     "suggestion" => "suggestion",
+    "recovery" => "recovery",
     _ => null
   }
 }
