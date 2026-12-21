@@ -9,12 +9,13 @@ function landedWords(account: openaiCatalogue.OpenaiAccount): string {
   return `GPT catalogue unavailable \u{2014} \u{21b5} retries${itemGap.GAP}/logins shows readiness${failed != null && failed != "" ? ` (${failed})` : ""}`
 }
 
-function claudeWords(door: anthropicCatalogue.AnthropicDoor): string {
+function claudeWords(door: anthropicCatalogue.AnthropicDoor, now: int): string uses files, shell {
   const snapshot = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
   const failed = snapshot?.lastError ?? ""
   const label = anthropicCatalogue.doorLabel(door)
   if (snapshot == null || failed != "") {
-    return `${label} \u{2014} model list unavailable${failed == "" ? "" : `: ${failed}`}`
+    const shown = snapshot != null && snapshot.models.length > 0 ? `; the rows are the list read ${entryPage.stampToday(localtime.load(), snapshot.fetchedAtMs, now)}` : ""
+    return `${label} \u{2014} model list unavailable${failed == "" ? "" : `: ${failed}`}${shown}`
   }
   const n = snapshot.models.length
   return `${label} \u{2014} ${n} model${n == 1 ? "" : "s"} listed`
@@ -50,12 +51,15 @@ function endpointActing(name: string, remove: bool): int uses files, shell, scre
 function refreshing(announce: bool, landed: Landed): int uses files, shell, screen, network, clock, secrets, random {
   for (const door of anthropicCatalogue.anthropicDoors()) {
     const before = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
-    if (!anthropicCatalogue.refreshAnthropicCatalogue(door, announce, clock.now()) && !announce) {
+    const at = clock.now()
+    const moved = anthropicCatalogue.refreshAnthropicCatalogue(door, announce, at)
+    const after = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
+    const stale = after != null && after.lastError != null && after.models.length > 0
+    if (!moved && !announce && !stale) {
       continue
     }
-    const after = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
     const changed = before != null && before.models.length > 0 && after != null && after.lastError == null && before.models != after.models
-    landed(announce ? claudeWords(door) : changed ? `${anthropicCatalogue.doorLabel(door)} \u{2014} the live list changed; rows updated` : null)
+    landed(announce || stale ? claudeWords(door, at) : changed ? `${anthropicCatalogue.doorLabel(door)} \u{2014} the live list changed; rows updated` : null)
   }
   const account = openaiCatalogue.resolveOpenaiAccount()
   if (account != null) {

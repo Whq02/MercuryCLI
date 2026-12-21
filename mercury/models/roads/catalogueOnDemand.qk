@@ -1,4 +1,4 @@
-const KEYED_CATALOGUE_FAMILIES = ["openai", "openrouter", "gemini", "huggingface", "moonshot", "xai", "meta", "zai", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "openai-compat"]
+const KEYED_CATALOGUE_FAMILIES = ["anthropic", "openai", "openrouter", "gemini", "huggingface", "moonshot", "xai", "meta", "zai", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "openai-compat"]
 
 function isKeyedCatalogueFamily(family: string): bool {
   return KEYED_CATALOGUE_FAMILIES.includes(family)
@@ -11,6 +11,21 @@ function nothingUsable(models: int, lastError: string | null): bool {
 function readCatalogueIfPending(family: string, force: bool): bool uses files, shell, network, clock, random, screen, secrets {
   if (!isKeyedCatalogueFamily(family)) {
     return false
+  }
+  if (family == "anthropic") {
+    anthropicCatalogue.primed()
+    if (!catalogueGate.catalogueTrafficVerdict(family).allowed) {
+      return false
+    }
+    const now = clock.now()
+    let read = false
+    for (const door of anthropicCatalogue.anthropicDoors()) {
+      if (force || anthropicCatalogue.wanted(door, now)) {
+        anthropicCatalogue.refreshAnthropicCatalogue(door, force, now)
+        read = true
+      }
+    }
+    return read
   }
   if (family == "openrouter") {
     const account = openrouterAccounts.resolveOpenrouterAccount()

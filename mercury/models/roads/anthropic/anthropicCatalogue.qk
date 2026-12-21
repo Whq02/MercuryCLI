@@ -9,9 +9,11 @@ type AnthropicDoor = "subscription" | "api-key"
 
 type AnthropicLiveModel = { id: string, displayName?: string, createdAt?: string }
 
-type AnthropicDoorSnapshot = { door: AnthropicDoor, label: string, models: AnthropicLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, lastStatus?: int }
+type AnthropicDoorSnapshot = { door: AnthropicDoor, label: string, models: AnthropicLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, lastStatus?: int, kept?: bool }
 
 type AnthropicLiveRow = { id: string, displayName?: string, doors: string[] }
+
+type AnthropicListState = { models: int, readAtMs: int, error: string | null }
 
 type Listed = { models: AnthropicLiveModel[], error: string, status: int }
 
@@ -79,7 +81,11 @@ function fetchAnthropicLiveModels(door: AnthropicDoor, now: int): Listed uses fi
       return { models: [], error: answered.status == 401 || answered.status == 403 ? `anthropic models endpoint refused the credential (HTTP ${answered.status})` : `anthropic models endpoint returned HTTP ${answered.status}`, status: answered.status }
     }
     const parsed = wirecore.parse(answered.body)
-    for (const raw of wirecore.list(parsed, "data")) {
+    const data = wirecore.at(parsed, "data")
+    if (data == null || data.kind != "list") {
+      return { models: [], error: "anthropic models endpoint returned no model list", status: 200 }
+    }
+    for (const raw of data.list) {
       const model = decodeAnthropicModel(raw)
       if (model == null) {
         continue
@@ -93,6 +99,9 @@ function fetchAnthropicLiveModels(door: AnthropicDoor, now: int): Listed uses fi
     }
     after = lastId
   }
+  if (models.length == 0) {
+    return { models: [], error: "anthropic models endpoint listed no model", status: 200 }
+  }
   return { models, error: "", status: 200 }
 }
 
@@ -100,12 +109,24 @@ door function getCachedAnthropicDoorCatalogue(door: AnthropicDoor): AnthropicDoo
   return cache.get(door)
 }
 
-door function due(door: AnthropicDoor, force: bool, now: int): bool {
-  const cached = cache.get(door)
-  if (cached == null || force) {
+door function claimed(door: AnthropicDoor, force: bool, now: int): bool {
+  const held = cache.get(door)
+  if (held != null && !force && !catalogueKeep.due(held.lastAttemptAtMs ?? held.fetchedAtMs, now)) {
+    return false
+  }
+  cache.set(door, held == null ? { door, label: doorLabel(door), models: [], fetchedAtMs: 0, lastAttemptAtMs: now } : { ...held, lastAttemptAtMs: now })
+  return true
+}
+
+door function wanted(door: AnthropicDoor, now: int): bool {
+  const held = cache.get(door)
+  if (held == null) {
     return true
   }
-  return catalogueKeep.due(cached.lastAttemptAtMs ?? cached.fetchedAtMs, now)
+  if (!catalogueKeep.due(held.lastAttemptAtMs ?? held.fetchedAtMs, now)) {
+    return false
+  }
+  return (held.kept ?? false) || held.lastError != null || catalogueKeep.aged(held.fetchedAtMs, now)
 }
 
 function sameRows(a: AnthropicLiveModel[], b: AnthropicLiveModel[]): bool {
@@ -120,12 +141,12 @@ function sameRows(a: AnthropicLiveModel[], b: AnthropicLiveModel[]): bool {
   return true
 }
 
-door function settled(door: AnthropicDoor, listed: Listed, now: int): bool {
+door function settled(door: AnthropicDoor, listed: Listed, readAtMs: int, now: int): bool {
   const cached = cache.get(door)
   const before = cached?.models ?? []
   const next: AnthropicDoorSnapshot = listed.error == ""
-    ? { door, label: doorLabel(door), models: listed.models, fetchedAtMs: now, lastAttemptAtMs: now }
-    : { door, label: doorLabel(door), models: before, fetchedAtMs: cached?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: listed.error, lastStatus: listed.status == 0 ? null : listed.status }
+    ? { door, label: doorLabel(door), models: listed.models, fetchedAtMs: readAtMs, lastAttemptAtMs: readAtMs }
+    : { door, label: doorLabel(door), models: before, fetchedAtMs: cached?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: listed.error, lastStatus: listed.status == 0 ? null : listed.status, kept: cached?.kept }
   cache.set(door, next)
   return next.lastError != cached?.lastError || !sameRows(next.models, before)
 }
@@ -136,21 +157,33 @@ door function forget() {
 
 door function prime(shot: AnthropicDoorSnapshot) {
   if (cache.get(shot.door) == null && shot.models.length > 0) {
-    cache.set(shot.door, { door: shot.door, label: doorLabel(shot.door), models: shot.models, fetchedAtMs: shot.fetchedAtMs, lastAttemptAtMs: shot.fetchedAtMs })
+    cache.set(shot.door, { door: shot.door, label: doorLabel(shot.door), models: shot.models, fetchedAtMs: shot.fetchedAtMs, lastAttemptAtMs: shot.fetchedAtMs, kept: true })
   }
+}
+
+function shotOf(text: string | null): AnthropicDoorSnapshot | null {
+  if (text == null) {
+    return null
+  }
+  try {
+    const shot: AnthropicDoorSnapshot = json.parse(text)
+    return shot.models.length > 0 ? shot : null
+  } catch {
+    return null
+  }
+}
+
+function primedDoor(door: AnthropicDoor) uses files, shell {
+  const shot = getCachedAnthropicDoorCatalogue(door) == null ? shotOf(catalogueKeep.kept(`anthropic-${door}`)) : null
+  if (shot == null) {
+    return
+  }
+  prime(shot)
 }
 
 function primed() uses files, shell {
   for (const door of ANTHROPIC_DOORS) {
-    const text = getCachedAnthropicDoorCatalogue(door) == null ? catalogueKeep.kept(`anthropic-${door}`) : null
-    if (text == null) {
-      continue
-    }
-    try {
-      const shot: AnthropicDoorSnapshot = json.parse(text)
-      prime(shot)
-    } catch {
-    }
+    primedDoor(door)
   }
 }
 
@@ -166,12 +199,14 @@ function anthropicDoors(): AnthropicDoor[] {
 }
 
 function refreshAnthropicCatalogue(door: AnthropicDoor, force: bool, now: int): bool uses files, shell, network, secrets, clock {
-  if (!due(door, force, now)) {
+  primedDoor(door)
+  if (!claimed(door, force, now)) {
     return false
   }
-  const listed = fetchAnthropicLiveModels(door, now)
-  const changed = settled(door, listed, now)
-  if (listed.error == "") {
+  const elsewhere = force ? null : shotOf(catalogueKeep.readByAnother(`anthropic-${door}`, getCachedAnthropicDoorCatalogue(door)?.fetchedAtMs ?? 0, now))
+  const listed: Listed = elsewhere == null ? fetchAnthropicLiveModels(door, now) : { models: elsewhere.models, error: "", status: 200 }
+  const changed = settled(door, listed, elsewhere?.fetchedAtMs ?? now, now)
+  if (elsewhere == null && listed.error == "") {
     const shot: AnthropicDoorSnapshot = { door, label: doorLabel(door), models: listed.models, fetchedAtMs: now }
     catalogueKeep.keep(`anthropic-${door}`, json.stringify(shot))
   }
@@ -189,6 +224,24 @@ function anthropicListError(): string | null {
     }
   }
   return null
+}
+
+function anthropicListState(): AnthropicListState | null {
+  let held = false
+  let readAtMs = 0
+  let error: string | null = null
+  for (const door of anthropicDoors()) {
+    const snapshot = getCachedAnthropicDoorCatalogue(door)
+    if (snapshot == null) {
+      continue
+    }
+    held = true
+    error = error ?? snapshot.lastError
+    if (snapshot.models.length > 0 && (readAtMs == 0 || snapshot.fetchedAtMs < readAtMs)) {
+      readAtMs = snapshot.fetchedAtMs
+    }
+  }
+  return held ? { models: anthropicLiveUnion().length, readAtMs, error } : null
 }
 
 function anthropicLiveUnion(): AnthropicLiveRow[] {

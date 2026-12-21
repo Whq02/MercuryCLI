@@ -45,6 +45,10 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     if (refusal != null) {
       return problem("bad_request", `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${refusal}`)
     }
+    const now = clock.now()
+    if (catalogueAdmission.anthropicListWanted(now)) {
+      contextWindowWarmup.sourceBehind("anthropic", now)
+    }
   }
   const admitted = compatChatCallModel.admit(target, request, clock.now(), show)
   if (stopped(request)) return { parts: [], stop: "end_turn", usage: wirecore.unknown(), fault: null }
