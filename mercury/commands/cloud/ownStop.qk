@@ -1,0 +1,22 @@
+const GLANCE_MS = 200
+
+let asked = false
+
+door function stopAsked(): bool {
+  return asked
+}
+
+door function askStop() {
+  asked = true
+}
+
+function hear() uses shell, clock {
+  while (shell.asked() == null) {
+    pace.beat(GLANCE_MS, "a signal comes with no wake of its own")
+  }
+  askStop()
+}
+
+door function listen(): int uses shell, clock {
+  return jobs.kept(spawn hear())
+}

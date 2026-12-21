@@ -201,6 +201,10 @@ function cloudCommand(given: string[], o: CloudOptions): int uses files, shell, 
   return code
 }
 
+function stopWords(reason: string): string {
+  return ownStop.stopAsked() ? "cancelled" : reason
+}
+
 function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession | null, say: (text: string) => void uses files, shell, network, clock, random, secrets, screen, put: (line: string) => void uses files, shell, clock, screen, asJson: bool): int uses files, shell, network, clock, random, secrets, screen fails CloudRefused {
   const action = args.at(0) ?? ""
   const rest = args.slice(1)
@@ -312,6 +316,13 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
   if (o.holdSettings && (action == "ci" || action == "agent" || action == "attach")) {
     readOnce.holdSettingsForThisProcess()
   }
+  const stopped = o.stopped ?? (() => ownStop.stopAsked())
+  const agreed = (yes: bool): bool => {
+    if (yes && o.holdSettings) {
+      ownStop.listen()
+    }
+    return yes
+  }
   if (action == "ci") {
     const first = rest.at(0)
     const delegated = first == "run" || first == "status"
@@ -348,9 +359,9 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
           say(`${e}`)
           false
         }
-        return yes
+        return agreed(yes)
       }
-      return ask == null || asked(ciQuestion(plan))
+      return agreed(ask == null || asked(ciQuestion(plan)))
     }
     const progress = (event: rental.CloudRentalProgress) => {
       if (ui == null) {
@@ -359,30 +370,31 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
       presentation.onProgress(ui, progressOf(event))
     }
     try {
-      return cloudCi.runCloudCi(ciArgs, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put, confirm, onProgress: progress })
+      return cloudCi.runCloudCi(ciArgs, { cwd: o.cwd ?? filesystem.cwd(), stopped, write: put, confirm, onProgress: progress })
     } catch (e: computeTransport.ComputeStopped) {
-      fail CloudRefused { message: e.reason }
+      fail CloudRefused { message: stopWords(e.reason) }
     } catch (e: computeTransport.ComputeFailed | vastNetworkWatch.NetworkLimitError) {
       fail CloudRefused { message: e.message }
     }
   }
   if (action == "attach") {
     const id = one(rest)
+    agreed(true)
     if (cloudCi.hasCloudCiRecord(id)) {
       try {
-        return cloudCi.attachCloudCi(id, o.stopped ?? (() => false), put)
+        return cloudCi.attachCloudCi(id, stopped, put)
       } catch (e: runnerFollow.FollowBroken) {
         fail CloudRefused { message: `${e}` }
       } catch (e: computeTransport.ComputeStopped) {
-        fail CloudRefused { message: e.reason }
+        fail CloudRefused { message: stopWords(e.reason) }
       } catch (e: computeTransport.ComputeFailed) {
         fail CloudRefused { message: e.message }
       }
     }
     try {
-      return cloudAgent.attachCloudAgent(id, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put })
+      return cloudAgent.attachCloudAgent(id, { cwd: o.cwd ?? filesystem.cwd(), stopped, write: put })
     } catch (e: computeTransport.ComputeStopped) {
-      fail CloudRefused { message: e.reason }
+      fail CloudRefused { message: stopWords(e.reason) }
     } catch (e: computeTransport.ComputeFailed) {
       fail CloudRefused { message: e.message }
     }
@@ -410,9 +422,9 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
           say(`${e}`)
           false
         }
-        return yes
+        return agreed(yes)
       }
-      return ask == null || asked(agentQuestion(plan))
+      return agreed(ask == null || asked(agentQuestion(plan)))
     }
     const progress = (event: rental.CloudRentalProgress) => {
       if (ui == null) {
@@ -421,9 +433,9 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
       presentation.onProgress(ui, progressOf(event))
     }
     try {
-      return cloudAgent.runCloudAgent(rest, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put, confirm, onProgress: progress })
+      return cloudAgent.runCloudAgent(rest, { cwd: o.cwd ?? filesystem.cwd(), stopped, write: put, confirm, onProgress: progress })
     } catch (e: computeTransport.ComputeStopped) {
-      fail CloudRefused { message: e.reason }
+      fail CloudRefused { message: stopWords(e.reason) }
     } catch (e: computeTransport.ComputeFailed | vastNetworkWatch.NetworkLimitError) {
       fail CloudRefused { message: e.message }
     }

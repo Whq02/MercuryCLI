@@ -898,6 +898,10 @@ function ciPrint(mut v: CiView, text: string) uses screen, files, shell, clock {
     termLine(v.term, `${v.target}${itemGap.GAP}stopped waiting for the image${itemGap.GAP}no sandbox was started${itemGap.GAP}the build may still finish at Modal and bill its seconds; the next run finds it or builds again`)
     return
   }
+  if (v.id == "" && v.target != "" && text == "cancelled") {
+    termLine(v.term, `${v.target}${itemGap.GAP}stopped by Ctrl+C${itemGap.GAP}nothing was run`)
+    return
+  }
   if (v.attachMode && text == "cancelled" && v.attached && v.finish == null) {
     const until = v.expires != "" ? ` until ${clockAt(v.expires)}` : ""
     termLine(v.term, `${v.target}${itemGap.GAP}stopped following${itemGap.GAP}the run goes on there${until}`)
@@ -1540,6 +1544,10 @@ function agentPrint(mut v: AgentView, text: string) uses screen, files, shell, c
   if (v.buildingImage && v.id == "" && text == "cancelled") {
     v.buildingImage = false
     termLine(v.term, `${v.target}${itemGap.GAP}stopped waiting for the image${itemGap.GAP}no sandbox was started${itemGap.GAP}the build may still finish at Modal and bill its seconds; the next run finds it or builds again`)
+    return
+  }
+  if (v.id == "" && v.target != "" && text == "cancelled") {
+    termLine(v.term, `${v.target}${itemGap.GAP}stopped by Ctrl+C${itemGap.GAP}nothing was run`)
     return
   }
   if (v.attachMode && text == "cancelled" && v.attached && v.finish == null) {
