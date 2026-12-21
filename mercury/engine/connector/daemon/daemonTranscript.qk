@@ -287,11 +287,34 @@ function projectedStep(path: string, file: string, all: Map<string, json.Value>[
   return { reading: { history: full.past.history, rows: rowFactsOf(fresh), fold: full.past.fold }, followed: { file, end, cursor: full.cursor }, facts: fresh }
 }
 
+function anchorAfter(history: dialog.Turn[], turn: dialog.Turn): int {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role != turn.role || history[i].at == null || history[i].at != turn.at) {
+      continue
+    }
+    return i + 1
+  }
+  return -1
+}
+
+function displayRowsAfterFold(rows: DisplayRow[], was: dialog.Turn[], now: dialog.Turn[]): DisplayRow[] {
+  let out: DisplayRow[] = []
+  for (const d of rows) {
+    const before = min(d.anchor, was.length)
+    const anchor = before == 0 ? 0 : anchorAfter(now, was[before - 1])
+    if (anchor >= 0) {
+      out.push({ ...d, anchor })
+    }
+  }
+  return out
+}
+
 function take(mut s: State, reading: Reading, at: string) {
   let rows = reading.rows
   if (reading.fold != null && reading.history.length > 0 && systemMessages.isFoldBoundaryMessage(reading.history[0])) {
     const same = s.fold != null && s.history.length > 0 && s.history[0].at == reading.history[0].at
     rows.foldedTextIds = same ? s.rows.foldedTextIds : new Set(s.rows.texts.keys())
+    s.displayRows = same ? s.displayRows : displayRowsAfterFold(s.displayRows, s.history, reading.history)
   }
   s.history = reading.history
   s.rows = rows
