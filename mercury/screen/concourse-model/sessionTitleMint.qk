@@ -173,15 +173,6 @@ function sweep(): int uses files, shell, screen, network, clock, random, secrets
   return nextRetryAt
 }
 
-function workersStamp(): string uses files, shell {
-  const home = concourseStore.daemonHome()
-  if (home == null) {
-    return ""
-  }
-  const st = catch files.stat(concourseStore.concourseWorkersPath(home))
-  return st.ok ? `${st.value.modified}:${st.value.size}` : "-"
-}
-
 function watching(): int uses files, shell, screen, network, clock, random, secrets {
   let stamp = ""
   let retryAt = 0
@@ -191,7 +182,7 @@ function watching(): int uses files, shell, screen, network, clock, random, secr
   const watcher = catch files.watch(concourseStore.daemonHome() ?? "", false)
   let live = watcher.ok
   while (chat.alive()) {
-    const seen = workersStamp()
+    const seen = concourseStore.workersStamp()
     if (seen != stamp || (retryAt > 0 && clock.now() >= retryAt)) {
       stamp = seen
       retryAt = sweep()

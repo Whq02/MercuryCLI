@@ -174,11 +174,9 @@ function sectionHeader(label: string, count: string | null, width: int, tok: mer
   return glyphs.truncateToWidth(color.bold(label, tok.info) + tail, width)
 }
 
-type LanesFacts = { tasks: helmLanesModelTypes.RunRow[], roster: connectorTypes.WorkRowV1[], mission: string | null, wakeGlance: saturn.SaturnWakeGlanceV1 | null, wakeAt: int }
+type LanesFacts = { tasks: helmLanesModelTypes.RunRow[], roster: connectorTypes.WorkRowV1[], mission: string | null, wakeGlance: saturn.SaturnWakeGlanceV1 | null, wakeStamp: string }
 
-const WAKE_GLANCE_FLOOR_MS = 15000
-
-let lanesHeld: LanesFacts = { tasks: [], roster: [], mission: null, wakeGlance: null, wakeAt: 0 }
+let lanesHeld: LanesFacts = { tasks: [], roster: [], mission: null, wakeGlance: null, wakeStamp: "" }
 
 door function heldLanes(): LanesFacts {
   return lanesHeld
@@ -207,9 +205,9 @@ function wakeGlanceNow(): saturn.SaturnWakeGlanceV1 | null uses files, shell {
   return glance.count > 0 ? glance : null
 }
 
-function lanesTick(now: int) uses files, shell, clock, random {
-  const glancedAt = heldLanes().wakeAt
-  const glanceDue = glancedAt == 0 || now - glancedAt >= WAKE_GLANCE_FLOOR_MS
+function lanesTick() uses files, shell, clock, random {
+  const stamp = concourseStore.workersStamp()
+  const glanceDue = stamp != heldLanes().wakeStamp
   const glance = glanceDue ? wakeGlanceNow() : null
   let next = heldLanes()
   next.tasks = localRuns()
@@ -219,7 +217,7 @@ function lanesTick(now: int) uses files, shell, clock, random {
   next.mission = card != null && (card.state == "armed" || card.state == "paused") ? card.goal : null
   if (glanceDue) {
     next.wakeGlance = glance
-    next.wakeAt = now
+    next.wakeStamp = stamp
   }
   keepLanes(next)
 }

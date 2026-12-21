@@ -14,7 +14,7 @@ type SaturnTickerPortsV1 = {
   rosterChanged: (sessionId: string) => void uses files, shell, screen, network, clock, random, secrets
 }
 
-type SaturnTickReportV1 = { fired: int, held: int, missed: int, replayed: int, dropped: int, pending: int }
+type SaturnTickReportV1 = { fired: int, held: int, missed: int, replayed: int, dropped: int, pending: int, nextDueAt: int | null }
 
 type SaturnFireFactsV1 = { schedule: saturn.SaturnScheduleV1 | null, heldAt: int | null, heldReason: saturn.HeldReason | null }
 
@@ -35,6 +35,7 @@ const SATURN_TICK_MS = 30000
 const NEWLINES = regex.compile("[\\r\\n]+", "")
 
 let lastTickAt = 0
+let nextDueAt: int | null = null
 let storeStamp = ""
 let pendingFires = -1
 growing with scheduledSessions let loopChains: Map<string, loopFire.LoopFireChainStateV1> = new Map()
@@ -185,11 +186,18 @@ function details(): Map<string, json.Value> {
 }
 
 function emptyReport(): SaturnTickReportV1 {
-  return { fired: 0, held: 0, missed: 0, replayed: 0, dropped: 0, pending: 0 }
+  return { fired: 0, held: 0, missed: 0, replayed: 0, dropped: 0, pending: 0, nextDueAt: null }
 }
 
 function moves(r: SaturnTickReportV1): int {
   return r.fired + r.held + r.missed + r.replayed + r.dropped
+}
+
+function soonestDue(mut report: SaturnTickReportV1, dueAt: int) {
+  const soonest = report.nextDueAt
+  if (soonest == null || dueAt < soonest) {
+    report.nextDueAt = dueAt
+  }
 }
 
 door function resolvedFire(sessionId: string, prompt: string, workspaceId: string): string uses files, shell {
@@ -380,7 +388,11 @@ function fireDue(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWorke
       continue
     }
     const dueAt = saturn.saturnStandingOf(schedule, null).nextFireMs
-    if (dueAt == null || dueAt > now) {
+    if (dueAt == null) {
+      continue
+    }
+    if (dueAt > now) {
+      soonestDue(report, dueAt)
       continue
     }
     const by = `saturn:${schedule.id}`
@@ -626,7 +638,11 @@ function tickBox(ports: SaturnTickerPortsV1, now: int, windowMs: int, mut report
       continue
     }
     const dueAt = saturn.saturnStandingOf(schedule, null).nextFireMs
-    if (dueAt == null || dueAt > now) {
+    if (dueAt == null) {
+      continue
+    }
+    if (dueAt > now) {
+      soonestDue(report, dueAt)
       continue
     }
     const by = `saturn:box:${schedule.id}`
@@ -729,7 +745,9 @@ function saturnStoreStamp(): string uses files, shell {
 }
 
 door function dueForTick(now: int, stamp: string): bool {
-  if (now - lastTickAt < SATURN_TICK_MS) {
+  const soonest = nextDueAt
+  const due = soonest != null && soonest > lastTickAt && soonest <= now
+  if (now - lastTickAt < SATURN_TICK_MS && !due) {
     return false
   }
   lastTickAt = now
@@ -740,8 +758,13 @@ door function dueForTick(now: int, stamp: string): bool {
   return true
 }
 
-door function tickSettled(pending: int) {
+door function tickSettled(pending: int, dueAt: int | null) {
   pendingFires = pending
+  nextDueAt = dueAt
+}
+
+door function replan() {
+  lastTickAt = 0
 }
 
 door function tickFailed() {
@@ -758,7 +781,7 @@ function pulseSaturnTicker(ports: SaturnTickerPortsV1) uses files, shell, screen
     screen.error(`[saturn] tick failed: ${words}`)
     return
   }
-  tickSettled(r.pending)
+  tickSettled(r.pending, r.nextDueAt)
   if (moves(r) > 0) {
     screen.error(`[daemon] saturn tick: ${r.fired} fired, ${r.replayed} replayed, ${r.held} held, ${r.missed} missed${r.dropped > 0 ? `, ${r.dropped} self-paced wake${r.dropped == 1 ? "" : "s"} dropped (stopped)` : ""}`)
   }

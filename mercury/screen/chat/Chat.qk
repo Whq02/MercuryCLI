@@ -405,7 +405,7 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
     runCommand.tick()
     accountsCommand.tick(clock.now())
     extensionsCommand.tick(clock.now())
-    HelmLanesRail.lanesTick(clock.now())
+    HelmLanesRail.lanesTick()
     if (grammarInk.ready()) {
       chat.repaint(clock.now())
     }

@@ -221,6 +221,8 @@ door function place(item: Queued): bool {
   } else {
     live.queue.push(item)
   }
+  runnerRows.factsMoved()
+  rouse()
   return true
 }
 
@@ -229,6 +231,7 @@ door function withdraw(id: string): InputItem | null {
     const found = live.queue[i]
     if (found.kind == "input" && found.id == id) {
       live.queue = live.queue.slice(0, i).concat(live.queue.slice(i + 1))
+      runnerRows.factsMoved()
       return found
     }
   }
@@ -236,7 +239,11 @@ door function withdraw(id: string): InputItem | null {
 }
 
 door function dropNotificationsCarrying(words: string[]) {
-  live.queue = live.queue.filter(item => item.kind != "notification" || !item.notices.some(notice => words.some(said => notice.text.includes(said))))
+  const kept = live.queue.filter(item => item.kind != "notification" || !item.notices.some(notice => words.some(said => notice.text.includes(said))))
+  if (kept.length != live.queue.length) {
+    live.queue = kept
+    runnerRows.factsMoved()
+  }
 }
 
 door function dequeue(): Queued | null {
@@ -245,6 +252,7 @@ door function dequeue(): Queued | null {
   }
   const next = live.queue[0]
   live.queue = live.queue.slice(1)
+  runnerRows.factsMoved()
   return next
 }
 
