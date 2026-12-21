@@ -355,7 +355,11 @@ function applyScheduleOp(sessionId: string, raw: json.Value, by: string): saturn
     return { outcome: "refused", detail: "schedule refused — op must be add|remove|pause|resume" }
   }
   try {
-    return saturn.applyConcourseScheduleOp(sessionId, req, by, seatScheduleDeps())
+    const out = saturn.applyConcourseScheduleOp(sessionId, req, by, seatScheduleDeps())
+    if (out.outcome == "applied") {
+      saturnTicker.replan()
+    }
+    return out
   } catch (e: storeLock.LockBusy) {
     return { outcome: "refused", detail: "the session records are busy — try again" }
   } catch (e: concourseStore.RecordsUnread) {

@@ -29,6 +29,15 @@ function concourseWorkersPath(dir: string): string {
   return `${dir}/concourse-workers.json`
 }
 
+function workersStamp(): string uses files, shell {
+  const home = daemonHome()
+  if (home == null) {
+    return ""
+  }
+  const st = catch files.stat(concourseWorkersPath(home))
+  return st.ok ? `${st.value.modified}:${st.value.size}` : "-"
+}
+
 function readFromDisk(path: string): Reading uses files {
   const text = files.read(path) catch {
     NotFound => return { kind: "absent" }
