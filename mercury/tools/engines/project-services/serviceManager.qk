@@ -345,12 +345,13 @@ function checkCondition(record: serviceContracts.ServiceRecord, condition: servi
       case "log": {
         let text = ""
         try {
-          text = files.read(record.logFile)
+          const size = files.stat(record.logFile).size
+          const from = record.logStartByte ?? 0
+          text = files.part(record.logFile, from, max(0, size - from))
         } catch (e: files.NotFound | files.Denied) {
           return { condition, met: false, detail: `${detail} — no log yet` }
         }
-        const from = record.logStartByte ?? 0
-        return matches(condition.regex, text.slice(from)) ? { condition, met: true, detail: `${detail} — matched` } : { condition, met: false, detail: `${detail} — not yet` }
+        return matches(condition.regex, text) ? { condition, met: true, detail: `${detail} — matched` } : { condition, met: false, detail: `${detail} — not yet` }
       }
       case "tcp": {
         try {

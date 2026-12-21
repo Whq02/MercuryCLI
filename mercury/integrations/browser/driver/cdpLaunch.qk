@@ -212,8 +212,8 @@ function launch(executable: string, args: string[], ignored: string[], userDataD
 
 function logOf(path: string): string uses files {
   try {
-    const text = files.read(path)
-    return text.length > 4000 ? text.slice(text.length - 4000) : text
+    const size = files.stat(path).size
+    return files.part(path, max(0, size - 4000), 4000)
   } catch (e: files.NotFound | files.Denied) {
     return ""
   }

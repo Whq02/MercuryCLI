@@ -14,7 +14,7 @@ function getSymbolAtPosition(filePath: string, line0: int, character0: int, cwd:
   }
   let text = ""
   try {
-    text = files.read(filesPath.expandPath(filePath, cwd))
+    text = files.part(filesPath.expandPath(filePath, cwd), 0, MAX_SCAN_BYTES + 1)
   } catch (e: FileError) {
     return null
   }

@@ -268,8 +268,9 @@ function logTail(record: serviceContracts.ServiceRecord | null): string uses fil
     return ""
   }
   try {
-    const text = files.read(record.logFile)
-    return text.slice(Math.max(record.logStartByte ?? 0, text.length - 65536))
+    const size = files.stat(record.logFile).size
+    const from = max(record.logStartByte ?? 0, size - 65536)
+    return files.part(record.logFile, from, max(0, size - from))
   } catch (e: files.NotFound | files.Denied) {
     return ""
   }
