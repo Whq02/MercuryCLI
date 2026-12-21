@@ -22,6 +22,35 @@ function sealedFile(file: string, end: int): string uses files {
   return paths.join(filesPath.style(), historyPartDir(file), `${end}.jsonl`)
 }
 
+function droppedCutFoldName(file: string): bool uses files {
+  const live = files.lstat(file) catch {
+    return false
+  }
+  if (live.kind != "file" || live.links < 2) {
+    return false
+  }
+  const dir = historyPartDir(file)
+  const names = files.list(dir) catch {
+    return false
+  }
+  let dropped = 0
+  for (const entry of names) {
+    const part = paths.join(filesPath.style(), dir, entry.name)
+    const facts = files.lstat(part) catch {
+      continue
+    }
+    if (facts.kind != "file" || facts.device != live.device || facts.inode != live.inode) {
+      continue
+    }
+    files.remove(part) catch {
+      continue
+    }
+    files.remove(`${part}.index`) catch {}
+    dropped += 1
+  }
+  return dropped > 0 && live.links - dropped < 2
+}
+
 function historyHead(file: string): HistoryExtent uses files {
   const size = files.stat(file).size catch {
     return { path: file, before: 0, start: 0, end: 0 }

@@ -52,6 +52,13 @@ function recordText(record: string): string | null uses files fails files.NotFou
     files.stat(paths.dirname(gitRoot.style(), record))
     return ""
   }
+  try {
+    return files.notes(record)
+  } catch (e: files.Denied) {
+    if (!historyParts.droppedCutFoldName(record)) {
+      fail e
+    }
+  }
   return files.notes(record)
 }
 
@@ -76,7 +83,7 @@ function deniedWhy(record: string): string uses files {
   if (facts.kind == "link") {
     return "its record is a link"
   }
-  if (facts.links > 1) {
+  if (facts.links > 1 && !historyParts.droppedCutFoldName(record)) {
     return "its record has a second name"
   }
   try {
