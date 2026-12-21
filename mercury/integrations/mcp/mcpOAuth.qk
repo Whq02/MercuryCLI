@@ -50,7 +50,7 @@ const NOT_ALNUM = regex.compile("[^a-zA-Z0-9]", "")
 
 type StoredDiscoveryState = { authorizationServerUrl?: string, resourceMetadataUrl?: string }
 
-type StoredOAuthEntry = { serverName: string, serverUrl: string, accessToken: string, refreshToken?: string, expiresAt: int, tokenIssuer?: string, scope?: string, clientId?: string, clientSecret?: string, clientIssuer?: string, stepUpScope?: string, discoveryState?: StoredDiscoveryState }
+type StoredOAuthEntry = { serverName: string, serverUrl: string, accessToken: string, refreshToken?: string, expiresAt: int, lifetimeS?: int, tokenIssuer?: string, scope?: string, clientId?: string, clientSecret?: string, clientIssuer?: string, stepUpScope?: string, discoveryState?: StoredDiscoveryState }
 
 type ClientConfig = { clientSecret?: string }
 
@@ -282,6 +282,7 @@ function saveTokens(p: Provider, tokens: mcpOAuthSdk.Tokens, now: int): bool use
   entry.refreshToken = tokens.refresh_token
   const stated = tokens.expires_in
   entry.expiresAt = stated == null ? 0 : now + stated * 1000
+  entry.lifetimeS = stated
   entry.scope = tokens.scope
   entry.tokenIssuer = tokens.issuer
   return writeEntry(p.serverKey, entry)
@@ -319,6 +320,7 @@ function invalidateCredentials(p: Provider, scope: "all" | "client" | "tokens" |
     entry.refreshToken = null
     entry.tokenIssuer = null
     entry.expiresAt = 0
+    entry.lifetimeS = null
   } else {
     entry.discoveryState = null
     entry.stepUpScope = null
@@ -392,7 +394,9 @@ function discoverMetadata(serverUrl: string, config: mcpServerRecords.ServerConf
 }
 
 function due(entry: StoredOAuthEntry, now: int): bool {
-  return entry.expiresAt != 0 && entry.expiresAt - now < REFRESH_LEAD_S * 1000
+  const life = entry.lifetimeS
+  const lead = life == null ? REFRESH_LEAD_S : min(REFRESH_LEAD_S, life / 4)
+  return entry.expiresAt != 0 && entry.expiresAt - now < lead * 1000
 }
 
 function freshStoredToken(p: Provider, now: int, refused: string): string | null uses secrets, files, shell {
