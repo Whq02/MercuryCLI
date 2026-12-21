@@ -18,7 +18,8 @@ type Adapter = {
   attachDefaults: Map<string, json.Value>,
   attachShape: string,
   startRequest: string,
-  envShape: string
+  envShape: string,
+  haltsAtEntry: bool
 }
 
 type Table = { rows: Map<string, Adapter>, errors: string[] }
@@ -37,7 +38,7 @@ let pycacheRead = false
 let bashVersionMemo: ProbeMemo | null = null
 
 function row(command: string, args: string[]): Adapter {
-  return { command, args, installHint: "", preflightError: "", connect: "stdio", fileTypes: [], rootMarkers: [], launchDefaults: new Map(), attachDefaults: new Map(), attachShape: "", startRequest: "", envShape: "" }
+  return { command, args, installHint: "", preflightError: "", connect: "stdio", fileTypes: [], rootMarkers: [], launchDefaults: new Map(), attachDefaults: new Map(), attachShape: "", startRequest: "", envShape: "", haltsAtEntry: false }
 }
 
 function find(name: string): string uses files, shell {
@@ -921,6 +922,7 @@ function bashDebugSpec(command: string, args: string[], bash: string, bashdb: st
   }
   let a = row(command, args)
   a.fileTypes = [".sh", ".bash"]
+  a.haltsAtEntry = true
   a.preflightError = !bashCompatible(bash) ? prompts.DAP_BASH_TOO_OLD : library == "" ? prompts.DAP_NO_BASHDB_LIBRARY : ""
   const cat = find("cat")
   const mkfifo = find("mkfifo")
@@ -934,7 +936,7 @@ function bashDebugSpec(command: string, args: string[], bash: string, bashdb: st
   a.launchDefaults.set("pathCat", cat != "" ? cat : "cat")
   a.launchDefaults.set("pathMkfifo", mkfifo != "" ? mkfifo : "mkfifo")
   a.launchDefaults.set("pathPkill", files.system() == "macos" ? "/usr/bin/pkill" : pkill != "" ? pkill : "pkill")
-  a.launchDefaults.set("argsString", "")
+  a.launchDefaults.set("argsString", "</dev/null")
   a.launchDefaults.set("env", { kind: "map", map: new Map() })
   a.launchDefaults.set("terminalKind", "debugConsole")
   return a

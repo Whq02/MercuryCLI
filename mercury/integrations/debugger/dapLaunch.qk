@@ -335,6 +335,28 @@ function launch(mut w: dapClient.World, i: int, opts: Options) uses files, netwo
   }
   const left = dapClient.START_TIMEOUT_MS - (clock.now() - startedAt)
   dapClient.answered(w, serial, started, command, left < 1 ? 1 : left)
+  k = dapClient.find(w, serial)
+  if (k >= 0 && w.sessions[k].spec.haltsAtEntry && !opts.stopOnEntry) {
+    leaveEntry(w, serial)
+  }
+}
+
+function leaveEntry(mut w: dapClient.World, serial: int) uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
+  if (dapClient.waitForStop(w, dapClient.find(w, serial), dapClient.REQUEST_TIMEOUT_MS, 0) != "stopped") {
+    return
+  }
+  let k = dapClient.find(w, serial)
+  const thread = w.sessions[k].lastStopped?.threadId ?? 0
+  const frames = wirecore.list(dapClient.request(w, k, "stackTrace", `{"threadId":${thread},"levels":1}`, dapClient.REQUEST_TIMEOUT_MS), "stackFrames")
+  const entry = frames.length > 0 ? frames[0] : null
+  const line = wirecore.at(entry, "line")
+  k = dapClient.find(w, serial)
+  const marks = w.sessions[k].breakpoints.get(wirecore.text(wirecore.at(entry, "source"), "path")) ?? []
+  if (marks.some(mark => line != null && line.kind == "int" && mark.line == line)) {
+    return
+  }
+  w.sessions[k].lastStopped = null
+  dapClient.request(w, k, "continue", `{"threadId":${thread}}`, dapClient.REQUEST_TIMEOUT_MS)
 }
 
 function initialized(mut w: dapClient.World, serial: int, limitMs: int): bool uses files, network, clock, shell, screen, random fails dapClient.DapCancelled {
