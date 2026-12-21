@@ -82,6 +82,8 @@ function feedbackView(v: View, width: int): settingsPopup.Body {
     }
     case "preparing":
       rows.push(color.paint("Preparing the report\u{2026}", t.textMuted))
+      rows.push("")
+      rows.push(color.paint("esc to cancel", t.textMuted))
     case "review": {
       rows = rows.concat(wrap.lines(`This exact body (${v.bytes} bytes) will be filed as a new issue in ${v.slug} through your own gh, titled:`, inner))
       rows.push("")
@@ -96,6 +98,8 @@ function feedbackView(v: View, width: int): settingsPopup.Body {
     }
     case "filing":
       rows.push(color.paint("Filing through gh\u{2026}", t.textMuted))
+      rows.push("")
+      rows.push(color.paint("esc to close; the link comes in the chat", t.textMuted))
     case "done": {
       rows = rows.concat(wrapped(`Filed: ${v.issueUrl}`, inner, t.success))
       rows.push("")

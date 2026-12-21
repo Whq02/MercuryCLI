@@ -43,6 +43,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order.startsWith(LocalSetupDialog.ORDER)) return localsetupCommand.obey(order.slice(LocalSetupDialog.ORDER.length), chatting)
   if (order.startsWith(engineRoad.ORDER)) return engineRoad.obey(order.slice(engineRoad.ORDER.length), chatting)
   if (order.startsWith(ImageSetupDialog.ORDER)) return imagesetupCommand.obey(order.slice(ImageSetupDialog.ORDER.length), chatting)
+  if (order.startsWith(BugReport.ORDER)) return feedbackCommand.obey(order.slice(BugReport.ORDER.length), chatting)
   if (order.startsWith(saturnCommand.ORDER)) return saturnCommand.obey(order.slice(saturnCommand.ORDER.length))
   if (order.startsWith(defaultproviderCommand.ORDER)) return defaultproviderCommand.obey(order.slice(defaultproviderCommand.ORDER.length))
   return "done"
