@@ -42,7 +42,7 @@ const COMMANDS: commands.Command[] = [
   { type: "local-jsx", name: "goal", aliases: [], description: "Set a goal. The agent works until it reaches the goal", argumentHint: "[<goal> | clear|cancel]", immediate: false, isHidden: false, runsHeadless: true },
   { type: "local-jsx", name: "health", aliases: [], description: "Examine this installation. Each fault shows its repair", argumentHint: "", immediate: false, isHidden: false },
   { type: "local-jsx", name: "hooks", aliases: [], description: "Show the hooks of this session", argumentHint: "", immediate: true, isHidden: false },
-  { type: "local", name: "imagesetup", aliases: [], description: "Install models that make images and video on this computer", argumentHint: "", immediate: false, isHidden: false, seat: "screen", waits: "models/local-server" },
+  { type: "local", name: "imagesetup", aliases: [], description: "Install models that make images and video on this computer", argumentHint: "", immediate: false, isHidden: false, seat: "screen" },
   { type: "local", name: "jev", aliases: [], description: "Set JEV, a second opinion from a different model: its switch, key and cost", argumentHint: "[on | off | or on | or off]", immediate: false, isHidden: false, seat: "screen", userPrivate: true },
   { type: "local-jsx", name: "keysetup", aliases: [], description: "Make `shift+enter` add a new line in this terminal", argumentHint: "", immediate: false, isHidden: false },
   { type: "local", name: "llmhost", aliases: [], description: "Run a model on a GPU in a data centre, or connect a model server", argumentHint: "", immediate: false, isHidden: false, seat: "screen" },

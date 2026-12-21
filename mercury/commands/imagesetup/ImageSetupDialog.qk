@@ -477,6 +477,13 @@ door function preview(rows: string[]) {
   dialog.error = ""
 }
 
+function refusalOf(text: string): string {
+  const from = text.indexOf("{")
+  const job: json.Value = json.parse(text.slice(max(0, from), text.lastIndexOf("}") + 1)) catch { null }
+  const error = wirecore.text(job, "error")
+  return error != "" ? error : text != "" ? text : "No image returned."
+}
+
 function testImage(model: string, allowed: bool, target: route.Target, selector: string): int uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed {
   mcpClient.connectConfigured()
   const name = mcpToolNames.wireSafeMcpToolName(mediaSettings.MEDIA_SERVER_NAME, "image_generate")
@@ -497,7 +504,7 @@ function testImage(model: string, allowed: bool, target: route.Target, selector:
     fail mediaSettings.MediaFailed { message: "No image returned." }
   }
   if (result.failed || !(result.images ?? []).some(image => image.media == "image/png")) {
-    fail mediaSettings.MediaFailed { message: result.text != "" ? result.text : "No image returned." }
+    fail mediaSettings.MediaFailed { message: refusalOf(result.text) }
   }
   const meta = json.parse(result.text) catch {
     fail mediaSettings.MediaFailed { message: "image_generate answered text that is not JSON: " + result.text.slice(0, 200) }

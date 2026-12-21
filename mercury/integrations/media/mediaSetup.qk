@@ -424,10 +424,53 @@ function runMediaSetup(args: string[], onProgress: (event: MediaProgress) => voi
     fail SetupPaused { message: pausedWords(kept), progress: kept }
   }
   if (state.code == 0 && state.done && state.error == "") {
+    if (given.host == null && args.at(0) == "pull-runtime") {
+      placeLibraries(mediaSettings.mediaRoot(given), onProgress)
+    }
     return
   }
   const words = strings.stripTerminalControls(state.error != "" ? state.error : state.stderr.trim())
   fail failed(words != "" ? words : prompts.mediaSetupExited(state.code))
+}
+
+function engineStarts(binary: string): bool uses shell {
+  const said = shell.run([binary, "--version"], { timeout: 15000, env: shell.environ() }) catch {
+    return false
+  }
+  return said.code == 0
+}
+
+function placeLibraries(root: string, onProgress: (event: MediaProgress) => void uses files, shell, clock, random, screen) uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const style = filesPath.style()
+  const binary = wirecore.text(mediaConfig.readJson(paths.join(style, root, "runtime.json")), "binary")
+  if (files.system() != "linux" || binary == "" || engineStarts(binary)) {
+    return
+  }
+  const wanted = localEngineLibraries.linuxLibraries(localEngineIdentity.nodeArch())
+  const stage = paths.join(style, root, "libraries.fetch")
+  let total = 0
+  for (const file of wanted) {
+    total += file.bytes
+  }
+  let got = 0
+  for (const file of wanted) {
+    onProgress({ event: "progress", file: file.name, bytes: got, total, row: null })
+    pinnedDownload.downloadPinnedFile({ file: file.name, url: file.url, bytes: file.bytes, sha256: file.sha256 }, stage, pinnedDownload.PINNED_DOWNLOAD_DEADLINE_MS, true) catch (e: pinnedDownload.PinnedDownloadFailed) {
+      fail failed(e.message)
+    }
+    got += file.bytes
+  }
+  try {
+    localEngineLibraries.startOnLibraries(binary, wanted.map(file => paths.join(style, stage, file.name)))
+    folders.remove(stage)
+  } catch (e: localEngineLibraries.LibrariesUnread) {
+    fail failed(`The libraries the image engine was made with could not be unpacked (${e.message}).`)
+  } catch (e: files.NotFound | files.Denied) {
+    fail failed(`The libraries the image engine was made with could not be put beside it (${e.path} could not be written).`)
+  }
+  if (!engineStarts(binary)) {
+    fail failed(`The image engine does not start on this machine: ${binary}`)
+  }
 }
 
 function mediaAddPlan(source: string, root: string, given: mediaSettings.MediaSettings, stopped: () => bool uses files, shell, clock, random, screen): MediaAddPlan uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed | SetupPaused {

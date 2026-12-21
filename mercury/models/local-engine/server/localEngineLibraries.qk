@@ -20,7 +20,6 @@ const LINUX_LIBRARIES: Map<string, localEngineIdentity.LlamaReleaseFile[]> = {
 }
 
 const FOLDER = "libraries"
-const PROGRAM = "llama-server-program"
 const LIBRARY = regex.compile("^\\./usr/lib/[a-z0-9_]+-linux-gnu/([^/]+\\.so[^/]*)$", "")
 const LOADER = regex.compile("^ld-linux-", "")
 const AR_HEADER = 60
@@ -80,10 +79,10 @@ function librariesOf(tar: string): Map<string, string> {
   return named
 }
 
-function startScript(loader: string): string {
+function startScript(loader: string, program: string): string {
   return `#!/bin/sh
 here=$(dirname "$(readlink -f "$0")")
-exec "$here/${loader}" --argv0 "$0" --library-path "$here/${FOLDER}:$here" "$here/${PROGRAM}" "$@"
+exec "$here/${loader}" --argv0 "$0" --library-path "$here/${FOLDER}:$here" "$here/${program}" "$@"
 `
 }
 
@@ -106,7 +105,8 @@ function startOnLibraries(server: string, debs: string[]) uses files fails Libra
   if (loader == "") {
     fail LibrariesUnread { message: "they hold no program loader" }
   }
-  files.rename(server, paths.join(style, bin, PROGRAM))
-  files.write(server, startScript(loader))
+  const program = `${paths.basename(style, server)}-program`
+  files.rename(server, paths.join(style, bin, program))
+  files.write(server, startScript(loader, program))
   files.chmod(server, 0o755)
 }
