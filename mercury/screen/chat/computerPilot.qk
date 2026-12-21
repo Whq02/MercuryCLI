@@ -16,6 +16,20 @@ door function keepPilot(next: Pilot | null) {
   pilot = next
 }
 
+door function noteSeen(id: string, session: string, seen: string[], open: bool) {
+  const now = pilot
+  if (now == null || now.id != id || now.session != session) {
+    return
+  }
+  let points = now.pointsSeen
+  for (const point of seen) {
+    if (!points.includes(point)) {
+      points.push(point)
+    }
+  }
+  pilot = { ...now, open: now.open || open, pointsSeen: points }
+}
+
 door function say(text: string, level: "info" | "warning") {
   said.push({ text, level })
 }
@@ -181,7 +195,7 @@ function connect() uses files, shell, network, clock, random, screen, secrets {
     companionHost.companionSetLines(barLines(rows, session))
     let seen = p.pointsSeen
     actPoints(rows, seen)
-    keepPilot({ ...p, open: true, pointsSeen: seen })
+    noteSeen(id, session, seen, true)
   }
 }
 
@@ -261,5 +275,5 @@ function saw() uses files, shell, network, clock, random, screen, secrets {
   for (const point of actPoints(rows, seen)) {
     companionHost.companionWorkAt(point)
   }
-  keepPilot({ ...p, pointsSeen: seen })
+  noteSeen(p.id, p.session, seen, false)
 }
