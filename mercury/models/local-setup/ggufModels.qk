@@ -139,6 +139,30 @@ function ggufTodayOffered(model: GgufModel): bool {
   return model.fit?.fits == true && (model.derived == null || model.today?.fits == true)
 }
 
+function openingRank(option: ggufFit.GgufFitOption): int {
+  if (option.window > localWindow.LOCAL_WINDOW_AUTO_CEILING) {
+    return 0
+  }
+  const roomy = option.projector != null || option.ubatch != null || option.depth != null
+  return (option.cache == "q4_0" ? 1 : 2) * 100000000 + option.window * 4 + (option.draft && !roomy ? 2 : roomy ? 0 : 1)
+}
+
+function openedFirst(ladder: GgufChoice[]): GgufChoice[] {
+  let first = 0
+  let best = 0
+  for (let at = 0; at < ladder.length; at += 1) {
+    const rank = match (ladder[at]) {
+      { kind: "derived", option } => openingRank(option),
+      _ => 0
+    }
+    if (rank > best) {
+      best = rank
+      first = at
+    }
+  }
+  return ladder.length == 0 ? ladder : [ladder[first], ...ladder.slice(0, first), ...ladder.slice(first + 1)]
+}
+
 function ggufChoices(model: GgufModel): GgufChoice[] {
   let today: GgufChoice[] = []
   if (ggufTodayOffered(model)) {
@@ -155,8 +179,11 @@ function ggufChoices(model: GgufModel): GgufChoice[] {
   for (const option of options.slice(1)) {
     ladder.push({ kind: "derived", option })
   }
-  if (ggufLargestFirst(model) || today.length == 0) {
+  if (ggufLargestFirst(model)) {
     return [...ladder, ...today]
+  }
+  if (today.length == 0) {
+    return openedFirst(ladder)
   }
   const window = model.fit?.window ?? 0
   return [...today, ...ladder.filter(row => match (row) { { kind: "derived", option } => option.window > window, _ => false })]
@@ -175,6 +202,9 @@ function ggufFitWords(model: GgufModel): string | null {
   const choice = ggufDefaultChoice(model)
   if (choice != null && choice.kind == "today") {
     return `fits${itemGap.GAP}${localServerMemory.tokensWords(model.fit?.window ?? 0)} ctx ${ggufFit.ggufCacheWords("f16")}`
+  }
+  if (choice != null && choice.kind == "derived" && choice.option.fits && choice.option.window < (derived.chosen?.window ?? 0)) {
+    return `fits${itemGap.GAP}${ggufFit.ggufWindowWords(choice.option.window)} ctx ${ggufFit.ggufCacheWords(choice.option.cache)}`
   }
   return ggufFit.ggufFitRowWords(derived)
 }
