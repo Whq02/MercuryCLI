@@ -261,6 +261,7 @@ function blank(name: string) uses files {
     return
   }
   files.remove(shelfOf(record, name)) catch { }
+  seatShelf.drop(shelfOf(record, name))
   crewmateTranscriptReader.removeSeat(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
 }
 
@@ -295,9 +296,14 @@ function shelve(name: string) uses files, shell, random {
     return
   }
   const owner = resolveOwner.processOwnerForLane(name)
+  const put = seatShelf.put(name, path)
   if (!shelved(name, path, kept.history.length)) {
     files.remove(path) catch { }
+    seatShelf.drop(path)
     return
+  }
+  if (put) {
+    seatShelf.release(name)
   }
   toolEconomy.clearToolRosterLatches(owner)
   boundPrefixRecord.forgetOwner(owner)
@@ -325,6 +331,7 @@ function unshelved(name: string): Kept | null uses files {
   const text = files.read(path) catch { "" }
   const turns = json.parse<dialog.Turn[]>(text) catch { crewmateTranscriptReader.conversationIn(crewmateTranscriptReader.crewmateTranscriptFileIn(attached(), name)) }
   files.remove(path) catch { }
+  seatShelf.take(name, path)
   return restored(name, path, turns)
 }
 

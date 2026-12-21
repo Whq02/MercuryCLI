@@ -112,6 +112,17 @@ door function clear(seat: string) {
   caches.delete(seat)
 }
 
+door function cacheOf(seat: string): Cache | null {
+  return caches.get(seat)
+}
+
+door function restore(seat: string, cache: Cache | null) {
+  if (cache == null || caches.has(seat)) {
+    return
+  }
+  caches.set(seat, cache)
+}
+
 door function keys(seat: string): string[] {
   const cache = caches.get(seat)
   return cache == null ? [] : cache.states.keys()

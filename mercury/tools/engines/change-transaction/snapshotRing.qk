@@ -4,7 +4,7 @@ const SNAPSHOT_PER_ENTRY_BYTES = 1048576
 
 type RingEntry = { content: string, path: string, at: int }
 
-growing with snapshotOwners let rings: Map<string, Map<string, RingEntry>> = new Map()
+let rings: Map<string, Map<string, RingEntry>> = new Map()
 
 door function rememberAnchoredSnapshot(owner: string, anchor: string, content: string, path: string, now: int) {
   if (content.length > SNAPSHOT_PER_ENTRY_BYTES) {
@@ -23,6 +23,21 @@ door function rememberAnchoredSnapshot(owner: string, anchor: string, content: s
     entries.delete(oldest)
   }
   rings.set(owner, entries)
+}
+
+door function ringOf(owner: string): Map<string, RingEntry> | null {
+  return rings.get(owner)
+}
+
+door function restore(owner: string, entries: Map<string, RingEntry> | null) {
+  if (entries == null || rings.has(owner)) {
+    return
+  }
+  rings.set(owner, entries)
+}
+
+door function clear(owner: string) {
+  rings.delete(owner)
 }
 
 door function recallAnchoredSnapshot(owner: string, anchor: string): RingEntry | null {

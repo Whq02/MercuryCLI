@@ -1,0 +1,34 @@
+type Shelved = { reads: fileStateCache.Cache | null, snapshots: Map<string, snapshotRing.RingEntry> | null }
+
+function pathOf(turns: string): string {
+  return `${turns}.reads`
+}
+
+function put(seat: string, turns: string): bool uses files {
+  const shelved: Shelved = { reads: fileStateCache.cacheOf(seat), snapshots: snapshotRing.ringOf(seat) }
+  files.write(pathOf(turns), json.stringify(shelved)) catch {
+    return false
+  }
+  return true
+}
+
+function release(seat: string) {
+  fileStateCache.clear(seat)
+  snapshotRing.clear(seat)
+}
+
+function drop(turns: string) uses files {
+  files.remove(pathOf(turns)) catch {}
+}
+
+function take(seat: string, turns: string) uses files {
+  const text = files.read(pathOf(turns)) catch {
+    return
+  }
+  drop(turns)
+  const shelved = json.parse<Shelved>(text) catch {
+    return
+  }
+  fileStateCache.restore(seat, shelved.reads)
+  snapshotRing.restore(seat, shelved.snapshots)
+}
