@@ -62,7 +62,7 @@ if [ ! -x "$quick" ] || [ ! -d "$from" ]; then
         from=compiler
     fi
 fi
-helpers="library/builder.qk library/mercurySources.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk"
+helpers="library/builder.qk library/mercurySources.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk library/reference.qk"
 saved=$d/builder.src
 builder=$d/bin/builder
 same_builder() {

@@ -1,0 +1,546 @@
+type Span = { file: string, line: int, text: string }
+
+type Page = { name: string, spans: Span[], blocks: Span[] }
+
+type Decl = { path: string, type: bool, takes: int, needs: int, muts: bool[] }
+
+type Tree = { decls: Map<string, Decl>, types: Map<string, bool>, rows: Map<string, bool>, read: Map<string, string>, flags: string[] }
+
+type Chunk = { paths: string[], texts: string[] }
+
+type Ask = { tops: Map<string, bool>, texts: string[], host: schema.Target }
+
+type Answer = { namers: string[], given: int[] }
+
+type Dot = { left: string, right: string, end: int }
+
+const PAGES = ["LANGUAGE.md", "LIBRARY.md", "MEMORY.md"]
+const WINDOW = 8
+const PROGRAMS = ["quick", "quickls", "quicksilver", "mercury"]
+const STARTS = ["const", "let", "function", "fn", "type", "failure", "error", "interface", "door", "if", "for", "while", "do", "switch", "match", "try", "return", "fail", "spawn", "await", "arena"]
+
+function report(host: schema.Target): int uses files, screen, clock fails NotFound | Denied {
+  let pages: Page[] = []
+  for (const name of PAGES) {
+    pages.push(page(name))
+  }
+  let spelled: Map<string, bool> = new Map()
+  let written = ""
+  for (const each of pages) {
+    for (const span of each.spans.concat(each.blocks)) {
+      words(span.text, spelled)
+      written += span.text + "\n"
+    }
+  }
+  const tools = mercurySources.compiler()
+  const shelves = mercurySources.listed("library", "").concat(mercurySources.listed("secure", ""))
+  let tree: Tree = { decls: new Map(), types: new Map(), rows: new Map(), read: new Map(), flags: [] }
+  for (const path of tools.concat(shelves)) {
+    declared(path, files.read(path), host, tree)
+  }
+  let found: string[] = []
+  let texts: Span[] = []
+  examples(pages, host, texts, found)
+  let stems: Map<string, string> = new Map()
+  for (const path of shelves) {
+    stems.set(inputs.stem(path), path)
+    if (!written.includes(path + "\n")) {
+      found.push(`LIBRARY.md lacks ${path}`)
+    }
+  }
+  const answer = asked(tree, texts, host)
+  names(pages, stems, tree, answer.namers, found)
+  spellings(tree, spelled, written, found)
+  for (let i = 0; i < texts.length; i += 1) {
+    if (!answer.given.includes(i)) {
+      found.push(`${texts[i].file}:${texts[i].line}: no text of the tree reads: ${texts[i].text}`)
+    }
+  }
+  for (const line of found) {
+    screen.print(line)
+  }
+  return 0
+}
+
+function page(name: string): Page uses files fails NotFound | Denied {
+  const lines = files.read(name).split("\n")
+  let spans: Span[] = []
+  let blocks: Span[] = []
+  let open = -1
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i].startsWith("```")) {
+      if (open >= 0) {
+        blocks.push({ file: name, line: open + 2, text: lines.slice(open + 1, i).join("\n") + "\n" })
+        open = -1
+      } else {
+        open = i
+      }
+    } else if (open < 0) {
+      inline(name, i + 1, lines[i], spans)
+    }
+  }
+  return { name, spans, blocks }
+}
+
+function inline(file: string, line: int, text: string, mut spans: Span[]) {
+  let at = text.indexOf("`")
+  while (at >= 0) {
+    let open = at
+    while (open < text.length && text[open] == "`") {
+      open += 1
+    }
+    const mark = text.slice(at, open)
+    let close = text.indexOf(mark, open)
+    while (close >= 0 && close + mark.length < text.length && text[close + mark.length] == "`") {
+      let past = close
+      while (past < text.length && text[past] == "`") {
+        past += 1
+      }
+      close = text.indexOf(mark, past)
+    }
+    if (close < 0) {
+      return
+    }
+    const body = text.slice(open, close)
+    const padded = mark.length > 1 && body.length > 1 && body.startsWith(" ") && body.endsWith(" ")
+    spans.push({ file, line, text: padded ? body.slice(1, body.length - 1) : body })
+    at = text.indexOf("`", close + mark.length)
+  }
+}
+
+function wordy(c: int): bool {
+  return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95
+}
+
+function capital(word: string): bool {
+  return word.charCodeAt(0) >= 65 && word.charCodeAt(0) <= 90
+}
+
+function plain(word: string): bool {
+  if (word.length == 0 || (word.charCodeAt(0) >= 48 && word.charCodeAt(0) <= 57)) {
+    return false
+  }
+  for (let i = 0; i < word.length; i += 1) {
+    if (!wordy(word.charCodeAt(i))) {
+      return false
+    }
+  }
+  return true
+}
+
+function words(text: string, mut found: Map<string, bool>) {
+  let i = 0
+  while (i < text.length) {
+    let end = i
+    while (end < text.length && wordy(text.charCodeAt(end))) {
+      end += 1
+    }
+    if (end > i) {
+      found.set(text.slice(i, end), true)
+    }
+    i = end + 1
+  }
+}
+
+function dots(text: string): Dot[] {
+  let found: Dot[] = []
+  let at = text.indexOf(".")
+  while (at >= 0) {
+    let from = at
+    while (from > 0 && wordy(text.charCodeAt(from - 1))) {
+      from -= 1
+    }
+    let end = at + 1
+    while (end < text.length && wordy(text.charCodeAt(end))) {
+      end += 1
+    }
+    if (end > at + 1 && (from == 0 || text[from - 1] != ".")) {
+      found.push({ left: text.slice(from, at), right: text.slice(at + 1, end), end })
+    }
+    at = text.indexOf(".", end)
+  }
+  return found
+}
+
+function lexed(path: string, text: string, host: schema.Target): schema.Tree {
+  let tree = schema.empty([{ name: inputs.stem(path), path, text, supplied: true }], host)
+  lexer.begin(tree, 0)
+  lexer.ensure(tree, text.length)
+  return tree
+}
+
+function declared(path: string, text: string, host: schema.Target, mut found: Tree) {
+  const stem = inputs.stem(path)
+  const tree = lexed(path, text, host)
+  const refuses = path.startsWith("compiler/") && text.includes("diag.")
+  let depth = 0
+  for (let i = 0; i + 1 < tree.ready; i += 1) {
+    const word = syntax.at(tree, i)
+    const kind = (tree.tokens[i] >> 24) & 7
+    const next = syntax.at(tree, i + 1)
+    if (kind == tokenkind.PUNCT) {
+      depth += word == "{" || word == "(" || word == "[" ? 1 : word == "}" || word == ")" || word == "]" ? -1 : 0
+    }
+    if (kind == tokenkind.STRING) {
+      const before = i > 0 ? syntax.at(tree, i - 1) : ""
+      if (path == "compiler/main.qk" && word.startsWith("--")) {
+        found.flags.push(word)
+      } else if (refuses && plain(word) && !found.read.has(word) && (before == "==" || before == "!=" || before == "case" || next == "==" || next == "!=")) {
+        found.read.set(word, path)
+      } else if (path.startsWith("compiler/") && word.includes("): ") && word.charCodeAt(0) >= 48 && word.charCodeAt(0) <= 57) {
+        const row = layout.read(word)
+        const parts = row.name.split(".")
+        found.rows.set(`${parts[0]}.${parts[1]}`, true)
+        const also = word.indexOf(" also ")
+        if (also >= 0) {
+          found.rows.set(word.slice(also + 6), true)
+        }
+      }
+    }
+    const names = kind == tokenkind.ID && depth == 0 && ((tree.tokens[i + 1] >> 24) & 7) == tokenkind.ID
+    if (names && (word == "type" || word == "failure" || word == "error" || word == "interface")) {
+      found.decls.set(`${stem}.${next}`, { path, type: true, takes: 0, needs: 0, muts: [] })
+      found.types.set(next, true)
+    } else if (names && (word == "const" || word == "let")) {
+      found.decls.set(`${stem}.${next}`, { path, type: false, takes: -1, needs: -1, muts: [] })
+    } else if (names && (word == "function" || word == "fn")) {
+      found.decls.set(`${stem}.${next}`, taken(tree, i + 2, path))
+    }
+  }
+}
+
+function taken(tree: schema.Tree, from: int, path: string): Decl {
+  let i = from
+  while (i < tree.ready && syntax.at(tree, i) != "(") {
+    i += 1
+  }
+  let muts: bool[] = []
+  let needs = 0
+  let depth = 0
+  let fresh = true
+  let open = true
+  i += 1
+  while (i < tree.ready && depth >= 0) {
+    const word = syntax.at(tree, i)
+    const punct = ((tree.tokens[i] >> 24) & 7) == tokenkind.PUNCT
+    if (punct && (word == "(" || word == "[" || word == "{" || word == "<")) {
+      depth += 1
+    } else if (punct && (word == ")" || word == "]" || word == "}" || word == ">")) {
+      depth -= 1
+    } else if (punct && word == "," && depth == 0) {
+      fresh = true
+    } else if (fresh) {
+      muts.push(word == "mut")
+      needs += open ? 1 : 0
+      fresh = false
+    } else if (punct && depth == 0 && (word == "?" || word == "=") && open) {
+      needs -= 1
+      open = false
+    }
+    i += 1
+  }
+  return { path, type: false, takes: muts.length, needs, muts }
+}
+
+function arguments(text: string, from: int): string[] {
+  let found: string[] = []
+  let depth = 0
+  let start = from
+  let quote = ""
+  for (let i = from; i < text.length; i += 1) {
+    const c = text[i]
+    if (quote != "") {
+      quote = c == quote && text[i - 1] != "\\" ? "" : quote
+    } else if (c == "\"" || c == "'" || c == "`") {
+      quote = c
+    } else if (c == "(" || c == "[" || c == "{") {
+      depth += 1
+    } else if (c == ")" || c == "]" || c == "}") {
+      depth -= 1
+      if (depth < 0) {
+        if (text.slice(start, i).trim() != "") {
+          found.push(text.slice(start, i).trim())
+        }
+        return found
+      }
+    } else if (c == "," && depth == 0) {
+      found.push(text.slice(start, i).trim())
+      start = i + 1
+    }
+  }
+  return found
+}
+
+function asked(tree: Tree, texts: Span[], host: schema.Target): Answer uses files fails NotFound | Denied {
+  let ask: Ask = { tops: new Map(), texts: [], host }
+  for (const [key, decl] of tree.decls) {
+    if (!decl.path.startsWith("compiler/")) {
+      ask.tops.set(key, true)
+    }
+  }
+  for (const span of texts) {
+    let longest = ""
+    for (const part of span.text.split("…")) {
+      longest = part.length > longest.length ? part.trim() : longest
+    }
+    ask.texts.push(longest)
+  }
+  let all: string[] = []
+  for (const folder of ["compiler", "editor", "library", "mercury", "quicksilver", "secure"]) {
+    mercurySources.walk(folder, all)
+  }
+  let chunks: Chunk[] = []
+  let chunk: Chunk = { paths: [], texts: [] }
+  let weight = 0
+  for (const path of all) {
+    const text = files.read(path)
+    chunk.paths.push(path)
+    chunk.texts.push(text)
+    weight += text.length
+    if (weight >= 1048576) {
+      chunks.push(chunk)
+      chunk = { paths: [], texts: [] }
+      weight = 0
+    }
+  }
+  chunks.push(chunk)
+  let answers: Answer[] = []
+  for (const each of chunks) {
+    answers.push(arena answered(ask, each))
+  }
+  let whole: Answer = { namers: [], given: [] }
+  for (const each of answers) {
+    whole.namers.push(...each.namers)
+    whole.given.push(...each.given)
+  }
+  return whole
+}
+
+function answered(ask: Ask, chunk: Chunk): Answer {
+  let found: Answer = { namers: [], given: [] }
+  let seen: Map<string, bool> = new Map()
+  for (let f = 0; f < chunk.texts.length; f += 1) {
+    const text = chunk.texts[f]
+    const own = inputs.stem(chunk.paths[f]) + "."
+    for (const dot of dots(text)) {
+      const key = `${dot.left}.${dot.right}`
+      if (ask.tops.has(key) && !seen.has(key) && !key.startsWith(own)) {
+        seen.set(key, true)
+        found.namers.push(key, chunk.paths[f])
+      }
+    }
+    const tree = lexed(chunk.paths[f], text, ask.host)
+    let early: string[] = []
+    let late: string[] = []
+    let line = 0
+    let end = text.indexOf("\n")
+    for (let i = 0; i < tree.ready; i += 1) {
+      const kind = (tree.tokens[i] >> 24) & 7
+      while (end >= 0 && (tree.tokens[i] >> 27) > end) {
+        line += 1
+        end = text.indexOf("\n", end + 1)
+        if (line % WINDOW == 0) {
+          covered(ask.texts, early.concat(late), found.given)
+          early = late
+          late = []
+        }
+      }
+      if (kind == tokenkind.STRING || kind == tokenkind.HEAD || kind == tokenkind.MIDDLE || kind == tokenkind.TAIL) {
+        late.push(syntax.at(tree, i).trim())
+      }
+    }
+    covered(ask.texts, early.concat(late), found.given)
+  }
+  return found
+}
+
+function covered(texts: string[], pieces: string[], mut given: int[]) {
+  for (let t = 0; t < texts.length; t += 1) {
+    const text = texts[t]
+    if (given.includes(t) || !pieces.some(piece => piece.length >= 8 && (text.includes(piece) || piece.includes(text)))) {
+      continue
+    }
+    let marks = repeat(false, text.length)
+    let count = pieces.some(piece => piece.includes(text)) ? text.length : 0
+    for (const piece of pieces) {
+      let at = piece.length < 3 ? -1 : text.indexOf(piece)
+      while (at >= 0) {
+        for (let k = at; k < at + piece.length; k += 1) {
+          count += marks[k] ? 0 : 1
+          marks[k] = true
+        }
+        at = text.indexOf(piece, at + piece.length)
+      }
+    }
+    if (count * 5 >= text.length * 2) {
+      given.push(t)
+    }
+  }
+}
+
+function names(pages: Page[], stems: Map<string, string>, tree: Tree, namers: string[], mut found: string[]) {
+  const table = doortable.table()
+  const homes = inputs.catalogue().filter(name => !name.startsWith("rt_"))
+  let listed: Map<string, bool> = new Map()
+  for (const each of pages) {
+    for (const span of each.spans) {
+      for (const dot of dots(span.text)) {
+        const call = dot.end < span.text.length && span.text[dot.end] == "("
+        if (dot.left == "") {
+          if (call && span.text.startsWith(".") && !tree.read.has(dot.right) && !tree.decls.has(`spelt.${dot.right}`)) {
+            found.push(`${span.file}:${span.line}: .${dot.right} is not in the compiler`)
+          }
+          continue
+        }
+        const key = `${dot.left}.${dot.right}`
+        listed.set(key, true)
+        const shelf = stems.get(dot.left)
+        const door = table.spaces.has(dot.left)
+        const carried = homes.includes(dot.left.toLowerCase()) ? tree.decls.get(`${dot.left.toLowerCase()}.${dot.right}`) : null
+        const spoken = door || homes.includes(dot.left.toLowerCase()) || (capital(dot.left) && tree.read.has(dot.left))
+        if ((shelf == null && !spoken) || !(call || capital(dot.right))) {
+          continue
+        }
+        const decl = tree.decls.get(key) ?? carried
+        if (decl == null) {
+          const lent = spoken && (tree.rows.has(key) || tree.read.has(dot.right) || (door && capital(dot.right) && tree.types.has(dot.right)))
+          if (!lent) {
+            found.push(`${span.file}:${span.line}: ${key} is not in ${shelf ?? "the compiler"}`)
+          }
+          continue
+        }
+        if (!call || decl.type || decl.takes < 0 || tree.rows.has(key) || tree.read.has(dot.right)) {
+          continue
+        }
+        const given = arguments(span.text, dot.end + 1)
+        if (given.length < decl.needs || given.length > decl.takes) {
+          found.push(`${span.file}:${span.line}: ${key} is written with ${given.length} arguments: ${decl.path} takes ${decl.needs == decl.takes ? `${decl.takes}` : `${decl.needs} to ${decl.takes}`}`)
+          continue
+        }
+        for (let i = 0; i < given.length; i += 1) {
+          const marked = given[i].startsWith("mut ")
+          if (marked != decl.muts[i] && (marked || plain(given[i]))) {
+            found.push(`${span.file}:${span.line}: ${key} is written ${marked ? "with" : "without"} mut before ${marked ? given[i].slice(4) : given[i]}: ${decl.path} declares it ${decl.muts[i] ? "with" : "without"}`)
+          }
+        }
+      }
+    }
+  }
+  let first: Map<string, string> = new Map()
+  for (let i = 0; i < namers.length; i += 2) {
+    if (!first.has(namers[i]) || namers[i + 1] < first[namers[i]]) {
+      first.set(namers[i], namers[i + 1])
+    }
+  }
+  for (const [key, decl] of tree.decls) {
+    const user = first.get(key)
+    if (user == null || listed.has(key)) {
+      continue
+    }
+    found.push(`LIBRARY.md lacks ${key}: ${decl.path} declares it and ${user} names it`)
+  }
+  for (const key of tree.rows.keys()) {
+    if (!listed.has(key)) {
+      found.push(`LIBRARY.md lacks ${key}: the compiler's door table has it`)
+    }
+  }
+}
+
+function spellings(tree: Tree, spelled: Map<string, bool>, written: string, mut found: string[]) {
+  for (const sign of lex.SPELLINGS.split(" ")) {
+    if (plain(sign) ? !spelled.has(sign) : !written.includes(sign)) {
+      found.push(`LANGUAGE.md lacks ${sign}: compiler/lex.qk has it`)
+    }
+  }
+  for (const [word, path] of tree.read) {
+    if (!spelled.has(word)) {
+      found.push(`LANGUAGE.md lacks ${word}: ${path} reads it`)
+    }
+  }
+  for (const flag of tree.flags) {
+    if (!written.includes(flag)) {
+      found.push(`LANGUAGE.md lacks ${flag}: compiler/main.qk reads it`)
+    }
+  }
+}
+
+function examples(pages: Page[], host: schema.Target, mut texts: Span[], mut found: string[]) uses files, clock fails NotFound | Denied {
+  const runtime = files.catalog()
+  for (const each of pages) {
+    for (const block of each.blocks) {
+      const path = `${inputs.stem(each.name)}${block.line}.qk`
+      if (!reads(block.text, host)) {
+        for (const line of block.text.split("\n")) {
+          if (prose(line)) {
+            texts.push({ file: block.file, line: block.line, text: line })
+          }
+        }
+        continue
+      }
+      let given: Map<string, string> = new Map()
+      given.set(path, block.text)
+      const built = build.program([path], given, host, runtime, true, false, true, false, times.start(false))
+      for (const refusal of built.error.split("\n")) {
+        if (refusal != "") {
+          found.push(`${block.file}:${block.line}: does not build: ${refusal}`)
+        }
+      }
+    }
+    for (const span of each.spans) {
+      const parts = span.text.split(" ")
+      if (plain(span.text) || parts.every(part => lex.SPELLINGS.split(" ").includes(part))) {
+        continue
+      }
+      const code = shaped(span.text, host)
+      if (STARTS.includes(parts[0]) && !code) {
+        found.push(`${span.file}:${span.line}: does not read: ${span.text}`)
+      } else if (!code && !PROGRAMS.includes(parts[0]) && prose(span.text)) {
+        texts.push(span)
+      }
+    }
+  }
+}
+
+function shaped(span: string, host: schema.Target): bool {
+  const text = span.split("{ ... }").join("{ }").split("{ … }").join("{ }").split("…").join("elided").split("(mut ").join("(").split(", mut ").join(", ")
+  const inside = [text, `${text} { }`, `${text}\nreturn`, `x = ${text}`, `x = ${text} { }`, `for (;;) {\n${text}\n}`, `switch (x) {\n${text}\n}`, `try { } ${text}`, `try { } ${text} { }`]
+  let forms = [text, `${text} { }`, `type P = ${text}`, `function p(${text}) { }`, `function p() ${text} { }`, `function p()\n${text}\n{\n}`]
+  for (const body of inside) {
+    forms.push(`function p() {\n${body}\n}`)
+  }
+  return forms.some(form => reads(form, host))
+}
+
+function reads(text: string, host: schema.Target): bool {
+  let tree = schema.empty([{ name: "p", path: "p.qk", text, supplied: true }], host)
+  let table = bindings.empty()
+  lexer.begin(tree, 0)
+  if (tree.error == "") {
+    declparse.file(tree, table, 0)
+  }
+  lexer.finish(tree)
+  return tree.error == "" && tree.slips.length == 0
+}
+
+function prose(text: string): bool {
+  const parts = text.split(" ")
+  let lower = 0
+  for (const part of parts) {
+    let end = part.length
+    while (end > 0 && ",.:;".includes(part[end - 1])) {
+      end -= 1
+    }
+    let small = end > 1
+    let large = 0
+    for (let i = 0; i < end; i += 1) {
+      const c = part.charCodeAt(i)
+      small = small && c >= 97 && c <= 122
+      large = c >= 65 && c <= 90 ? large + 1 : 0
+      if (large == 3) {
+        return false
+      }
+    }
+    lower += small ? 1 : 0
+  }
+  return lower >= 3 && lower * 2 >= parts.length
+}
