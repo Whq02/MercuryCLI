@@ -84,16 +84,23 @@ function readSaved(path: string): Snapshot | null uses files {
 
 function extend(path: string, start: int, end: int, mut fold: transcriptsFold.FoldState, mut rows: daemonTranscript.FactsState | null): int uses files, clock fails json.BadJson | json.Mismatch {
   let at = start
-  let rest = ""
+  let line: string[] = []
+  let held = 0
   while (at < end) {
     if (at > start) clock.sleep(0)
     const bytes = files.part(path, at, min(FOLD_SLICE, end - at))
     if (bytes.length == 0) return -1
     at += bytes.length
-    rest += bytes
-    const next = rest.lastIndexOf("\n") + 1
-    if (next == 0) continue
-    const chunk = transcriptDecode.decodeTranscriptBuffer(rest.slice(0, next))
+    const next = bytes.lastIndexOf("\n") + 1
+    if (next == 0) {
+      line.push(bytes)
+      held += bytes.length
+      continue
+    }
+    line.push(bytes.slice(0, next))
+    const chunk = transcriptDecode.decodeTranscriptBuffer(line.join(""))
+    line = [bytes.slice(next)]
+    held = bytes.length - next
     if (chunk.refusal != "" || chunk.invalid.length > 0 || chunk.malformed.length > 0) rows = null
     for (const entry of chunk.entries) {
       transcriptsFold.step(fold, entry)
@@ -102,9 +109,8 @@ function extend(path: string, start: int, end: int, mut fold: transcriptsFold.Fo
       }
       daemonTranscript.factsStep(rows, entry)
     }
-    rest = rest.slice(next)
   }
-  return at - rest.length
+  return at - held
 }
 
 function read(path: string, restore: bool): View | null uses files, clock {
