@@ -1462,7 +1462,7 @@ function composeBootMenuClassic(core: Core, cols: int, rowsAvail: int, m: BootMe
     listLines.push("  " + paint(core, AMBERC) + "\u{25b2} " + warn + R)
   }
   const override = m.detailOverride
-  const noticeText = m.detailOverrideWhole ?? (override != null && m.detailOverrideConfirms ? override.filter(s => s != "").join(" ") : m.noticeLine ?? "")
+  const noticeText = m.detailOverrideWhole ?? (override != null && m.detailOverrideConfirms ? override.filter(s => s != "").join("\n") : m.noticeLine ?? "")
   const noticeW = max(20, cols - 4)
   const overList = m.detailOverrideOverList
   const searchRows = m.search != null ? 1 : 0
