@@ -137,7 +137,7 @@ function hovered(line: string, f: Face, index: int): string {
   return line.slice(0, at) + splashCore.rgbFg(f.info) + line.slice(at + from.length)
 }
 
-function paint(mut f: Face, now: int) uses screen, files, shell {
+function paint(mut f: Face, now: int) uses screen, files, shell, clock {
   const columns = screen.columns()
   const rows = screen.rows()
   if (columns < 1 || rows < 1) {
@@ -190,7 +190,7 @@ function paint(mut f: Face, now: int) uses screen, files, shell {
   const next = compositor.frame(read.rows, columns, rows, -1, 0, f.ground, f.depth)
   const changed = compositor.draw(f.previous, next)
   if (changed != "") {
-    screen.write(changed)
+    drawPace.write(changed)
   }
   f.previous = next
 }
@@ -635,7 +635,12 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
     const ahead = keyCarry.take()
     const wait = ahead.length > 0 ? 0 : f.reader.pending != "" || DefaultPicker.reads(f.picker) ? HELD : shimmering ? motionGovernor.frameWait(now - f.began, greetingShimmer.SHIMMER_TICK_MS) : f.exitUntil > now ? min(IDLE, f.exitUntil - now + 1) : IDLE
     ownedDaemon.pokeChanges()
-    const bytes = screen.keys(wait)
+    const read = screen.keys(drawPace.listening(wait))
+    const heard = drawPace.heard(read)
+    if (heard.own) {
+      continue
+    }
+    const bytes = heard.bytes
     if (bytes == null) {
       f.landing = { kind: "quit", record: "", dir: "" }
       break

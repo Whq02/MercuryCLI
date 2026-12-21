@@ -27,7 +27,7 @@ function present(draw: Draw, now: int) uses screen, clock {
   const patches = draw.changedRows
   const whole = draw.full
   if (changed != "") {
-    screen.write(changed)
+    drawPace.write(changed)
   }
   const written = clock.ticks()
   motionGovernor.noteFrameCost((written - began) / 1000000, (written - diffed) / 1000000)

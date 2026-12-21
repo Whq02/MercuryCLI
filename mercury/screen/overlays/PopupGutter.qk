@@ -59,6 +59,10 @@ door function placedNow(): PopupGeometry | null {
   return placed
 }
 
+door function held(): bool {
+  return drag.on
+}
+
 door function settled(at: PopupGeometry): PopupGeometry {
   home = at
   if (room.columns <= 0 || room.rows <= 0) {

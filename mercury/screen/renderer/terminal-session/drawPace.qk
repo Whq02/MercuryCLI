@@ -1,0 +1,73 @@
+type Heard = { bytes: string | null, own: bool }
+
+const ASK = "\x1b[c"
+const REPLY = regex.compile("\\x1b\\[\\?[\\d;]*c", "")
+const DRAW_US = 33333
+const BEGUN_US = 37000
+const SPARE_US = 1500
+const MET_US = 3000
+const AGAIN_US = 4000
+const WAITED_US = 200
+
+type Pace = { asked: int, armed: int, again: int, crossing: int, listening: int, until: int, cut: int, heard: int }
+
+let pace: Pace = { asked: 0, armed: 0, again: 0, crossing: 1000, listening: 0, until: 0, cut: 0, heard: 0 }
+
+door function write(frame: string) uses screen, clock {
+  if (pace.armed == 0) {
+    screen.write(frame)
+    return
+  }
+  const begun = pace.armed + BEGUN_US
+  let now = clock.ticks() / 1000
+  if (now < begun && now > pace.armed + DRAW_US - SPARE_US - pace.crossing) {
+    clock.sleep((begun - now + 999) / 1000)
+    now = clock.ticks() / 1000
+  }
+  if (now < begun) {
+    screen.write(frame)
+    pace.crossing = (pace.crossing * 3 + clock.ticks() / 1000 - now) / 4
+    return
+  }
+  const held = PopupGutter.held()
+  screen.write(held ? ASK + frame : frame)
+  pace = { ...pace, asked: held ? now : 0, armed: 0 }
+}
+
+door function listening(most: int): int uses screen, shell {
+  const now = clock.ticks() / 1000
+  pace = { ...pace, listening: now, until: now + most * 1000, cut: 0 }
+  if (pace.armed != 0 && now >= pace.armed + BEGUN_US) {
+    pace.armed = 0
+  }
+  if (pace.armed == 0 && pace.asked == 0) {
+    if (!PopupGutter.held() || shell.env("TERM_PROGRAM") != "Apple_Terminal") {
+      return most
+    }
+    if (now >= pace.again) {
+      screen.write(ASK)
+      pace.asked = now
+    }
+  }
+  const cut = pace.armed != 0 ? pace.armed + BEGUN_US : pace.again
+  if (pace.asked != 0 || cut >= pace.until) {
+    return most
+  }
+  pace.cut = cut
+  return (cut - now + 999) / 1000
+}
+
+door function heard(bytes: string | null): Heard {
+  const now = clock.ticks() / 1000
+  const before = pace.heard
+  pace.heard = now
+  const early = now < pace.until
+  const reply = bytes == null || pace.asked == 0 ? null : regex.find(REPLY, bytes, 0)
+  if (bytes == null || reply == null) {
+    return { bytes, own: early && bytes == "" && pace.cut != 0 && now >= pace.cut }
+  }
+  const at = now - pace.listening > WAITED_US ? now : max(pace.asked, before)
+  pace = { ...pace, asked: 0, armed: at - pace.asked >= MET_US ? at : 0, again: now + AGAIN_US }
+  const rest = bytes.slice(0, reply.start) + bytes.slice(reply.end)
+  return { bytes: rest, own: early && rest == "" }
+}
