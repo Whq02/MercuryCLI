@@ -1,6 +1,15 @@
 #!/bin/sh
 set -eu
 case $0 in */*) cd "${0%/*}" ;; esac
+case $(uname -sm) in
+    'Linux x86_64') loader=/lib64/ld-linux-x86-64.so.2 ;;
+    'Linux aarch64') loader=/lib/ld-linux-aarch64.so.1 ;;
+    *) loader=/ ;;
+esac
+if [ ! -e "$loader" ]; then
+    echo 'Mercury needs the GNU C library (glibc). This Linux system does not have it.' >&2
+    exit 1
+fi
 d=.mercury
 mkdir -p "$d/bin"
 
