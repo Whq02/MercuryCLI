@@ -193,16 +193,11 @@ function writePage(sessionId: string, d: PromptDraft) uses files {
     }
     next.delete(sessionId)
   } else {
+    next.delete(sessionId)
     next.set(sessionId, draftValue(boundDraft(d)))
-    let ranked: [string, int][] = []
-    for (const [key, value] of next) {
-      if (key != "_v") {
-        ranked.push([key, number(value, "savedAt") ?? 0])
-      }
-    }
-    const order = ranked.sorted((a, b) => b[1] - a[1])
-    for (let i = MAX_DRAFTS; i < order.length; i += 1) {
-      next.delete(order[i][0])
+    const order = [...next.keys()].filter(key => key != "_v")
+    for (const key of order.slice(0, max(0, order.length - MAX_DRAFTS))) {
+      next.delete(key)
     }
   }
   next.set("_v", 1)
