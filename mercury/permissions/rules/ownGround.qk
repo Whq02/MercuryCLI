@@ -13,6 +13,20 @@ door function keepLedger(path: string, paths: string[]) {
   ledgers.set(path, paths)
 }
 
+door function ledgerGrew(path: string, resolved: string[]): string[] {
+  let kept = ledgers.get(path) ?? []
+  let added: string[] = []
+  for (const each of resolved) {
+    if (each == "/" || kept.includes(each)) {
+      continue
+    }
+    kept.push(each)
+    added.push(each)
+  }
+  ledgers.set(path, kept)
+  return added
+}
+
 function canonical(path: string, cwd: string): string uses files, shell {
   const system = filesPath.style()
   const absolute = paths.isAbsolute(system, path) ? path : paths.join(system, cwd, path)
@@ -47,21 +61,16 @@ function recordCreatedPaths(created: string[], cwd: string) uses files, shell, r
   if (created.length == 0) {
     return
   }
-  let store = ledger()
-  let added: string[] = []
+  ledger()
+  let resolved: string[] = []
   for (const path of created) {
-    const resolved = canonical(path, cwd)
-    if (resolved == "/" || store.includes(resolved)) {
-      continue
-    }
-    store.push(resolved)
-    added.push(resolved)
+    resolved.push(canonical(path, cwd))
   }
+  const file = ledgerPath()
+  const added = ledgerGrew(file, resolved)
   if (added.length == 0) {
     return
   }
-  const file = ledgerPath()
-  keepLedger(file, store)
   folders.make(paths.dirname(filesPath.style(), file)) catch {}
   try {
     files.append(file, added.map(path => `${path}\n`).join(""))

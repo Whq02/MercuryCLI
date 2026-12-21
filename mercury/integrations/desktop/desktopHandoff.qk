@@ -16,6 +16,13 @@ door function keep(value: Monitor | null) {
   posting = false
 }
 
+door function sampleSeen(meter: Monitor, sample: int) {
+  const now = active
+  if (now != null && now.system == meter.system && now.device == meter.device && now.property == meter.property) {
+    active = { ...now, sample }
+  }
+}
+
 door function busy(): bool {
   return posting
 }
@@ -205,7 +212,7 @@ function check(): bool uses files, shell, clock {
   const since = desktopClaim.claimState().claimedSince
   if (since != null) {
     if (pilotSignal.owns(sample, exact)) {
-      keep({ ...meter, sample })
+      sampleSeen(meter, sample)
       return false
     }
     clock.sleep(desktopTransport.INTERRUPT_MS)
@@ -214,7 +221,7 @@ function check(): bool uses files, shell, clock {
     }
     const latest = pilotSignal.owns(sample, exact) ? sample : reading(meter) ?? sample
     if (pilotSignal.owns(latest, exact)) {
-      keep({ ...meter, sample: latest })
+      sampleSeen(meter, latest)
       return false
     }
   }

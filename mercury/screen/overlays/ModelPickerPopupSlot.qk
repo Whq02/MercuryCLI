@@ -18,10 +18,11 @@ function modelPickerPopupGeometry(host: PopupGutter.PopupBounds, terminalRows: i
 type Raised = { rows: string[], popup: PopupGutter.PopupGeometry }
 
 function ModelPickerPopupSlot(under: string[], host: PopupGutter.PopupBounds, terminalRows: int, tokens: mercuryTokens.Tokens): Raised | null uses files, shell {
-  const placed = modelPickerPopupGeometry(host, terminalRows, mercuryModel.centred())
-  const drawn = mercuryModel.drawn({ rows: placed.rows, columns: host.columns, width: placed.width }, tokens)
+  const sized = modelPickerPopupGeometry(host, terminalRows, mercuryModel.centred())
+  const drawn = mercuryModel.drawn({ rows: sized.rows, columns: host.columns, width: sized.width }, tokens)
   if (drawn == null) {
     return null
   }
+  const placed = modelPickerPopupGeometry(host, terminalRows, mercuryModel.centred())
   return { rows: PopupGutter.PopupGutter(under, drawn.rows, placed), popup: PopupGutter.shown(drawn.rows, placed) }
 }

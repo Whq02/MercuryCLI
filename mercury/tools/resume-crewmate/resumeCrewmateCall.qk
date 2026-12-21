@@ -279,8 +279,9 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     return answer(use, false, unresumed(named, ended, crewResultWords.PAUSE_IN_FORCE, false))
   }
   const directory = continuationNote.directoryFactsOf(name, agent)
-  if (directory.cwdFallback == "parent-checkout") {
-    crew.admit({ ...agent, worktreePath: "", worktreeBranch: "", gitRoot: "" })
+  const current = crew.agentNamed(name)
+  if (directory.cwdFallback == "parent-checkout" && current != null) {
+    crew.admit({ ...current, worktreePath: "", worktreeBranch: "", gitRoot: "" })
   }
   const directoryNote = continuationNote.continuationDirectoryNote(directory, filesCwd.getCwd(""))
   crew.revive(name)

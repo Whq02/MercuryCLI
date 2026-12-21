@@ -22,6 +22,13 @@ door function clearTrees() {
   }
 }
 
+door function epochMoved(counter: int, epoch: int) {
+  if (current != null && current.counter == counter) {
+    current.epoch = epoch
+    current.trees = new Map()
+  }
+}
+
 door function addTree(key: string, tree: nativeHost.HostTree, epoch: int) {
   if (current != null && current.epoch == epoch) {
     current.trees.set(key, tree)
@@ -221,7 +228,7 @@ function changed(pid: int, timeout: int): bool | null uses files, shell, clock, 
     pump(delay) catch { return null }
     const epoch = count(prior.counter)
     if (epoch != prior.epoch) {
-      store({ ...prior, epoch, trees: new Map() })
+      epochMoved(prior.counter, epoch)
       return true
     }
     const left = end - clock.now()

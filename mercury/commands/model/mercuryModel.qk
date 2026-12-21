@@ -159,6 +159,14 @@ door function confirming(confirm: Confirm | null) {
   }
 }
 
+door function replanned(plan: modelTransition.TransitionPlan, usability: providerUsability.ProviderUsability) {
+  const current = held?.confirm
+  if (held != null && current != null) {
+    held.confirm = { ...current, plan, refreshed: true, usability }
+    held.answer = ""
+  }
+}
+
 function centredSetting(): bool uses files, shell {
   const stated = wirecore.at(wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "modelPicker"), "centred")
   return !(stated != null && stated.kind == "bool" && !stated.bool)
@@ -501,7 +509,7 @@ function confirmed(now: Held, confirm: Confirm, mut chatting: chat.Chatting): pr
   const verdict = transitionPreview.reconfirmTransitionPlan(confirm.plan, history(chatting), clock.now())
   const fresh = verdict.freshPlan
   if (!verdict.ok && fresh != null) {
-    confirming({ ...confirm, plan: fresh, refreshed: true, usability: providerUsability.usabilityForRoute(fresh.targetRoute) })
+    replanned(fresh, providerUsability.usabilityForRoute(fresh.targetRoute))
     return "done"
   }
   confirming(null)

@@ -262,10 +262,10 @@ function judgeMission(sessionId: string, setAt: int, selector: string, history: 
   const evidence = gatherGoalEvidence(history, mission)
   const verdict = goalJudge.judgeGoal(selector, mission.goal, evidence)
   const still = getActiveMission(sessionId)
-  if (still == null || still.setAt != setAt) {
+  if (still == null || still.setAt != setAt || still.met || still.paused != null) {
     return { hold: false, words: "", note: null }
   }
-  mission = { ...mission, verdict, iterations: mission.iterations + 1 }
+  mission = { ...still, verdict, iterations: still.iterations + 1 }
   if (verdict.kind == "met") {
     const outcome: missionCard.MissionOutcome = { reason: verdict.reason, metAt: dates.iso(clock.now()), turns: mission.iterations }
     mission = { ...mission, met: true, closed: "met", outcome, lastReason: `met \u{2014} ${verdict.reason}` }

@@ -31,8 +31,8 @@ function refresh(now: int): bool uses files, shell, network, clock, random, scre
   if (!chat.popupOpen(VIEW)) {
     return false
   }
-  const model = kept()
   const rows = sampleFacts.sampleRowsOf(processState.getSessionId())
+  const model = kept()
   if (rows == model.rows && now - model.ticked < NOW_TICK_MS) {
     return false
   }
