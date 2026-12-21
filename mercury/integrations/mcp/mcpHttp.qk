@@ -36,10 +36,9 @@ function serverHeaders(name: string, config: mcpServerRecords.ServerConfig): Map
   let env = subprocessEnv.subprocessEnv("own", false)
   env.set("MERCURY_MCP_SERVER_NAME", name)
   env.set("MERCURY_MCP_SERVER_URL", config.url)
-  const argv = files.system() == "windows" ? ["cmd.exe", "/d", "/s", "/c", helper] : ["/bin/sh", "-c", helper]
   let cause = ""
   try {
-    const run = shell.run(argv, { cwd: filesCwd.getCwd(""), timeout: HELPER_TIMEOUT_MS, env, secrets: subprocessEnv.handedOnSecrets("own", false) })
+    const run = shell.run(helper, { cwd: filesCwd.getCwd(""), timeout: HELPER_TIMEOUT_MS, env, secrets: subprocessEnv.handedOnSecrets("own", false) })
     if (run.code != 0) {
       cause = `exited with code ${run.code}${run.stderr != "" ? ` (${run.stderr.trim()})` : ""}`
     } else if (run.stdout.trim() == "") {

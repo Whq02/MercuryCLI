@@ -200,20 +200,9 @@ function shellQuote(word: string): string {
 
 function stdioLine(config: mcpServerRecords.ServerConfig): string uses files, shell {
   const prefix = flagRegistry.flagEnv("MERCURY_SHELL_PREFIX")
-  let words: string[] = []
-  if (prefix != null && prefix != "") {
-    words.push(prefix)
-    let joined: string[] = [config.command]
-    for (const arg of config.args) {
-      joined.push(arg)
-    }
-    words.push(shellQuote(joined.join(" ")))
-  } else {
-    words.push(shellQuote(config.command))
-    for (const arg of config.args) {
-      words.push(shellQuote(arg))
-    }
-  }
+  const wrapped = prefix != null && prefix != ""
+  const argv = wrapped ? [[config.command, ...config.args].join(" ")] : [config.command, ...config.args]
+  const lead = wrapped ? `${prefix} ` : ""
   const env = config.env
   if (files.system() == "windows") {
     let line = ""
@@ -222,15 +211,16 @@ function stdioLine(config: mcpServerRecords.ServerConfig): string uses files, sh
         line += `set "${key}=${value}" && `
       }
     }
-    return line + words.join(" ")
+    return line + lead + spawnPlan.commandLineOf(argv)
   }
+  const words = lead + argv.map(word => shellQuote(word)).join(" ")
   let assigned: string[] = []
   if (env != null) {
     for (const [key, value] of env) {
       assigned.push(shellQuote(`${key}=${value}`))
     }
   }
-  return assigned.length == 0 ? `exec ${words.join(" ")}` : `exec env ${assigned.join(" ")} ${words.join(" ")}`
+  return assigned.length == 0 ? `exec ${words}` : `exec env ${assigned.join(" ")} ${words}`
 }
 
 function letter(fields: Map<string, json.Value>): string {
