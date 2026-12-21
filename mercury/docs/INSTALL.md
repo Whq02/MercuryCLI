@@ -105,19 +105,23 @@ Your 1.1 sign-ins and settings are still there.
 
 ## Remove Mercury
 
-On macOS or Linux, run `mercury install --uninstall`. On Windows, run this line in PowerShell:
+Close the other Mercury windows. Run `mercury daemon stop` and wait for the command to finish.
+
+On macOS or Linux, run `mercury install --uninstall`. On Windows, use the command script so the running program is not the file you remove. In PowerShell:
 
 ```powershell
 & "$env:LOCALAPPDATA\Quicksilver\bin\mercury.cmd" install --uninstall
 ```
 
-This removes the `mercury` command. It keeps the installed versions, your settings and your sessions.
+In Command Prompt:
 
-To remove those also:
+```bat
+"%LOCALAPPDATA%\Quicksilver\bin\mercury.cmd" install --uninstall
+```
 
-1. Run `mercury daemon stop`.
-2. Remove the command as shown before.
-3. Delete the folder `~/.quicksilver`. On Windows, the folder is `%LOCALAPPDATA%\Quicksilver`.
+This removes the managed `mercury` command. It keeps the installed versions, the `PATH` entry, your settings and your sessions. Package managers keep their own commands.
+
+To remove the installed versions and your data as well, delete the folder `~/.quicksilver`. On Windows, the folder is `%LOCALAPPDATA%\Quicksilver`.
 
 CAUTION: If you want to keep your chats, do not delete that folder. It holds all settings, sign-ins and sessions. You cannot get them back.
 

@@ -16,6 +16,8 @@ const HELD_FILE_RETRY_DELAYS_MS = [50, 100, 200]
 
 const WIN32_NATIVE_COMMAND = "mercury.exe"
 
+const WIN32_SELECTOR = "launch.cmd"
+
 type PruneReport = { removed: string[], kept: string[], left: string[] }
 
 type ShimOutcome = { state: "written" | "unchanged" | "refused-foreign", path: string, note: string }
@@ -570,7 +572,7 @@ function pruneSupersededVersions(roots: LayoutRoots, live: string): PruneReport 
 
 function shimText(roots: LayoutRoots): string {
   if (roots.isWindows) {
-    return `@echo off\r\nrem ${SHIM_MARK}\r\nset /p QUICKSILVER_VERSION=<"${roots.versionsDir}\\current.txt"\r\n"${roots.versionsDir}\\%QUICKSILVER_VERSION%\\quicksilver.exe" %*\r\n`
+    return `@echo off\r\nrem ${SHIM_MARK}\r\n"${roots.versionsDir}\\${WIN32_SELECTOR}" %*\r\n`
   }
   return `#!/bin/sh\n# ${SHIM_MARK}\nversions=${shellRecord.quoted(roots.versionsDir)}\nIFS= read -r version < "$versions/current.txt" || { echo "quicksilver: no current version under $versions" >&2; exit 1; }\nexec "$versions/$version/quicksilver" "$@"\n`
 }
@@ -589,6 +591,13 @@ function shimStatus(roots: LayoutRoots): "absent" | "managed" | "foreign" uses f
 }
 
 function stageShim(roots: LayoutRoots): string uses files, shell, clock fails files.NotFound | files.Denied {
+  if (roots.isWindows) {
+    const selector = join(roots.versionsDir, WIN32_SELECTOR)
+    const script = `@echo off\r\nsetlocal\r\nset /p QUICKSILVER_VERSION=<"%~dp0current.txt"\r\n"%~dp0%QUICKSILVER_VERSION%\\quicksilver.exe" %*\r\n`
+    if (filesFile.readFileSafe(selector) != script) {
+      files.write(selector, script)
+    }
+  }
   const text = shimText(roots)
   if (shimStatus(roots) == "managed" && filesFile.readFileSafe(roots.shimPath) == text) {
     return ""
