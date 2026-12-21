@@ -18,6 +18,7 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
   }
   let reached = 0
   for (const batch of toolOrchestration.batchesOf(claimed)) {
+    halted = halted || crew.halted(seat)
     const first = batch.calls[0].ordinal
     if (!halted && first >= reached) {
       const stretch = toolOrchestration.stretchFrom(claimed, first)
