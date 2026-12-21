@@ -252,9 +252,7 @@ function spread(h: block, slots: block, tasks: block, count: number, most: numbe
   for (let j = 0; j < width; j += 1) {
     const data = slots + j * rt_job.PARTS_BYTES
     store(data + rt_job.FILE_INPUT, rt_job.PARTS_INPUT)
-    const heap = rt_heap.begin()
-    rt_arena.open(heap)
-    store(data + rt_job.PRIVATE_HEAP, heap)
+    store(data + rt_job.PRIVATE_HEAP, rt_arena.begin())
     store(data + rt_job.PARTS_TASKS, tasks)
     store(data + rt_job.PARTS_FROM, j * count / width)
     store(data + rt_job.PARTS_TO, (j + 1) * count / width)
