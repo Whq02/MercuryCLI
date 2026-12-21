@@ -52,6 +52,8 @@ door function inheritSurface() {
 
 let transferring = false
 
+let unshown = ""
+
 type RootWindow = { window: Screen, draw: renderer.Draw | null, modes: string }
 
 function makeWindow(state: AppStateStore.AppState, capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): Screen {
@@ -101,6 +103,10 @@ door function presentRootWindow(root: RootWindow, now: int) uses screen, clock {
   transferring = false
   fromSplash = false
   app = root.window
+  if (unshown != "") {
+    app.state.status = unshown
+    unshown = ""
+  }
   if (app.state.composer.input.text != "") app.interacted = now
   born += 1
   inputStage = "root"
@@ -123,6 +129,10 @@ door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: 
   }
   fromSplash = false
   app = makeWindow(AppStateStore.getDefaultAppState(), capture, pointerShape, system, xtermJs, keyboard)
+  if (unshown != "") {
+    app.state.status = unshown
+    unshown = ""
+  }
   born += 1
   inputStage = "unmounted"
   return true
@@ -191,7 +201,8 @@ door function repaint(now: int) uses screen, clock, files, shell {
 }
 
 door function end(): string uses screen {
-  const last = app == null ? "" : app.state.status
+  const last = app == null ? unshown : app.state.status
+  unshown = ""
   if (app != null && hop?.kind == "bind") {
     inputStage = "root"
     return last
@@ -1393,10 +1404,12 @@ door function listened(): string[] {
 door function say(text: string) uses screen {
   if (hearing) {
     heard.push(text)
-  } else if (app == null) {
-    screen.error(text)
-  } else {
+  } else if (app != null) {
     app.state.status = text
+  } else if (oasisBg.guardedModes() != null) {
+    unshown = text
+  } else {
+    screen.error(text)
   }
 }
 

@@ -64,7 +64,7 @@ function opened(record: string): string | null uses files, shell, screen, clock,
     chat.say(`cannot open the record: the folder for ${record} does not exist`)
     return null
   } catch (e: Denied) {
-    chat.say("cannot open the record")
+    chat.say(`cannot open the record ${record}: permission denied`)
     return null
   }
   if (found == null) {

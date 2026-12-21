@@ -17,6 +17,9 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   const hosted = landing || focusedConnector.hasFocusedSession()
   const opened = hosted ? joinedRecord(record, setting) : conversationRecovery.open(record, setting)
   if (opened == null) {
+    const why = chat.end()
+    oasisBg.exitOasisBg()
+    if (why != "") screen.error(why)
     return 70
   }
   runtimePosture.markSessionPosture("oculus")
