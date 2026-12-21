@@ -266,7 +266,7 @@ function describeSeatReading(ceiling: int): string uses files, shell, clock {
   const consented = consentedOf(block)
   if (consented != null && consented == ceiling) {
     const askedAt = intField(block, "askedAt")
-    const when = askedAt != null && askedAt > 0 ? ` from ${(dates.format(askedAt) ?? "").slice(0, 10)}` : ""
+    const when = askedAt != null && askedAt > 0 ? ` from ${localtime.day(localtime.load(), askedAt)}` : ""
     return `the consented capacity reading${when}: ${numerals.plural(ceiling, "seat")} (stored at the first-boot ask)`
   }
   return machineReadingSentence(ceiling)
