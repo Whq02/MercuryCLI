@@ -1,0 +1,48 @@
+type StartModel = { model: string, said: string, refusal: string }
+
+let question = ""
+
+function read(typed: string): StartModel uses files, shell, secrets {
+  const matched = modelNameRoad.matchReachableModelName(typed, "pass")
+  if (matched != null && (matched.kind == "none" || matched.kind == "ambiguous")) {
+    return { model: "", said: "", refusal: modelNameRoad.modelNameHeadlessRefusal(matched, "--model") }
+  }
+  const model = matched != null && (matched.kind == "match" || matched.kind == "exact") ? matched.id : typed
+  return { model, said: matched != null && matched.kind == "match" ? matched.said : "", refusal: refusalOf(model) }
+}
+
+function refusalOf(model: string): string uses files, shell, secrets {
+  if (relayArm.armedRelay() != null || agyModel.isAgyModel(model)) {
+    return ""
+  }
+  const opened = callModelRouter.resolve(model, "") catch (e: callModelRouter.Refused) {
+    const matched = modelNameRoad.matchReachableModelName(model, "ask")
+    return matched == null ? callModelRouter.words(e) : modelNameRoad.modelNameHeadlessRefusal(matched, "--model")
+  }
+  const family = unsigned(opened.target)
+  return family == "" ? "" : callModelRouter.words({ kind: "signin", model: opened.selector, effort: "", login: family })
+}
+
+function unsigned(target: route.Target): string uses files, shell, secrets {
+  const family = target.family
+  const yours = family == "" || family == "local" || family == "openai-compat" || (family == "anthropic" && !providers.isFirstPartyAnthropicBaseUrl())
+  return yours || callModelRouter.unreadSignIn(target) != "" || providerKeyCommand.configuredProviderKeyCommand(family) != null || providerUsage.familyPresence(family).credentialed ? "" : family
+}
+
+door function ask(typed: string) {
+  question = typed
+  processState.setEngineModelOverride(chooseAModel.CHOOSE_A_MODEL_ID)
+}
+
+door function takeQuestion(): string {
+  const typed = question
+  question = ""
+  return typed
+}
+
+door function answered() {
+  question = ""
+  if (chooseAModel.isChooseAModel(processState.getEngineModelOverride())) {
+    processState.setEngineModelOverride(null)
+  }
+}

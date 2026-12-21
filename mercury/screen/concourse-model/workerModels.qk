@@ -418,6 +418,9 @@ function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchAr
     }
     return { ok: false, reason: crew.refusal, detail: crew.detail }
   }
+  if (arm == "session" && chooseAModel.isChooseAModel(idOrKey)) {
+    return { ok: true, entry: { modelId: chooseAModel.CHOOSE_A_MODEL_ID, displayName: chooseAModel.CHOOSE_A_MODEL_WORDS, session: { availability: "available" }, crew: { availability: "refused", refusal: NO_ACCOUNT_REFUSAL } }, keyless: true }
+  }
   if (idOrKey != null) {
     const family = admissionNamesKeyedFamily(idOrKey)
     if (family != null) {
@@ -441,7 +444,7 @@ function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchAr
   let entry = registry.entries.find(e => e.modelId == id)
   if (entry == null) {
     const want = compact(idOrKey ?? "")
-    const candidates = want.length >= 4 ? registry.entries.filter(e => compact(e.modelId) == want || compact(e.modelId) == `claude${want}` || compact(e.modelId).endsWith(want)) : []
+    const candidates = want.length >= 4 ? registry.entries.filter(e => compact(e.modelId) == want || compact(e.modelId) == `claude${want}`) : []
     if (candidates.length == 1) {
       entry = candidates[0]
     } else {

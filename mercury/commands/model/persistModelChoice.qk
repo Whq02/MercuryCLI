@@ -18,6 +18,7 @@ function written(setting: string | null): bool uses files, shell {
 }
 
 function persistModelChoice(setting: string | null): PersistedModelChoice uses files, shell {
+  startModel.answered()
   const stored = settings.text("engine", "model")
   const saved: string | null = stored == "" ? null : stored
   let previousDefault: string | null = null

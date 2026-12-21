@@ -30,7 +30,8 @@ function resolveCatalogueSpelling(bare: string): string | null {
   let hits: string[] = []
   for (const row of foldableRows(catalogue)) {
     const target = rowTarget(row.value)
-    if ((foldModelSpelling(engineModel.normalizeModelStringForAPI(row.value)) == want || foldModelSpelling(engineModel.normalizeModelStringForAPI(row.label)) == want) && !hits.includes(target)) {
+    const named = foldModelSpelling(engineModel.normalizeModelStringForAPI(row.value)) == want || (!idSpaces.isCarrierShapedId(row.value) && foldModelSpelling(engineModel.normalizeModelStringForAPI(row.label)) == want)
+    if (named && !hits.includes(target)) {
       hits.push(target)
     }
   }

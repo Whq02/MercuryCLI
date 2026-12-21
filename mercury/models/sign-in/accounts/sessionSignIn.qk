@@ -7,6 +7,9 @@ function sessionSignInGate(mainModel: string): wallet.NotLoggedInGate uses files
     family = routeLaw.declaredRouteOf(mainModel)
   }
   if (family == null && chooseAModel.isChooseAModel(mainModel)) {
+    if (providerUsage.anyProviderSignedIn()) {
+      return { state: "ok" }
+    }
     return { state: "not-logged-in" }
   }
   return wallet.notLoggedInGateDecision(wallet.walletEntries(), family)

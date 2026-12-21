@@ -53,19 +53,19 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   }
   let named = commandLine.text(opts, "model")
   if (named != null && named != "default") {
-    const matched = modelNameRoad.matchReachableModelName(named, "pass")
-    if (matched != null && matched.kind == "match") {
-      note("info", `--model ${matched.said}`)
-      named = matched.id
-    } else if (matched != null && matched.kind == "exact") {
-      named = matched.id
-    } else if (matched != null) {
-      if (runMode) {
-        screen.error(modelNameRoad.modelNameHeadlessRefusal(matched, "--model"))
-        return 1
-      }
-      note("warn", `${modelNameRoad.modelNameHeadlessRefusal(matched, "--model")} The session starts on its default model; /model picks another.`)
+    const start = startModel.read(named)
+    if (start.refusal != "" && headless) {
+      screen.error(start.refusal)
+      return 1
+    }
+    if (start.refusal != "") {
+      startModel.ask(named)
       named = null
+    } else {
+      if (start.said != "") {
+        note("info", `--model ${start.said}`)
+      }
+      named = start.model
     }
   }
   if (named != null) {

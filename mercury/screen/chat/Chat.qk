@@ -157,6 +157,8 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   useChatBoot.useChatBootNotices(clock.now())
   useChatBoot.useChatBootStart()
   useChatBoot.useChatBootLines()
+  const question = startModel.takeQuestion()
+  chat.queue(question == "" ? "" : `/model ${question}`)
   chat.queue(first)
   if (!focusedConnector.landingInFlight()) {
     for (const held of sessionSend.takeLanded()) {
