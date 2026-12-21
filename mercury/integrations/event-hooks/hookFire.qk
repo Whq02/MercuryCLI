@@ -1,3 +1,5 @@
+const CUT_GLANCE_MS = 100
+
 type HookFireOptions = { scope: sessionHooks.HookScope, budgetMs: int, permissionMode: string }
 
 type HookFireResult = { event: string, answer: hookAnswer.FoldedAnswer, outcomes: hookAnswer.HookOutcome[] }
@@ -133,6 +135,24 @@ function endedState(event: string, name: string, end: commandRunner.CommandHookE
   return hookAnswer.failedState(failedLine("exit", end.code, end.stderr.trim(), name, event, blocks))
 }
 
+function awaited(started: commandRunner.Started, seat: string): commandRunner.CommandHookEnd uses files, shell, clock {
+  let cutAt = 0
+  while (true) {
+    const end = commandRunner.settledWithin(started, CUT_GLANCE_MS)
+    if (end != null) {
+      return end
+    }
+    const now = clock.now()
+    if (cutAt == 0 && crew.halted(seat)) {
+      cutAt = now
+    }
+    if (cutAt > 0 && now - cutAt >= contract.HOOK_CUT_BUDGET_MS) {
+      return commandRunner.cancelCommandHook(started, now)
+    }
+  }
+  return commandRunner.finishCommandHook(started, clock.now())
+}
+
 function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell, clock, random, screen, network, secrets {
   const event = prepared.event
   if (prepared.matched.length == 0) {
@@ -188,7 +208,7 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
       outcomes.push(done)
       continue
     }
-    const end = commandRunner.finishCommandHook(hook.started, clock.now())
+    const end = awaited(hook.started, prepared.options.scope.crewmateId)
     outcomes.push(outcomeOf(hook.match, hook.hookId, hook.name, event, end.durationMs, endedState(event, hook.name, end, hook.blocks), hook.blocks))
   }
   return { event, answer: hookAnswer.foldAnswers(event, outcomes), outcomes }

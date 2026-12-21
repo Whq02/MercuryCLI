@@ -157,6 +157,30 @@ function startCommandHook(run: CommandHookRun, sessionId: string, now: int): Sta
   return { child: spawned.child, end: null, startedAt: now, deadline: now + run.timeoutMs, timeoutMs: run.timeoutMs, carried: spawned.carried }
 }
 
+function settledWithin(started: Started, sliceMs: int): CommandHookEnd | null uses files, shell, clock {
+  const now = clock.now()
+  if (started.end != null || started.child < 0 || now >= started.deadline) {
+    return finishCommandHook(started, now)
+  }
+  try {
+    const out = shell.wait(started.child, min(sliceMs, started.deadline - now))
+    dropCarried(started.carried)
+    return { kind: "exited", code: out.code, stdout: bounded(out.stdout), stderr: bounded(out.stderr), durationMs: clock.now() - started.startedAt, ending: { status: "ok", class: "", exit_code: out.code, detail: null } }
+  } catch (e: shell.TimedOut) {
+    return null
+  } catch (e: shell.Closed) {
+    return finishCommandHook(started, clock.now())
+  }
+}
+
+function cancelCommandHook(started: Started, now: int): CommandHookEnd uses files, shell {
+  if (started.child >= 0) {
+    shell.stop(started.child)
+  }
+  dropCarried(started.carried)
+  return { kind: "ended", code: 143, stdout: "", stderr: "", durationMs: now - started.startedAt, ending: { status: "failed", class: "cancelled", exit_code: 143, detail: null } }
+}
+
 function finishCommandHook(started: Started, now: int): CommandHookEnd uses files, shell, clock {
   const ended = started.end
   if (ended != null) {
