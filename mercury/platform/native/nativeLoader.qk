@@ -9,7 +9,7 @@ const PACK_DIR = "MERCURY_NATIVE_PACK_DIR"
 const PACKED = carried("vendor/native/{target}/addons.tgz", "macos-arm64 macos-x86-64 linux-arm64 linux-x86-64 windows-arm64 windows-x86-64")
 const MANIFEST = carried("vendor/native/{target}/.vendor-manifest.json", "macos-arm64 macos-x86-64 linux-arm64 linux-x86-64 windows-arm64 windows-x86-64")
 const MANIFEST_FILE = ".vendor-manifest.json"
-const OPEN = "const addon = require(process.argv.splice(1,1)[0])[process.argv.splice(1,1)[0]];\n"
+const OPEN = "let addon;\ntry {\n  addon = require(process.argv.splice(1,1)[0])[process.argv.splice(1,1)[0]];\n} catch (error) {\n  require('fs').writeSync(2, String(error.message));\n  process.exit(2);\n}\n"
 
 function absent(pack: string): string uses files {
   return `this build carries no ${pack} pack for ${optionalAdapters.hostPlatform()}`
