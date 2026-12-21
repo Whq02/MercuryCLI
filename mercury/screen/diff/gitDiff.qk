@@ -106,12 +106,21 @@ function listUntracked(cwd: string): string[] | null uses files, shell {
   return result.status != 0 ? null : result.stdout.split("\n").filter(line => line != "")
 }
 
+function comparedWith(spec: GitDiffSpec, cwd: string): string[] uses files, shell {
+  if (!spec.args.includes("HEAD") || runGit(cwd, ["rev-parse", "--verify", "--quiet", "HEAD"]).status == 0) {
+    return spec.args
+  }
+  const empty = runGit(cwd, ["hash-object", "-t", "tree", "/dev/null"]).stdout.trim()
+  return empty == "" ? spec.args : spec.args.map(arg => arg == "HEAD" ? empty : arg)
+}
+
 function fetchDiffCore(spec: GitDiffSpec, checkRepository: bool, here: string): GitDiffResult | null uses files, shell {
   const cwd = spec.cwd ?? here
   if (checkRepository && !git.getIsGit(cwd) || isTransientStateIn(cwd)) {
     return null
   }
-  const shortstatResult = runGit(cwd, ["diff", "--shortstat", ...spec.args])
+  const args = comparedWith(spec, cwd)
+  const shortstatResult = runGit(cwd, ["diff", "--shortstat", ...args])
   if (spec.cwd != null && shortstatResult.status != 0) {
     return null
   }
@@ -119,7 +128,7 @@ function fetchDiffCore(spec: GitDiffSpec, checkRepository: bool, here: string): 
   if (shortstat != null && shortstat.filesCount > MAX_DETAIL_FILES) {
     return { stats: shortstat, perFileStats: new Map(), order: [] }
   }
-  const numstat = runGit(cwd, ["diff", "--numstat", ...spec.args])
+  const numstat = runGit(cwd, ["diff", "--numstat", ...args])
   if (numstat.status != 0) {
     return null
   }
@@ -167,7 +176,7 @@ function fetchHunksCore(spec: GitDiffSpec, checkRepository: bool, here: string):
   if (checkRepository && !git.getIsGit(cwd) || isTransientStateIn(cwd)) {
     return new Map()
   }
-  const result = runGit(cwd, ["diff", ...spec.args])
+  const result = runGit(cwd, ["diff", ...comparedWith(spec, cwd)])
   return result.status != 0 ? new Map() : parseGitDiff(result.stdout)
 }
 
