@@ -2,7 +2,7 @@ type RunnerPlace = { id: string, target: hostSsh.SshTarget, workdir: string, wor
 
 type RunnerSeat = { name: string, team?: string, captain?: string }
 
-type RunnerLaunch = { program: string, author: runnerSync.Author, model: string, seconds: int, capabilityFile: string, promptFile: string, seat?: RunnerSeat, codeMode?: bool }
+type RunnerLaunch = { program: string, author: runnerSync.Author, model: string, capabilityFile: string, promptFile: string, seat?: RunnerSeat, codeMode?: bool }
 
 type FollowHooks = {
   offset: () => int,
@@ -12,6 +12,8 @@ type FollowHooks = {
 }
 
 const CAPABILITY_WAIT_SECONDS = 30
+
+const FINISH_SECONDS = 20
 
 const ALLOWED_SSH_KEYS = ["hostname", "port", "user", "identityfile", "identitiesonly", "certificatefile", "proxyjump", "proxycommand", "checkhostip", "addressfamily", "connecttimeout", "serveraliveinterval", "serveralivecountmax", "batchmode", "identityagent", "securitykeyprovider", "pkcs11provider", "preferredauthentications", "pubkeyauthentication", "passwordauthentication", "kbdinteractiveauthentication", "gssapiauthentication", "hostkeyalgorithms", "pubkeyacceptedalgorithms", "ciphers", "macs", "kexalgorithms", "hashknownhosts", "verifyhostkeydns", "tcpkeepalive", "compression", "hostkeyalias", "globalknownhostsfile", "revokedhostkeys", "casignaturealgorithms", "knownhostscommand"]
 
@@ -78,8 +80,8 @@ function launchRunner(place: RunnerPlace, launch: RunnerLaunch, stopped: () => b
   const d = place.workdir
   const seat = launch.seat
   const seatExports = seat == null ? "" : ` MERCURY_CLOUD_SEAT_NAME=${q(seat.name)}${seat.team == null ? "" : ` MERCURY_CLOUD_SEAT_TEAM=${q(seat.team)}`}${seat.captain == null ? "" : ` MERCURY_CLOUD_SEAT_CAPTAIN=${q(seat.captain)}`}`
-  const inner = `${runnerWorkspace.publishRunnerGroup(d, "group-agent-run")}; unset MERCURY_RUNNER_ID; export MERCURY_CLOUD_HOME=${q(`${d}/home`)} MERCURY_TMPDIR=${q(`${d}/tmp`)} TMPDIR=${q(`${d}/tmp`)} XDG_CACHE_HOME=${q(`${d}/cache`)} MERCURY_CLOUD_RELAY_SOCKET=${q(relaySocketOf(d))} MERCURY_CLOUD_RELAY_FD=3${seatExports}; exec ${q(launch.program)} --secrets ${q(`${d}/home/secrets`)} run --format rows --mode sovereign${launch.codeMode == true ? " --code-mode" : ""} --model ${q(launch.model)} --max-time ${Math.max(1, launch.seconds - 20)} - <${q(`${d}/prompt`)} >>${q(`${d}/agent.rows`)} 2>>${q(`${d}/agent.err`)} 3<${q(`${d}/capability`)}`
-  const leader = `${runnerWorkspace.publishRunnerPid(d, "group-agent")}; cd ${q(place.worktree)}; code=0; timeout -k 5 ${launch.seconds} sh -ec ${q(inner)} || code=$?; echo "$code" > ${q(`${d}/agent.exit.part`)}; mv ${q(`${d}/agent.exit.part`)} ${q(`${d}/agent.exit`)}`
+  const inner = `${runnerWorkspace.publishRunnerGroup(d, "group-agent-run")}; unset MERCURY_RUNNER_ID; export MERCURY_CLOUD_HOME=${q(`${d}/home`)} MERCURY_TMPDIR=${q(`${d}/tmp`)} TMPDIR=${q(`${d}/tmp`)} XDG_CACHE_HOME=${q(`${d}/cache`)} MERCURY_CLOUD_RELAY_SOCKET=${q(relaySocketOf(d))} MERCURY_CLOUD_RELAY_FD=3${seatExports}; exec ${q(launch.program)} --secrets ${q(`${d}/home/secrets`)} run --format rows --mode sovereign${launch.codeMode == true ? " --code-mode" : ""} --model ${q(launch.model)} --max-time ${runnerWorkspace.secondsLeft(d, FINISH_SECONDS)} - <${q(`${d}/prompt`)} >>${q(`${d}/agent.rows`)} 2>>${q(`${d}/agent.err`)} 3<${q(`${d}/capability`)}`
+  const leader = `${runnerWorkspace.publishRunnerPid(d, "group-agent")}; cd ${q(place.worktree)}; code=0; timeout -k 5 ${runnerWorkspace.secondsLeft(d, 0)} sh -ec ${q(inner)} || code=$?; echo "$code" > ${q(`${d}/agent.exit.part`)}; mv ${q(`${d}/agent.exit.part`)} ${q(`${d}/agent.exit`)}`
   computeTransport.remote(place.target, `set -eu; umask 077; cat > ${q(`${d}/prompt`)}`, { cwd: null, inputFile: launch.promptFile, outputFile: null }, stopped)
   computeTransport.remote(place.target, `set -eu; login=$(umask); umask 077; d=${q(d)}
 git -C ${q(place.worktree)} config user.name ${q(launch.author.name)}; git -C ${q(place.worktree)} config user.email ${q(launch.author.email)}

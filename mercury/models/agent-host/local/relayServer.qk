@@ -210,12 +210,12 @@ door function waitingFor(id: int, step: int) {
   relays.set(id, relay)
 }
 
-door function tryHold(id: int, serial: int, quote: relayMoney.CallQuote, now: int): relayMoney.Hold | null {
+door function tryHold(id: int, serial: int, quote: relayMoney.CallQuote): relayMoney.Hold | null {
   let relay = relays.get(id)
   if (relay == null) {
     return null
   }
-  const hold = relayMoney.holdWithin(quote, relay.policy.maxUsd - relay.spentUsd - heldOf(relay), now)
+  const hold = relayMoney.holdWithin(quote, relay.policy.maxUsd - relay.spentUsd - heldOf(relay), clock.mark())
   if (hold != null) {
     relay.holds.set(serial, hold.usd)
     relays.set(id, relay)
@@ -665,7 +665,7 @@ function place(id: int, relay: Relay, serial: int, quote: relayMoney.CallQuote):
   let waited = false
   try {
     while (true) {
-      const hold = tryHold(id, serial, quote, clock.now())
+      const hold = tryHold(id, serial, quote)
       if (hold != null) {
         return hold
       }
@@ -735,7 +735,7 @@ function serve(id: int, relay: Relay, serial: int, fd: int, admitted: Admitted) 
   const cut = reply.fault != null
   if (sent && (cut || !reported)) {
     const charged = spent.length > 0 ? spent[0].costUSD : 0.0
-    const owed = Math.max(0.0, relayMoney.unreportedUsd(admitted.quote, admitted.hold, clock.now()) - charged)
+    const owed = Math.max(0.0, relayMoney.unreportedUsd(admitted.quote, admitted.hold, clock.mark()) - charged)
     if (owed > 0.0) {
       const estimated: modelCost.UsageLike = { input_tokens: admitted.quote.inputTokens, output_tokens: 0 }
       sessionCost.addToTotalSessionCost(owed, estimated, model, "family-estimate", null, null) catch {

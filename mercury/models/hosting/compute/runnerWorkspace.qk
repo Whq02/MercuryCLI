@@ -1,3 +1,5 @@
+const UP_SECONDS = "cut -d. -f1 /proc/uptime"
+
 function workspaceFor(id: string): string {
   return `/tmp/mercury-${id}`
 }
@@ -42,9 +44,13 @@ function runnerNeeds(): string {
   return `test "$(uname -s)" = Linux || { echo 'That machine is not Linux, and a runner needs Linux. Nothing was started.' >&2; exit 1; }; for t in git setsid timeout nohup kill sha256sum tar find sed cut tr grep; do command -v "$t" >/dev/null || { echo "Install $t on the machine before starting again. Nothing was started." >&2; exit 1; }; done`
 }
 
+function secondsLeft(dir: string, margin: int): string {
+  return `$(left=$(($(cat ${boxExecution.shQuote(`${dir}/ends`)}) - $(${UP_SECONDS}) - ${margin})); [ "$left" -gt 0 ] || left=1; echo "$left")`
+}
+
 function openWorkspace(id: string, seconds: int): string {
   const q = boxExecution.shQuote
   const d = q(workspaceFor(id))
   const watch = `${publishRunnerPid(workspaceFor(id), "watch")}; sleep ${seconds}; ${closeWorkspace(id)}`
-  return `set -eu; ${runnerNeeds()}; umask 077; mkdir ${d}; MERCURY_RUNNER_ID=${id} nohup setsid sh -ec ${q(watch)} </dev/null >/dev/null 2>&1 &`
+  return `set -eu; ${runnerNeeds()}; umask 077; mkdir ${d}; echo $(($(${UP_SECONDS}) + ${seconds})) > ${d}/ends; MERCURY_RUNNER_ID=${id} nohup setsid sh -ec ${q(watch)} </dev/null >/dev/null 2>&1 &`
 }

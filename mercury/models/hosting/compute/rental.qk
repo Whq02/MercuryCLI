@@ -351,7 +351,8 @@ function rentModal(spec: ModalRentSpec, id: string, stopped: () => bool, beforeC
   const rate = hostCosts.modalComputeRate()
   const totalSeconds = secondsFor(spec.capUsd, rate, spec.maxMs)
   const startedMs = clock.now()
-  const remainingMs = (): int => Math.max(0, totalSeconds * 1000 - Math.max(0, clock.now() - startedMs))
+  const end = clock.mark() + totalSeconds * 1000
+  const remainingMs = (): int => Math.max(0, end - clock.mark())
   const api = modalClient()
   const cached = (spec.image ?? "") != "" ? null : readCachedModalDefaultImage(api.token)
   let image: ModalImage = { imageId: spec.image ?? cached ?? "", elapsedMs: 0 }
@@ -507,14 +508,14 @@ function launched(client: vast.VastClient, offer: vast.VastComputeOffer, publicK
   }
 }
 
-function readied(client: vast.VastClient, instance: string, id: string, rate: float, deadlineMs: int, keyPath: string, pinnedHostsFile: string, rentalSecret: string, stopped: () => bool, onProgress: OnProgress | null): runpod.HostSshDirect uses files, shell, network, clock, random, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | Unproven {
+function readied(client: vast.VastClient, instance: string, id: string, rate: float, end: clock.Mark, keyPath: string, pinnedHostsFile: string, rentalSecret: string, stopped: () => bool, onProgress: OnProgress | null): runpod.HostSshDirect uses files, shell, network, clock, random, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | Unproven {
   const waiting: CloudRentalProgress = { type: "vast-waiting-ssh", runner: id, instanceId: instance, ratePerHourUsd: rate }
   onProgress?.(waiting)
-  const direct = reachable(client, instance, Math.min(600000, Math.max(1000, deadlineMs - clock.now())), stopped, waiting, words => ({ type: "vast-not-answering", runner: id, instanceId: instance, ratePerHourUsd: rate, words }), onProgress)
+  const direct = reachable(client, instance, Math.min(600000, Math.max(1000, end - clock.mark())), stopped, waiting, words => ({ type: "vast-not-answering", runner: id, instanceId: instance, ratePerHourUsd: rate, words }), onProgress)
   files.writeNew(pinnedHostsFile, "", 0o600) catch {
     fail failed(`Could not make ${pinnedHostsFile} for the runner's host key.`)
   }
-  proven(instance, id, rate, direct, keyPath, pinnedHostsFile, rentalSecret, Math.min(300000, Math.max(1000, deadlineMs - clock.now())), stopped, onProgress)
+  proven(instance, id, rate, direct, keyPath, pinnedHostsFile, rentalSecret, Math.min(300000, Math.max(1000, end - clock.mark())), stopped, onProgress)
   return direct
 }
 
@@ -531,6 +532,7 @@ function rentVast(spec: VastRentSpec, id: string, stopped: () => bool, beforeCre
   halted(stopped)
   const seconds = secondsFor(0.0, 0.0, spec.maxMs)
   const startedMs = clock.now()
+  const began = clock.mark()
   const deadlineMs = startedMs + seconds * 1000
   const deadlineEpochSec = (deadlineMs + 999) / 1000
   const { client, offer, facts } = options.prepared ?? prepareVastRental(spec, stopped)
@@ -550,7 +552,7 @@ function rentVast(spec: VastRentSpec, id: string, stopped: () => bool, beforeCre
   const pinnedHostsFile = hostStore.joined(runnerKeys(), `${id}.known_hosts`)
   const end: VastEndRecord = { id, vendor: "vast", resourceId: instance, pricePerHour: rate, startedAt: dates.iso(startedMs), expiresAt: deadlineIso, targetLabel: facts.target }
   const existed = (): string => {
-    const elapsed = Math.max(0, clock.now() - startedMs)
+    const elapsed = clock.mark() - began
     return elapsed < 1000 ? "under 1s" : textFormat.formatDuration(elapsed, false)
   }
   const rateText = `$${rate.toFixed(2)}/hr`
@@ -560,7 +562,7 @@ function rentVast(spec: VastRentSpec, id: string, stopped: () => bool, beforeCre
     fail destroyed(end, pinnedHostsFile, `${lead}${itemGap.GAP}Mercury destroyed it before sending anything, and Vast.ai no longer lists it${itemGap.GAP}it bills the ${existed()} it existed${itemGap.GAP}nothing was run`, lead)
   }
   const lead = `${facts.target}${itemGap.GAP}the machine that answered could not prove it is the one Vast.ai rented to you, so nothing was sent to it`
-  const direct = readied(client, instance, id, rate, deadlineMs, key.path, pinnedHostsFile, rentalSecret, stopped, options.onProgress) catch {
+  const direct = readied(client, instance, id, rate, began + seconds * 1000, key.path, pinnedHostsFile, rentalSecret, stopped, options.onProgress) catch {
     computeTransport.ComputeStopped => fail destroyed(end, pinnedHostsFile, `${interrupted}${itemGap.GAP}Mercury destroyed it, and Vast.ai no longer lists it${itemGap.GAP}it bills the ${existed()} it existed at ${rateText}`, interrupted)
     Unproven => fail destroyed(end, pinnedHostsFile, `${lead}${itemGap.GAP}Mercury destroyed the rental, and Vast.ai no longer lists it${itemGap.GAP}it bills the ${existed()} it existed at ${rateText}`, lead)
     e => fail destroyed(end, pinnedHostsFile, `${e.message} Mercury destroyed it and Vast.ai no longer lists it; it bills the ${existed()} it existed at ${rateText}.`, e.message)

@@ -11,7 +11,7 @@ type CallQuote = {
   tokensPerSecond: int
 }
 
-type Hold = { usd: float, allowance: int, openedAt: int }
+type Hold = { usd: float, allowance: int, openedAt: clock.Mark }
 
 const ALLOWANCE_FLOOR_TOKENS = 4096
 
@@ -73,7 +73,7 @@ function leastUsd(quote: CallQuote): float {
   return quote.inputUsd + quote.floorTokens * quote.outputUsdPerToken
 }
 
-function holdWithin(quote: CallQuote, roomUsd: float, now: int): Hold | null {
+function holdWithin(quote: CallQuote, roomUsd: float, now: clock.Mark): Hold | null {
   const fixed = quote.inputUsd
   if (fixed > roomUsd) {
     return null
@@ -82,7 +82,7 @@ function holdWithin(quote: CallQuote, roomUsd: float, now: int): Hold | null {
   return allowance < quote.floorTokens ? null : { usd: fixed + allowance * quote.outputUsdPerToken, allowance, openedAt: now }
 }
 
-function unreportedUsd(quote: CallQuote, hold: Hold, now: int): float {
+function unreportedUsd(quote: CallQuote, hold: Hold, now: clock.Mark): float {
   if (quote.tokensPerSecond == 0) {
     return hold.usd
   }
