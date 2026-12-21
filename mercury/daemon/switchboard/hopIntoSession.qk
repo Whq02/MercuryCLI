@@ -431,10 +431,7 @@ function clearFocusedSession(): Cleared uses files, shell, network, clock, rando
   const asked: bornSession.BirthRequest = { workspaceDir: daemonConnector.workspace(oldSessionId).cwd, model: model == "" ? null : model, titleGiven: false, title: null, vacatingSessionId: oldSessionId, permissionMode: mode }
   const born = bornSession.bornSession(asked)
   if (!born.ok) {
-    const again = model != "" && born.modelRefused ? bornSession.bornSession({ ...asked, model: null }) : null
-    if (again == null || !again.ok) {
-      return { ok: false, cleared: false, reason: `a fresh session could not start, so this one stands \u{2014} ${born.reason}` }
-    }
+    return { ok: false, cleared: false, reason: `a fresh session could not start, so this one stands \u{2014} ${born.reason}` }
   }
   const unparked = parkSessionById(oldSessionId)
   const marked = clearedSessions.markSessionClearedRidingOut(oldSessionId, clock.now())

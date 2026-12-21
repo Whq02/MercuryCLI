@@ -48,14 +48,22 @@ door function takeLanded(): Held[] {
   return had
 }
 
+function waitsForSession(words: string): bool uses files, shell {
+  if (!words.startsWith("/")) {
+    return true
+  }
+  const name = sessionCommandName(words)
+  return (name != null && screenCommand.needsBinding(name, words)) || submitLine.runsInSession(words)
+}
+
 function holdForLanding(input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>, words: string, now: int): bool uses files, shell {
   if (!focusedConnector.landingInFlight() || (focusedConnector.hasFocusedSession() && !bornSession.firstBirthPending())) {
     return false
   }
-  const name = words.startsWith("/") ? sessionCommandName(words) : null
-  if (words.startsWith("/") && (name == null || !screenCommand.needsBinding(name, words)) && !submitLine.runsInSession(words)) {
+  if (!waitsForSession(words)) {
     return false
   }
+  const name = words.startsWith("/") ? sessionCommandName(words) : null
   hold(input, pastes)
   chat.toast({ key: "landing-hold", text: name != null ? `the session is landing \u{2014} /${name} sends when it lands` : "the session is landing \u{2014} your line sends when it lands", priority: "immediate", timeoutMs: notificationQueue.STANDS }, now)
   return true

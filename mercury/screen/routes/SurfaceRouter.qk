@@ -80,6 +80,7 @@ function seatWaitTick() uses files, shell, screen, network, clock, random, secre
 }
 
 function couldNotStart(reason: string) uses screen, clock {
+  chat.landingRefused(sessionSend.takeLanded(), clock.now())
   seatReceipts.mintImmediateReceipt(`\u{25b2} the chat could not start \u{2014} ${reason}`, "warning", null)
   chat.routeTo("face")
 }
@@ -132,16 +133,10 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
       hopInto(landing.record)
     },
     "new" => {
-      if (focusedConnector.hasFocusedSession()) {
-        bornSession.startBirth({ workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }, true)
-        const root = landing.root
-        if (root != null) {
-          readThroughBirth(root)
-        }
-      } else {
-        processState.switchSession(uuid.randomUUID())
-        chat.hopTo(transcriptsPaths.begin() ?? "")
-        chat.orderDue(HOP)
+      bornSession.startBirth(bornSession.newHere(), true)
+      const root = landing.root
+      if (root != null) {
+        readThroughBirth(root)
       }
     },
     _ => {}

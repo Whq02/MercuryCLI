@@ -1144,6 +1144,41 @@ door function handedBack(text: string, pastedContents: Map<int, configSchema.Pas
   app.state.composer.notifications = notificationQueue.enqueueNotification(app.state.composer.notifications, notice, now)
 }
 
+door function landingRefused(held: sessionSend.Held[], now: int) {
+  if (app == null) {
+    return
+  }
+  let words: string[] = []
+  let pastes: Map<int, configSchema.PastedContent> = new Map()
+  let kept: TypedLine[] = []
+  for (const line of app.lines) {
+    if (line.landingId == null) {
+      kept.push(line)
+      continue
+    }
+    words.push(operatorInput.line(line.input))
+    for (const [id, paste] of line.pastedContents) {
+      pastes.set(id, paste)
+    }
+  }
+  for (const line of held) {
+    words.push(operatorInput.line(line.input))
+    for (const [id, paste] of line.pastes) {
+      pastes.set(id, paste)
+    }
+  }
+  app.lines = kept
+  app.state.composer.notifications = notificationQueue.removeNotification(app.state.composer.notifications, "landing-hold", now)
+  if (words.length == 0) {
+    return
+  }
+  const typed = app.state.composer.input.text
+  for (const [id, paste] of app.state.composer.pastedContents) {
+    pastes.set(id, paste)
+  }
+  app.state.composer = useComposerHistory.recallQueuedSend(app.state.composer, { text: typed == "" ? words.join("\n") : `${words.join("\n")}\n`, pastedContents: pastes })
+}
+
 door function relay(event: dialog.Event): bool uses screen, clock, files, shell {
   if (app == null) {
     return false

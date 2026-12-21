@@ -270,7 +270,7 @@ function session(prompt: string | null, named: bool, resumed: string, opts: Map<
         return 1
       }
     } else {
-      bornSession.startBirth({ workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }, true)
+      bornSession.startBirth(bornSession.newHere(), true)
     }
   }
   budgetGuard.armedBy(opts, clock.now())

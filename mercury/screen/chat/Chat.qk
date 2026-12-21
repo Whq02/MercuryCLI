@@ -4,8 +4,6 @@ const NAP = 20
 const LISTEN = 500
 const WORK_REST = 5000
 
-type Asked = { act: chat.Act, released: bool }
-
 function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   showOpening(record)
   const preview = chat.adoptOpening(record)
@@ -56,7 +54,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
       registerInteractiveWindow()
     }
     const receipts = useSeatReceipts.useSeatReceipts()
-    const status = shown(allowCommands, chatting, first)
+    const status = shown(chatting, first)
     seatReceipts.unsubscribeSeatReceipts(receipts)
     useComputerPilot.left()
     useChatAsks.seatAsksLeft()
@@ -118,7 +116,7 @@ function registerInteractiveWindow() uses files, shell, network, clock, random, 
   useComputerPilot.useComputerPilot()
 }
 
-function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
+function shown(mut chatting: chat.Chatting, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   useMercuryTokens.loadTheme()
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
   sessionAccentState.loadSessionCritter()
@@ -182,27 +180,19 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   chat.boarded(crew.boardLines())
   if (focusedConnector.hasFocusedSession()) useChatFocusedSeat.bind()
   sessionTitleMint.startSessionTitleMintWatch()
-  let holding: streamToScreen.Live | null = null
-  let awaitOperator = false
   while (true) {
     chat.targeted(chatting.target)
-    const heard = await spawn asked(holding, awaitOperator, chatting.target)
-    for (const queueOp of commandQueue.takeQueueOperations()) {
-      if (!focusedConnector.hasFocusedSession()) transcriptsWriter.recordQueueOperation(chatting.kept.record, queueOp)
-    }
+    const act = await spawn asked(chatting.target)
+    commandQueue.takeQueueOperations()
     const chosenEffort = useSettingsChange.takeEffortChosen()
     if (chosenEffort != null) {
       chatting.effort = chosenEffort
     }
-    const act = heard.act
-    holding = null
-    awaitOperator = (awaitOperator || heard.released) && act.kind != "submit"
     if (act.kind == "board") {
       chat.boarded(crew.boardLines())
     }
     let input = act.kind == "submit" ? act.input : null
     let words = act.kind == "order" ? act.text : input?.text ?? ""
-    let images: dialog.Part[] = []
     const pastes = act.kind == "submit" ? act.pastedContents : null
     if (act.kind == "submit" && pastes != null && pastes.size > 0) {
       const resolved = promptHistory.resolvePastedContents(promptHistory.historyHome(), act.input.text, pastes)
@@ -213,13 +203,15 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       }
       input = operatorInput.expanded(act.input, resolved.pastedContents)
       words = input.text
-      if (!focusedConnector.hasFocusedSession()) {
-        images = imageParts(resolved.pastedContents)
-      }
     }
-    if (act.kind == "submit" && act.landingId == null && sessionSend.holdForLanding(act.input, act.pastedContents, words, clock.now())) {
-      chat.repaint(clock.now())
-      continue
+    if (act.kind == "submit" && act.landingId == null) {
+      if (!focusedConnector.hasFocusedSession() && !focusedConnector.landingInFlight() && sessionSend.waitsForSession(words)) {
+        bornSession.startBirth(bornSession.newHere(), true)
+      }
+      if (sessionSend.holdForLanding(act.input, act.pastedContents, words, clock.now())) {
+        chat.repaint(clock.now())
+        continue
+      }
     }
     const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? commandOrders.obey(words, chatting) : focusedConnector.hasFocusedSession() && submitLine.runsInSession(words) ? "raw" : submitLine.commanded(chatting, words)
     chat.commandRan()
@@ -244,7 +236,11 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       chat.repaint(clock.now())
       continue
     }
-    if (!(focusedConnector.hasFocusedSession() && focusedConnector.turnActive()) && (input == null || commands.lineSendsModelRequest(operatorInput.line(input)))) {
+    if (act.kind == "order" || !focusedConnector.hasFocusedSession()) {
+      chat.repaint(clock.now())
+      continue
+    }
+    if (!focusedConnector.turnActive() && (input == null || commands.lineSendsModelRequest(operatorInput.line(input)))) {
       useAgentNeedsYou.turnBegan()
       const wasBusy = chat.readAppState(state => state.busy)
       chat.began(input, clock.now())
@@ -254,49 +250,12 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
         chat.setAppState(state => ({ ...state, live: { ...state.live, tip } }))
       }
     }
-    if (act.kind == "board" && focusedConnector.hasFocusedSession()) {
+    if (act.kind == "board") {
       sessionSend.sendNotices(act.notices, clock.now())
-      continue
-    }
-    if (focusedConnector.hasFocusedSession() && act.kind == "submit") {
+    } else if (act.kind == "submit") {
       sessionSend.sendToSession(act.input, act.pastedContents, clock.now(), act.landingId)
-      continue
-    }
-    const alive = act.kind == "board" ? submitLine.sent(chatting.target, chatting.selector, allowCommands, chatting, null, attachmentDrain.noticeParts(act.notices, clock.now())) : input == null || submitLine.entered(chatting.target, chatting.selector, allowCommands, chatting, input, images)
-    if (!alive) {
-      screen.error(chat.end())
-      oasisBg.exitOasisBg()
-      return 70
-    }
-    const history = transcriptReader.history(chatting.kept.record)
-    useAuthWallHold.observed(history)
-    chat.gauged(TokenWarning.ofConversation(history, chatting.selector))
-    const spent = chat.readAppState(state => state.live)
-    chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
-    useAgentNeedsYou.turnEnded(history, clock.now())
-    if (CostThresholdDialog.costThresholdDue()) {
-      chat.surface(CostThresholdDialog.opened())
-    }
-    if (chatting.status != 130) {
-      holding = spent
     }
   }
-}
-
-function waitingOn(turn: streamToScreen.Live): streamToScreen.Live | null {
-  let running = 0
-  for (const seat of crew.seated()) {
-    if (seat.state == "running") {
-      running += 1
-    }
-  }
-  if (running == 0) {
-    chat.setAppState(state => ({ ...state, busy: false, status: "", live: streamToScreen.idle() }))
-    return null
-  }
-  const words = crewFacts.crewWaitingWords(running) ?? ""
-  chat.setAppState(state => ({ ...state, busy: true, status: words, live: { ...streamToScreen.start(turn.began), label: toolVerb.WAITING_VERB, received: turn.received, outputTokens: turn.outputTokens, spentTokens: turn.outputTokens } }))
-  return turn
 }
 
 function wokenLines(route: string, now: int) uses files, shell {
@@ -310,9 +269,7 @@ function wokenLines(route: string, now: int) uses files, shell {
   }
 }
 
-function asked(holding: streamToScreen.Live | null, awaitOperator: bool, target: route.Target): Asked uses files, shell, clock, random, screen, secrets {
-  let held = holding
-  let released = false
+function asked(target: route.Target): chat.Act uses files, shell, clock, random, screen, secrets {
   let waited = LISTEN
   let act = chat.taken()
   while (act.kind == "none") {
@@ -320,41 +277,31 @@ function asked(holding: streamToScreen.Live | null, awaitOperator: bool, target:
     const queued = commandQueue.dequeueOperatorLine(clock.now())
     if (queued != null) {
       chat.drained([], attachmentDrain.queuedInputs())
-      return { act: { kind: "submit", input: queued.value, pastedContents: queued.pastedContents ?? new Map() }, released }
+      return { kind: "submit", input: queued.value, pastedContents: queued.pastedContents ?? new Map() }
     }
     const wake = commandQueue.takeWake(clock.now())
-    if (wake != null) return { act: { kind: "board", notices: [wake] }, released }
-    const turn = held
-    if (turn != null && chat.stopped()) {
-      held = null
-      released = true
-      chat.setAppState(state => ({ ...state, busy: false, status: "", live: streamToScreen.idle() }))
-    } else if (waited >= LISTEN) {
+    if (wake != null) return { kind: "board", notices: [wake] }
+    if (waited >= LISTEN) {
       waited = 0
       useSettingsChange.useSettingsChange(target)
-      if (turn != null) {
-        held = waitingOn(turn)
+      const lines = crew.news()
+      if (lines.length > 0) {
+        return { kind: "board", notices: lines }
       }
-      if (!awaitOperator && !released) {
-        const lines = crew.news()
-        if (lines.length > 0) {
-          return { act: { kind: "board", notices: lines }, released }
-        }
-        const ended = shellTaskState.drain("")
-        if (ended.length > 0) {
-          return { act: { kind: "board", notices: ended }, released }
-        }
+      const ended = shellTaskState.drain("")
+      if (ended.length > 0) {
+        return { kind: "board", notices: ended }
       }
     }
     const ticket = chat.listenForInput()
     if (ticket != null) {
       const since = clock.now()
-      clock.wait(ticket, held != null || chat.lineHeld() ? NAP : LISTEN)
+      clock.wait(ticket, chat.lineHeld() ? NAP : LISTEN)
       waited += max(1, clock.now() - since)
     }
     act = chat.taken()
   }
-  return { act, released }
+  return act
 }
 
 function looking(mine: int): int uses files, shell, screen, network, clock, random, secrets {
@@ -678,25 +625,6 @@ function copy(text: string) uses files, shell, screen, clock {
     chat.toast({ key: "selection-copy", text: said.text, detail: said.detail == "" ? null : said.detail, priority: "immediate", timeoutMs: path == "native" && settled ? 2000 : 4000 }, clock.now())
     chat.repaint(clock.now())
   }
-}
-
-function imageParts(pastes: Map<int, configSchema.PastedContent>): dialog.Part[] uses files, shell, clock, screen, random {
-  let ids: int[] = []
-  for (const [id, paste] of pastes) {
-    if (paste.type == "image" && paste.content != "") {
-      ids.push(id)
-    }
-  }
-  let parts: dialog.Part[] = []
-  for (const id of ids.sort((a, b) => a - b)) {
-    const paste = pastes.get(id)
-    if (paste == null) {
-      continue
-    }
-    const stored = imageStore.storedImageRefBlock(paste)
-    parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: stored == null ? paste.content : "", stored, pasteId: id, sourcePath: paste.sourcePath })
-  }
-  return parts
 }
 
 function openWindow(): bool uses files, shell, screen, clock, random, network, secrets {

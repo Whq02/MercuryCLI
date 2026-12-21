@@ -131,6 +131,7 @@ function handleEffort(mut p: DefaultPick, mode: string) uses files, shell, clock
     return
   }
   modelEffort.unpinAllLaunchEffort()
+  bootBirthFacts.effortPicked()
   const view = modelEffort.describeEffortEnvOverride()
   p.props = { ...p.props, effort: mode, notice: view.state == "level" && view.level != persistable ? `Saved ${persistable} as your default, but MERCURY_EFFORT_LEVEL=${view.raw} overrides this session \u{2014} clear it to let ${persistable} take over.` : null }
 }
@@ -150,6 +151,7 @@ function handleSelect(mut p: DefaultPick, id: string, door: string | null, now: 
     p.props = { ...p.props, notice: saved.sentence }
     return
   }
+  bootBirthFacts.modelPicked()
   pickerRows.noteModelUse(id, door, now)
   p.done = true
 }

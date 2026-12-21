@@ -33,6 +33,15 @@ function landingWordsOf(record: BootBirthFacts): LandingWords {
   return record.landing ?? { model: null, effort: null, permissionMode: null }
 }
 
+door function modelPicked() {
+  facts = { ...facts, model: null }
+  processState.setEngineModelOverride(null)
+}
+
+door function effortPicked() {
+  facts = { ...facts, effort: null }
+}
+
 door function takeBootTitle(): string | null {
   const title = facts.title
   facts = { ...facts, title: null }

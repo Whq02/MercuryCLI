@@ -1,4 +1,4 @@
-type BirthOutcome = { ok: bool, sessionId: string, title: string, reason: string, modelRefused: bool }
+type BirthOutcome = { ok: bool, sessionId: string, title: string, reason: string }
 
 type BirthFlight = { token: int, flips: bool }
 
@@ -11,8 +11,12 @@ const NEWEST_ROW = regex.compile("leave the model out for its newest row \\(([^)
 
 let flight: BirthFlight | null = null
 
-function refusedBirth(reason: string, modelRefused: bool): BirthOutcome {
-  return { ok: false, sessionId: "", title: "", reason, modelRefused }
+function newHere(): BirthRequest uses files, shell {
+  return { workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }
+}
+
+function refusedBirth(reason: string): BirthOutcome {
+  return { ok: false, sessionId: "", title: "", reason }
 }
 
 function seatReasonHead(reply: protocol.DaemonReply): string {
@@ -123,13 +127,13 @@ door function seatWaitLanded(): BirthOutcome | null uses files, shell, network, 
   const job: Job<BirthOutcome> | null = jobs.taken(token)
   if (job == null) {
     bootBirthFacts.settleLandingWords()
-    return refusedBirth("no reply", false)
+    return refusedBirth("no reply")
   }
   try {
     return await job
   } catch (e: Fault) {
     bootBirthFacts.settleLandingWords()
-    return refusedBirth(e.what + " at " + e.at, false)
+    return refusedBirth(e.what + " at " + e.at)
   }
 }
 
@@ -150,24 +154,24 @@ function entered(req: BirthRequest, reply: protocol.DaemonReply): BirthOutcome u
   const sessionId = protocol.text(reply.fields, "sessionId")
   if (!reply.ok || sessionId == "") {
     if (reply.code == "ENOCONN" || reply.code == "ETIMEDOUT") {
-      return refusedBirth(`the daemon was unreachable \u{2014} ${reply.error}`, false)
+      return refusedBirth(`the daemon was unreachable \u{2014} ${reply.error}`)
     }
     if (protocol.text(reply.fields, "refusal") == "runtime-ceiling") {
-      return refusedBirth(seatRefusalWords(reply), false)
+      return refusedBirth(seatRefusalWords(reply))
     }
-    return refusedBirth(operatorFacingBirthReason(reply.error == "" ? "the session could not start" : reply.error), protocol.text(reply.fields, "refusal") == "model-refused")
+    return refusedBirth(operatorFacingBirthReason(reply.error == "" ? "the session could not start" : reply.error))
   }
   bootCardFacts.catalogFirstChat(req.workspaceDir, sessionId, clock.now())
   const hop = hopIntoSession.hopIntoBoardSession(sessionId)
   if (!hop.ok) {
     debugLog.logForDebugging(`[switchboard] born session ${sessionId} could not be entered: ${hop.reason}`, "debug")
-    return refusedBirth(operatorFacingBirthReason(hop.reason), false)
+    return refusedBirth(operatorFacingBirthReason(hop.reason))
   }
   const note = protocol.text(reply.fields, "note")
   if (note != "") {
     daemonConnector.addDisplayRow(sessionId, { kind: "seat_receipt", content: `\u{25b2} ${note}`, level: "warning", previous: "", applied: "", atMs: clock.now() })
   }
-  return { ok: true, sessionId, title: hop.title, reason: "", modelRefused: false }
+  return { ok: true, sessionId, title: hop.title, reason: "" }
 }
 
 function birth(req: BirthRequest): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
@@ -188,7 +192,7 @@ function birth(req: BirthRequest): BirthOutcome uses files, shell, network, cloc
   const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)
   if (!ensured.ok) {
     bootBirthFacts.settleLandingWords()
-    return refusedBirth(`${ensured.reason} \u{2014} \u{21b5} retries`, false)
+    return refusedBirth(`${ensured.reason} \u{2014} \u{21b5} retries`)
   }
   const given = (req.title ?? "").trim()
   const title = req.titleGiven ? given == "" ? null : given : bootBirthFacts.takeBootTitle()
