@@ -145,7 +145,16 @@ door function listed(sourceKind: OpenaiAccountSourceKind, now: int): fetchDeadli
   if (account != "") {
     headers.set("ChatGPT-Account-Id", account)
   }
-  return fetchDeadline.fetchWithProviderDeadline("openai", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${based("MERCURY_OPENAI_CHATGPT_BASE", OPENAI_CHATGPT_BASE)}${query}`, headers, "")
+  const url = `${based("MERCURY_OPENAI_CHATGPT_BASE", OPENAI_CHATGPT_BASE)}${query}`
+  const answered = fetchDeadline.fetchWithProviderDeadline("openai", CATALOGUE_FETCH_TIMEOUT_MS, "GET", url, headers, "")
+  if (answered.status != 401 || openaiAccounts.refresh(now) != "") {
+    return answered
+  }
+  const renewed = openaiAccounts.accessToken() catch {
+    return answered
+  }
+  headers.set("authorization", `Bearer ${renewed}`)
+  return fetchDeadline.fetchWithProviderDeadline("openai", CATALOGUE_FETCH_TIMEOUT_MS, "GET", url, headers, "")
 }
 
 function fetchOpenaiLiveModels(sourceKind: OpenaiAccountSourceKind, now: int): Listed uses files, shell, clock, network, secrets {
@@ -216,7 +225,7 @@ door function forget() {
 
 function refreshOpenaiCatalogue(sourceKind: OpenaiAccountSourceKind, force: bool, now: int): bool uses files, shell, clock, network, secrets {
   if (!due(sourceKind, force, now)) {
-    return false
+    return readElsewhereSince(sourceKind)
   }
   const read = fetchOpenaiLiveModels(sourceKind, now)
   const changed = settled(sourceKind, read, now)
@@ -230,17 +239,39 @@ function refreshOpenaiCatalogue(sourceKind: OpenaiAccountSourceKind, force: bool
   return changed
 }
 
+function keptCatalogue(sourceKind: OpenaiAccountSourceKind): OpenaiCatalogueSnapshot | null uses files, shell {
+  const text = catalogueKeep.kept(`openai-${sourceKind}`)
+  if (text == null) {
+    return null
+  }
+  try {
+    const shot: OpenaiCatalogueSnapshot = json.parse(text)
+    return shot
+  } catch {
+    return null
+  }
+}
+
+function readElsewhereSince(sourceKind: OpenaiAccountSourceKind): bool uses files, shell {
+  const cached = getCachedOpenaiCatalogue(sourceKind)
+  if (cached == null || cached.lastError == null) {
+    return false
+  }
+  const shot = keptCatalogue(sourceKind)
+  if (shot == null || shot.fetchedAtMs <= (cached.lastAttemptAtMs ?? 0)) {
+    return false
+  }
+  primeOpenaiCatalogue(shot)
+  return true
+}
+
 function primed() uses files, shell {
   for (const kind of KINDS) {
-    const text = getCachedOpenaiCatalogue(kind) == null ? catalogueKeep.kept(`openai-${kind}`) : null
-    if (text == null) {
+    const shot = getCachedOpenaiCatalogue(kind) == null ? keptCatalogue(kind) : null
+    if (shot == null) {
       continue
     }
-    try {
-      const shot: OpenaiCatalogueSnapshot = json.parse(text)
-      primeOpenaiCatalogue(shot)
-    } catch {
-    }
+    primeOpenaiCatalogue(shot)
   }
 }
 
