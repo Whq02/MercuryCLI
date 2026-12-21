@@ -150,9 +150,14 @@ function CrewmateRows(launched: GroupedMember[], now: int, width: int): string[]
 
 function renderGroupedCrewmateToolUse(members: GroupedMember[], now: int, width: int): string[] {
   let allBackground = members.length > 0
+  let waiting = 0
   for (const member of members) {
     const input = toolViewsRegistry.parsed(dialog.textOf(member.call))
     const output: json.Value = member.result.kind == "result" ? member.result.toolUseResult ?? null : null
+    const waits = wirecore.at(output, "waitsTurn")
+    if (waits != null && waits.kind == "bool" && waits.bool) {
+      waiting += 1
+    }
     const background = wirecore.at(input, "run_in_background")
     const requested = background != null && background.kind == "bool" && background.bool
     const started = wirecore.text(output, "status") == "async_launched" && wirecore.text(output, "backgroundReason") != "turn-interrupted"
@@ -161,7 +166,8 @@ function renderGroupedCrewmateToolUse(members: GroupedMember[], now: int, width:
     }
   }
   const headerText = `${members.length} crewmates finished`
-  const header = allBackground ? style.paint(`${members.length} background crewmates launched`, { ...style.plain(), bold: true }) : `${style.paint(headerText, { ...style.plain(), bold: true })} ${CtrlOToExpand.CtrlOToExpand(true)}`
+  const turns = waiting == 0 ? "" : `${itemGap.GAP}${members.length - waiting} at work, ${waiting} wait their turn`
+  const header = allBackground ? style.paint(`${members.length} background crewmates launched${turns}`, { ...style.plain(), bold: true }) : `${style.paint(headerText, { ...style.plain(), bold: true })} ${CtrlOToExpand.CtrlOToExpand(true)}`
   return [header, ...CrewmateRows(members, now, width)]
 }
 

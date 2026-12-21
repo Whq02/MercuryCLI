@@ -78,6 +78,10 @@ const CLOUD_POSTS_THROUGH_DOOR: resultText.Pair = { today: "A cloud seat must po
 
 const CREWMATE_LAUNCHED_BACKGROUND: resultText.Pair = { today: "Crewmate launched in the background.", text: "The crewmate started in the background." }
 
+const RESUMED_WAITS_TURN: resultText.Pair = { today: " It waits its turn: {atWork} of {most} are at work ({door}) and {inLine} wait.", text: "\n\nThe crewmate waits for its turn. Active crewmates: {atWork} of {most} ({door}). Crewmates that wait: {inLine}." }
+
+const CREWMATE_WAITS_TURN: resultText.Pair = { today: "Crewmate launched in the background; it waits its turn: {atWork} of {most} are at work ({door}) and {inLine} wait.", text: "The crewmate waits for its turn in the background. Active crewmates: {atWork} of {most} ({door}). Crewmates that wait: {inLine}." }
+
 const CREWMATE_WORKING_BACKGROUND: resultText.Pair = { today: "The crewmate is working in the background — you will be notified automatically when it completes.", text: "The crewmate runs in the background. You get an automatic notice when it finishes." }
 
 const CREWMATE_DO_NOT_REPEAT: resultText.Pair = { today: "Do not repeat the launched crewmate's work: keep off the same files and subject matter — either pick up something disjoint or give the user a one-line note about the launch and stop.", text: "Do not repeat its work or use the same files or subject. Do separate work. Or tell the user about the launch in one line. Then stop." }
@@ -161,15 +165,9 @@ const WAIT_SEAT: resultText.Pair = { today: "Name one enrolled seat for the wait
 
 const HELD_ONE: resultText.Pair = { today: "{names} is named but cannot be woken by a post (stopped, paused or already resuming) — ResumeCrewmate restarts a stopped seat.", text: "Named: {names}. A post cannot wake a seat that stopped, paused or already started to resume. ResumeCrewmate restarts a stopped seat." }
 
-const CAP_ONE: resultText.Pair = { today: "Crewmate dispatch refused: {running} crewmate is already running and the cap is {cap} ({door}). Wait for one to finish, stop one, or continue the work directly.", text: "Crewmate launch refused. Active crewmates: {running}. Limit: {cap} ({door}). Wait for one to finish, stop one or continue directly." }
-
 const OVERRIDES_ONE: resultText.Pair = { today: " Its {list} was not applied: a running crewmate keeps its model and effort; name them again on ResumeCrewmate once it has finished.", text: " Did not apply {list}. The model and effort stay the same while the crewmate runs. Give them again to ResumeCrewmate after it finishes." }
 
 const HELD_MANY: resultText.Pair = { today: "{names} are named but cannot be woken by a post (stopped, paused or already resuming) — ResumeCrewmate restarts a stopped seat.", text: "Named: {names}. A post cannot wake a seat that stopped, paused or already started to resume. ResumeCrewmate restarts a stopped seat." }
-
-const CAP_MANY: resultText.Pair = { today: "Crewmate dispatch refused: {running} crewmates are already running and the cap is {cap} ({door}). Wait for one to finish, stop one, or continue the work directly.", text: "Crewmate launch refused. Active crewmates: {running}. Limit: {cap} ({door}). Wait for one to finish, stop one or continue directly." }
-
-const CAP_OVER: resultText.Pair = { today: "Crewmate dispatch refused: {running} crewmates are already running and the cap is {cap} ({door}). {mustEnd} of them must finish before another can start: wait for them, stop them, or continue the work directly.", text: "Crewmate launch refused. Active crewmates: {running}. Limit: {cap} ({door}).\n\n{mustEnd} crewmates must end before the next launch. Wait for them, stop them or continue directly." }
 
 const OVERRIDES_MANY: resultText.Pair = { today: " Its {list} were not applied: a running crewmate keeps its model and effort; name them again on ResumeCrewmate once it has finished.", text: " Did not apply {list}. The model and effort stay the same while the crewmate runs. Give them again to ResumeCrewmate after it finishes." }
 

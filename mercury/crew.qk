@@ -127,13 +127,12 @@ function launching(parts: dialog.Part[], crew: Crew) uses files, shell, screen, 
   if (crew.name != LEAD || parts.filter(part => part.kind == "call" && part.name == crewmate.CREWMATE_TOOL_NAME).length < 2) {
     return
   }
-  const prior = working()
   const batch = messageStarts.batch()
   let changed = false
   try {
     for (const part of parts) {
       if (part.kind == "call" && part.name == crewmate.CREWMATE_TOOL_NAME) {
-        if (crewmateCall.prelaunch(part, crew.target, crew.allowed, prior, batch)) {
+        if (crewmateCall.prelaunch(part, crew.target, crew.allowed, batch)) {
           changed = true
         }
       }
@@ -1338,7 +1337,8 @@ door function start(name: string, prompt: SeatTurn, granted: string | null): int
       launchGrants.set(name, granted)
     }
   }
-  return jobs.kept(spawn runCrewmate.seatTurn(name, prompt))
+  const turn = governor.enterTurn(name, crewmateDefaults.crewmateConcurrencyCap(crewmateDoctrine.crewmateFanoutCap()).cap)
+  return jobs.kept(spawn runCrewmate.seatTurn(name, prompt, turn))
 }
 
 function launchLeasesOf(name: string): string | null uses files, shell, clock, random, screen {

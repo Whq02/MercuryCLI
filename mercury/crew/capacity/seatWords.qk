@@ -4,12 +4,18 @@ const WORD_BYTE = regex.compile("\\w", "")
 
 type SeatWaitFacts = { width: int, holders: string[] }
 
+type TurnFacts = { atWork: int, most: int, inLine: int }
+
 type WaitSentence = { gate: string, holders: string }
 
 function seatWaitWords(facts: SeatWaitFacts): string {
   const gate = `waiting for a seat \u{2014} ${min(facts.holders.length, facts.width)} of ${facts.width} held`
   const holders = facts.holders.join(", ")
   return holders == "" ? gate : `${gate} (${holders})`
+}
+
+function turnWaitWords(facts: TurnFacts): string {
+  return `waiting its turn \u{2014} ${facts.atWork} of ${facts.most} at work`
 }
 
 function splitWaitSentence(sentence: string): WaitSentence {

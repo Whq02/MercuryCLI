@@ -47,7 +47,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   return waited(use.id, done)
 }
 
-function prelaunch(part: dialog.Part, target: route.Target, allowed: bool, prior: int, batch: int): bool uses files, shell, screen, network, clock, random, secrets {
+function prelaunch(part: dialog.Part, target: route.Target, allowed: bool, batch: int): bool uses files, shell, screen, network, clock, random, secrets {
   if (part.kind != "call") {
     return false
   }
@@ -55,7 +55,7 @@ function prelaunch(part: dialog.Part, target: route.Target, allowed: bool, prior
     return false
   }
   try {
-    const done = launch(part.id, given, target, allowed, prior, batch)
+    const done = launch(part.id, given, target, allowed, batch)
     crew.launched(part.id, done)
     return !done.failed
   } catch (e: tools.Refused) {
@@ -65,7 +65,7 @@ function prelaunch(part: dialog.Part, target: route.Target, allowed: bool, prior
   return false
 }
 
-function launch(callId: string, given: json.Value, target: route.Target, allowed: bool, prior?: int, batch?: int): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+function launch(callId: string, given: json.Value, target: route.Target, allowed: bool, batch?: int): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const input = json.parse<Input>(json.stringify(given)) catch {
     fail crewResult.refusal(grepResultWords.FIELDS)
   }
@@ -100,13 +100,6 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     if (!capability.available) {
       fail crewResult.refusal(resultText.format(crewResultWords.PREFLIGHT, [["detail", capability.detail]]))
     }
-  }
-  const fanout = crewmateDefaults.crewmateConcurrencyCap(crewmateDoctrine.crewmateFanoutCap())
-  const runningAgents = prior ?? crew.working()
-  if (runningAgents >= fanout.cap) {
-    const mustEnd = runningAgents - fanout.cap + 1
-    const words = mustEnd > 1 ? crewResultWords.CAP_OVER : runningAgents == 1 ? crewResultWords.CAP_ONE : crewResultWords.CAP_MANY
-    fail crewResult.refusal(resultText.format(words, [["running", `${runningAgents}`], ["cap", `${fanout.cap}`], ["door", fanout.source == "env" ? "MERCURY_AGENT_FANOUT_CAP" : "Crewmates at once in /config"], ["mustEnd", `${mustEnd}`]]))
   }
   const leadModel = crew.leadSelector()
   const typedModel = input.model ?? ""
@@ -205,7 +198,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     messageStarts.include(batch, on.selector, name)
   }
   crew.begin(name, prompt, "main")
-  if (prior == null) {
+  if (batch == null) {
     boardSeam.saved()
   }
   const stepped = on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.effort == "" ? { model: on.selector, name: shown, asked: on.adjustedFrom } : { model: on.selector, name: shown, asked: on.adjustedFrom, sent: on.effort })
@@ -217,7 +210,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   if (foreground) {
     return { text: note, modelText: modelNote, failed: false, agentId, wait: true, prompt: input.prompt, output: null }
   }
-  const launched: crewmateResultBlock.Launched = { agentId, agentName: named != "" || name != crew.brief(input.description) ? name : "", modelNote: note, modelEngine: modelNote, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "" }
+  const launched: crewmateResultBlock.Launched = { agentId, agentName: named != "" || name != crew.brief(input.description) ? name : "", modelNote: note, modelEngine: modelNote, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "", turn: crewmateResultBlock.turnWait(name) }
   return crewmateResultBlock.launched(launched, input.description, input.prompt)
 }
 

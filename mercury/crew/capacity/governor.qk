@@ -10,11 +10,61 @@ type Waiter = { req: PermitRequest, enqueuedAt: int, ticket: int }
 
 type Attempt = { grant?: PermitGrant, ticket: int }
 
+type Turn = { id: int, seat: string, ticket: int }
+
+type Turns = { atWork: int[], inLine: Turn[] }
+
 let modelLanes = DEFAULT_MODEL_LANES
 let held: PermitGrant[] = []
 let waiters: Waiter[] = []
 let permitSeq = 0
 let callSeq = 0
+let turns: Turns = { atWork: [], inLine: [] }
+let turnSeq = 0
+let places = 1
+
+function admitted(had: Turns, most: int): Turns {
+  let atWork = had.atWork
+  let inLine = had.inLine
+  while (inLine.length > 0 && atWork.length < most) {
+    const next = inLine[0]
+    inLine = inLine.slice(1)
+    atWork = [...atWork, next.id]
+    if (next.ticket != 0) {
+      jobs.wake(next.ticket)
+    }
+  }
+  return { atWork, inLine }
+}
+
+door function enterTurn(seat: string, most: int): int {
+  places = max(1, most)
+  turnSeq += 1
+  turns = admitted({ atWork: turns.atWork, inLine: [...turns.inLine, { id: turnSeq, seat, ticket: 0 }] }, places)
+  return turnSeq
+}
+
+door function turnTicket(id: int): int {
+  const at = turns.inLine.findIndex(turn => turn.id == id)
+  if (at < 0) {
+    return 0
+  }
+  const ticket = jobs.signal()
+  turns.inLine[at].ticket = ticket
+  return ticket
+}
+
+door function leaveTurn(id: int) {
+  turns = admitted({ atWork: turns.atWork.filter(held => held != id), inLine: turns.inLine.filter(turn => turn.id != id) }, places)
+}
+
+door function waitsTurn(seat: string): bool {
+  return turns.inLine.some(turn => turn.seat == seat)
+}
+
+door function turnFacts(): seatWords.TurnFacts {
+  return { atWork: turns.atWork.length, most: places, inLine: turns.inLine.length }
+}
 
 door function setGovernorCeilings(lanes: int) {
   modelLanes = max(1, lanes)
@@ -90,6 +140,11 @@ door function interrupt(seat: string) {
   for (const waiter of waiters) {
     if (waiter.req.callId.startsWith(prefix)) {
       jobs.wake(waiter.ticket)
+    }
+  }
+  for (const turn of turns.inLine) {
+    if (turn.seat == seat && turn.ticket != 0) {
+      jobs.wake(turn.ticket)
     }
   }
 }

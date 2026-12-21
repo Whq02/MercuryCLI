@@ -1,4 +1,34 @@
-function seatTurn(name: string, first: crew.SeatTurn): int uses files, shell, screen, network, clock, random, secrets {
+function seatTurn(name: string, first: crew.SeatTurn, turn: int): int uses files, shell, screen, network, clock, random, secrets {
+  let status = 1
+  try {
+    status = seatTurns(name, first, turn)
+  } finally {
+    governor.leaveTurn(turn)
+  }
+  return status
+}
+
+function turnTaken(name: string, turn: int) uses clock {
+  let said = ""
+  while (!crew.halted(name)) {
+    const ticket = governor.turnTicket(turn)
+    if (ticket == 0) {
+      break
+    }
+    const words = seatWords.turnWaitWords(governor.turnFacts())
+    if (words != said) {
+      chat.crewed(crew.change(name, { wait: words }))
+      said = words
+    }
+    clock.wait(ticket, clock.NO_DEADLINE)
+  }
+  if (said != "") {
+    chat.crewed(crew.change(name, { wait: "" }))
+  }
+}
+
+function seatTurns(name: string, first: crew.SeatTurn, turn: int): int uses files, shell, screen, network, clock, random, secrets {
+  turnTaken(name, turn)
   let input = first
   const prompt = first.kind == "message" ? first.text : first.notices.map(notice => notice.text).join("\n")
   let status = 0
@@ -9,10 +39,11 @@ function seatTurn(name: string, first: crew.SeatTurn): int uses files, shell, sc
   }
   let opening: dialog.Part[] = agent == null || kept == null ? [] : crewmateStart.fireCrewmateStart(name, agent, prompt, kept.on.selector, filesCwd.getCwd(name))
   while (true) {
-    const turn = spawn oneTurn(name, input, opening)
+    turnTaken(name, turn)
+    const round = spawn oneTurn(name, input, opening)
     opening = []
     try {
-      status = await turn
+      status = await round
     } catch (e: Fault) {
       status = faulted(name, `${e.what} at ${e.at}`)
     }
