@@ -19,8 +19,25 @@ function hexOf(bytes: int[]): string {
   return hex
 }
 
+const SHA256_PIECE = 65536
+
+function sha256Absorb(mid: shash256.Mid, data: string): shash256.Mid {
+  let state = mid
+  for (let at = 0; at < data.length; at += SHA256_PIECE) {
+    state = shash256.absorb(state, data.slice(at, at + SHA256_PIECE).bytes())
+  }
+  return state
+}
+
+function sha256Digest(data: string): int[] {
+  if (data.length <= SHA256_PIECE) {
+    return shash256.digest(data.bytes())
+  }
+  return shash256.finish(sha256Absorb(shash256.fresh(), data))
+}
+
 function sha256Hex(data: string): string {
-  return hexOf(shash256.digest(data.bytes()))
+  return hexOf(sha256Digest(data))
 }
 
 function rotl32(x: int, n: int): int {

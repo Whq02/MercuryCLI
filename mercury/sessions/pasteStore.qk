@@ -25,7 +25,7 @@ function isPasteHash(hash: string): bool {
 }
 
 function hashPastedText(content: string): string {
-  const bytes = shash256.digest(content.bytes())
+  const bytes = hash.sha256Digest(content)
   let hex = ""
   for (let i = 0; i < 8; i += 1) {
     hex += HEX[bytes[i] >> 4]

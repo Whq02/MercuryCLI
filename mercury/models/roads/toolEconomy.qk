@@ -216,7 +216,7 @@ function firstConversationRow(messages: dialog.Turn[]): string {
       for (const part of message.parts) {
         said.push(part.kind == "image" ? part.data : dialog.textOf(part))
       }
-      const digest = shash256.digest(said.join("\0").bytes())
+      const digest = hash.sha256Digest(said.join("\0"))
       let hex = ""
       for (let i = 0; i < 16; i += 1) {
         hex += HEX[digest[i] >> 4]

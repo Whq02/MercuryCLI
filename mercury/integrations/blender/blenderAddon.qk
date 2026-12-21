@@ -105,7 +105,7 @@ function bundleDigest(bundle: BundleFile[]): string {
   for (const file of bundle) {
     whole += `${file.path}\0${file.content}\0`
   }
-  return loadSkillsDir.hex(shash256.digest(whole.bytes()))
+  return loadSkillsDir.hex(hash.sha256Digest(whole))
 }
 
 function filePath(home: string, relative: string): string uses files {

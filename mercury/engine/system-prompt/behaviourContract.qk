@@ -249,7 +249,7 @@ function digestOf(sections: BehaviourSection[], stable: bool): string {
     }
     fed.push(`${section.group}\x1f${section.name}\x1f${section.scope}\x1f${section.text}\x1e`)
   }
-  return `bc1-${hex(shash256.digest(fed.join("").bytes()), 24)}`
+  return `bc1-${hex(hash.sha256Digest(fed.join("")), 24)}`
 }
 
 function stableBehaviourDigest(contract: BehaviourContract): string {
@@ -416,7 +416,7 @@ function contentKey(segments: string[]): string {
   if (known != null) {
     return known
   }
-  const key = hex(shash256.digest(fed.bytes()), 64)
+  const key = hex(hash.sha256Digest(fed), 64)
   keepContentKey(fed, key)
   return key
 }

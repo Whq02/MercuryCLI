@@ -33,21 +33,21 @@ function hashTree(root: string): string uses files {
   walk(root, root, "", entries, false)
   let rows = entries.map(entry => entry.unreadableDir ? { ...entry, rel: `${entry.rel != "" ? entry.rel : "."}/` } : entry)
   rows.sort((a, b) => a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0)
-  let bytes: int[] = []
+  let digest = shash256.fresh()
   for (const row of rows) {
-    bytes = bytes.concat(row.rel.bytes(), [0])
+    digest = hash.sha256Absorb(digest, row.rel + "\0")
     if (row.unreadableDir) {
-      bytes = bytes.concat("<unreadable-dir>".bytes())
+      digest = hash.sha256Absorb(digest, "<unreadable-dir>")
     } else {
       const text = files.read(row.path) catch {
-        bytes = bytes.concat("<unreadable>".bytes(), [0])
+        digest = hash.sha256Absorb(digest, "<unreadable>\0")
         continue
       }
-      bytes = bytes.concat(text.bytes())
+      digest = hash.sha256Absorb(digest, text)
     }
-    bytes.push(0)
+    digest = shash256.absorb(digest, [0])
   }
-  return `sha256:${loadSkillsDir.hex(shash256.digest(bytes))}`
+  return `sha256:${loadSkillsDir.hex(shash256.finish(digest))}`
 }
 
 function treeFileDigests(root: string, except: string[]): Map<string, string> uses files {
@@ -66,7 +66,7 @@ function treeFileDigests(root: string, except: string[]): Map<string, string> us
       out.set(entry.rel, "<unreadable>")
       continue
     }
-    out.set(entry.rel, loadSkillsDir.hex(shash256.digest(text.bytes())))
+    out.set(entry.rel, loadSkillsDir.hex(hash.sha256Digest(text)))
   }
   return out
 }

@@ -38,7 +38,7 @@ function capsuleContinuationLine(ownerKey: string, maxRefs: int): string | null 
 const DIGEST_MARK = "\n\ncapsule-digest:"
 
 function sha12(textIn: string): string {
-  const digest = shash256.digest(textIn.bytes())
+  const digest = hash.sha256Digest(textIn)
   const hex = "0123456789abcdef"
   let out = ""
   for (let i = 0; i < 6; i += 1) {

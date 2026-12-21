@@ -44,7 +44,7 @@ function spillSeamContext(text: string, fileLabel: string): Spill uses files, sh
   }
   try {
     ledger.ensured(dir)
-    const digest = loadSkillsDir.hex(shash256.digest(text.bytes())).slice(0, 12)
+    const digest = loadSkillsDir.hex(hash.sha256Digest(text)).slice(0, 12)
     const path = paths.join(gitRoot.style(), dir, `${safeLabelOf(fileLabel)}-${digest}.txt`)
     files.write(path, text)
     return { path, error: "" }

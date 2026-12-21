@@ -3,7 +3,7 @@ type SlotHolder = { owner: string, slot: int, pid: int, start?: string, crewmate
 const OWNER_HEX = regex.compile("^[a-f0-9]{64}$", "")
 
 function sha256Hex(text: string): string {
-  return numerals.hex(shash256.digest(text.bytes()))
+  return numerals.hex(hash.sha256Digest(text))
 }
 
 function compatEndpointDigest(baseUrl: string): string {

@@ -7,7 +7,7 @@ cache(16) let opened: Map<string, BuiltFile> = new Map()
 let parsed: json.Value = null
 
 function built(path: string, bytes: string): BuiltFile {
-  return { path, bytes, size: bytes.length, tag: `"${numerals.hex(shash256.digest(bytes.bytes()))}"` }
+  return { path, bytes, size: bytes.length, tag: `"${numerals.hex(hash.sha256Digest(bytes))}"` }
 }
 
 door function bundledPhoneFile(path: string): BuiltFile | null {

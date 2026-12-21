@@ -4,7 +4,7 @@ const HEX = "0123456789abcdef"
 type CacheDomainInputs = { providerScope: string, servedModel: string, behaviorContractDigest: string, toolSchemaDigest: string, profileId: string }
 
 function digest(text: string, digits: int): string {
-  const bytes = shash256.digest(text.bytes())
+  const bytes = hash.sha256Digest(text)
   let hex = ""
   for (let i = 0; i * 2 < digits; i += 1) {
     hex += HEX[bytes[i] >> 4]

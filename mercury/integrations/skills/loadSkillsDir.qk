@@ -364,7 +364,7 @@ function loadSkillsFromDir(dir: string, source: string, sourceLabel: string): Lo
       continue
     }
     const skill = skillOf(name, parsed.frontmatter, parsed.content, source, skillDir, "skills", parseSkillPathFilters(parsed.frontmatter), "")
-    results.push({ skill, filePath: skillFile, source: sourceLabel, digest: hex(shash256.digest(markdown.bytes())) })
+    results.push({ skill, filePath: skillFile, source: sourceLabel, digest: hex(hash.sha256Digest(markdown)) })
   }
   return results
 }
