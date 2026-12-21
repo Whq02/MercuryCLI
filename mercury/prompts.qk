@@ -2827,8 +2827,9 @@ function healthNodeNotLaidOut(version: string): string { return `node ${version}
 const HEALTH_NODE_NO_PACK_FIX = "The web and Pyright servers and the js debug adapter need Node.js; no pack exists for this system."
 const HEALTH_RIPGREP_BUILTIN = "ripgrep builtin @ rg present"
 function adapterNoArchive(archive: string, folder: string): string { return `${archive} is not in ${folder}` }
-function packFetching(title: string, version: string, bytes: int): string { return `Fetching ${title} ${version} (${(bytes + 524288) / 1048576} MB)` }
-function packsComing(fetched: bool, bytes: int, folder: string): string { return `Mercury ${fetched ? "downloads" : "puts"} ${(bytes + 524288) / 1048576} MB of tools ${fetched ? "to" : "in"} ${folder}` }
+function packSize(bytes: int): string { return bytes < 1048576 ? `${(bytes + 1023) / 1024} KB` : `${(bytes + 524288) / 1048576} MB` }
+function packFetching(title: string, version: string, bytes: int): string { return `Fetching ${title} ${version} (${packSize(bytes)})` }
+function packsComing(fetched: bool, bytes: int, folder: string): string { return `Mercury ${fetched ? "downloads" : "puts"} ${packSize(bytes)} of tools ${fetched ? "to" : "in"} ${folder}` }
 function packComing(title: string, version: string): string { return `  ${title} ${version}` }
 function packFault(why: string): string { return `    ${why}` }
 function packsLater(count: int): string { return count == 1 ? "1 tool did not install: Mercury downloads it when it starts" : `${count} tools did not install: Mercury downloads them when it starts` }
