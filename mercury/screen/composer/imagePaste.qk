@@ -1,5 +1,6 @@
 const PASTE_THRESHOLD = 800
 const CF_DIB = 8
+const CF_UNICODETEXT = 13
 const CLIPBOARD_TIMEOUT_MS = 2000
 const HEX = "0123456789abcdef"
 
@@ -136,12 +137,20 @@ function readClipboardText(): string uses shell {
   if (native != null && native != "") {
     return native
   }
+  const text = windowWin.clipboardHolds(CF_UNICODETEXT) catch { true }
+  if (!text) {
+    return ""
+  }
   const result = clipboard(["powershell", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Console]::Out.Write((Get-Clipboard -Raw))"])
   return result != null && result.code == 0 ? result.stdout : ""
 }
 
 function readClipboardPathText(platform: string): string | null uses shell {
-  const commands: string[][] = platform == "darwin" ? [["osascript", "-e", "POSIX path of (the clipboard as \u{ab}class furl\u{bb})"]] : platform == "win32" ? [["powershell", "-NoProfile", "-Command", "Get-Clipboard"]] : [["xclip", "-selection", "clipboard", "-t", "text/plain", "-o"], ["wl-paste"]]
+  if (platform == "win32") {
+    const text = readClipboardText().trim()
+    return text == "" ? null : text
+  }
+  const commands: string[][] = platform == "darwin" ? [["osascript", "-e", "POSIX path of (the clipboard as \u{ab}class furl\u{bb})"]] : [["xclip", "-selection", "clipboard", "-t", "text/plain", "-o"], ["wl-paste"]]
   for (const command of commands) {
     const result = clipboard(command)
     if (result == null || result.code != 0 || result.stdout.trim() == "") {
