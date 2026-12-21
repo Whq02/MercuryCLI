@@ -232,6 +232,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
       const current = crewFacts.hostedSeats(daemonConnector.workRoster(id).rows)
       chat.rostered(current.length == 0 ? saved : current)
       chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", daemonConnector.tailThoughts(id), displayedLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), now)
+      chat.folding(daemonConnector.fold(id, now))
       useAuthWallHold.observed(daemonConnector.records(id))
       if (displayedLive(id).inFlight) {
         prepared = ""

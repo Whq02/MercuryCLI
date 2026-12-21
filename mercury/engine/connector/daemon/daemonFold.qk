@@ -1,5 +1,8 @@
 type State = { live: json.Value, exitLatch: json.Value, latchUntilMs: int, lingerUntilMs: int }
 
+const STAGES: foldStatus.FoldStage[] = ["session-memory", "micro-compaction", "summarising", "restoring"]
+const EXITS: foldStatus.FoldExit[] = ["landed", "cancelled", "failed"]
+
 function fresh(): State {
   return { live: null, exitLatch: null, latchUntilMs: 0, lingerUntilMs: 0 }
 }
@@ -12,6 +15,29 @@ function field(status: json.Value, key: string): json.Value {
 function intField(status: json.Value, key: string): int | null {
   const value = field(status, key)
   return value != null && value.kind == "int" ? value : null
+}
+
+function status(record: json.Value): foldStatus.FoldStatus | null {
+  const startedAtMs = intField(record, "startedAtMs")
+  if (startedAtMs == null) {
+    return null
+  }
+  const stages = field(record, "stages")
+  const names = stages != null && stages.kind == "list" ? stages.map(stage => entryCodec.str(stage)) : []
+  const fill = field(record, "fill")
+  return {
+    trigger: entryCodec.str(field(record, "trigger")) == "manual" ? "manual" : "auto",
+    startedAtMs,
+    stages: STAGES.filter(stage => names.includes(stage)),
+    stage: STAGES.find(stage => stage == entryCodec.str(field(record, "stage"))) ?? null,
+    fill: fill == null ? null : parseFloat(json.stringify(fill)),
+    summaryTokens: intField(record, "summaryTokens") ?? 0,
+    summaryCapTokens: intField(record, "summaryCapTokens") ?? 0,
+    attempt: intField(record, "attempt") ?? 1,
+    exit: EXITS.find(exit => exit == entryCodec.str(field(record, "exit"))) ?? null,
+    endedAtMs: intField(record, "endedAtMs"),
+    reason: entryCodec.str(field(record, "reason")) ?? ""
+  }
 }
 
 function exited(status: json.Value): bool {

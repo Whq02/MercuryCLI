@@ -1382,6 +1382,13 @@ door function gauged(line: TokenWarning.Line | null) {
   app.state.tokenWarning = line
 }
 
+door function folding(status: foldStatus.FoldStatus | null) {
+  if (app == null) {
+    return
+  }
+  app.state.folding = status
+}
+
 door function foldBegan(trigger: foldStatus.FoldTrigger, now: int) {
   if (app == null) {
     return
