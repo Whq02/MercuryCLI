@@ -126,12 +126,15 @@ function based(flag: flagNames.Flag, home: string): string uses shell {
   return base
 }
 
-door function listed(sourceKind: OpenaiAccountSourceKind, now: int): fetchDeadline.Answered uses files, shell, clock, network, secrets {
+door function listed(sourceKind: OpenaiAccountSourceKind, now: int, candidate?: string): fetchDeadline.Answered uses files, shell, clock, network, secrets {
   const query = `/models?client_version=${requestHeaders.VERSION}`
   let headers: Map<string, string> = { "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()), accept: "*/*", "accept-language": "*", "sec-fetch-mode": "cors" }
   if (sourceKind == "api-key") {
-    const key = signin.credential("openai") catch {
-      return { status: 0, body: "", error: "account-source-unavailable", headers: new Map() }
+    let key = candidate
+    if (key == null) {
+      key = signin.credential("openai") catch {
+        return { status: 0, body: "", error: "account-source-unavailable", headers: new Map() }
+      }
     }
     headers.set("authorization", `Bearer ${key}`)
     return fetchDeadline.fetchWithProviderDeadline("openai", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${based("MERCURY_OPENAI_API_BASE", OPENAI_API_BASE)}${query}`, headers, "")
@@ -157,8 +160,7 @@ door function listed(sourceKind: OpenaiAccountSourceKind, now: int): fetchDeadli
   return fetchDeadline.fetchWithProviderDeadline("openai", CATALOGUE_FETCH_TIMEOUT_MS, "GET", url, headers, "")
 }
 
-function fetchOpenaiLiveModels(sourceKind: OpenaiAccountSourceKind, now: int): Listed uses files, shell, clock, network, secrets {
-  const answered = listed(sourceKind, now)
+function modelsFrom(answered: fetchDeadline.Answered): Listed {
   if (answered.status == 0) {
     return { models: [], error: answered.error }
   }
@@ -227,7 +229,10 @@ function refreshOpenaiCatalogue(sourceKind: OpenaiAccountSourceKind, force: bool
   if (!due(sourceKind, force, now)) {
     return readElsewhereSince(sourceKind)
   }
-  const read = fetchOpenaiLiveModels(sourceKind, now)
+  return acceptRead(sourceKind, modelsFrom(listed(sourceKind, now)), now)
+}
+
+function acceptRead(sourceKind: OpenaiAccountSourceKind, read: Listed, now: int): bool uses files, shell, clock {
   const changed = settled(sourceKind, read, now)
   if (read.error == "") {
     const shot: OpenaiCatalogueSnapshot = { sourceKind, models: read.models, fetchedAtMs: now }
