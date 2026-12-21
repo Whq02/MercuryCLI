@@ -11,6 +11,7 @@ type Held = { raw: string | null, parts: int, at: int }
 let held: Map<string, Held> = new Map()
 let refused = false
 let locked: bool | null = null
+let refusedWhileLocked = false
 
 function runSecurity(args: string[], input: string | null): int uses files, shell {
   if (!authPortable.keychainReachable()) {
@@ -126,24 +127,63 @@ function erasePartsAfter(service: string, kept: int, had: int) uses files, shell
   }
 }
 
+function refusalRecord(): string uses files, shell {
+  return paths.join(filesPath.style(), envUtils.getMercuryHome() ?? "", "keychain-refused")
+}
+
+door function noteRefusal() uses files, shell {
+  refusedWhileLocked = runSecurity(["show-keychain-info"], null) == 36
+  refused = true
+  files.write(refusalRecord(), refusedWhileLocked ? "locked" : "refused") catch {}
+}
+
+door function clearRefusal() uses files, shell {
+  refused = false
+  refusedWhileLocked = false
+  locked = null
+  files.remove(refusalRecord()) catch {}
+}
+
+door function refusedNow(): bool uses files, shell {
+  const recorded = files.read(refusalRecord()) catch {
+    ""
+  }
+  if (!refused && recorded == "") {
+    return false
+  }
+  if ((refusedWhileLocked || recorded == "locked") && runSecurity(["show-keychain-info"], null) == 0) {
+    refused = false
+    refusedWhileLocked = false
+    locked = null
+    files.remove(refusalRecord()) catch {}
+    return false
+  }
+  refused = true
+  return true
+}
+
 door function readKeychainServiceSync(service: string): string | null uses files, shell {
   const now = clock.ticks()
   const known = held.get(service)
   if (known != null && now - known.at < KEYCHAIN_CACHE_TTL_NS) {
     return known.raw
   }
-  if (refused) {
+  if (refusedNow()) {
     return known?.raw ?? null
   }
   const looked = lookup(service)
-  refused = looked.failed
+  if (looked.failed) {
+    noteRefusal()
+  } else if (looked.raw != null) {
+    files.remove(refusalRecord()) catch {}
+  }
   const kept = looked.failed && known != null ? known : { raw: looked.raw, parts: looked.parts, at: now }
   held.set(service, { raw: kept.raw, parts: kept.parts, at: now })
   return kept.raw
 }
 
 door function writeKeychainService(service: string, value: string): bool uses files, shell {
-  if (refused) {
+  if (refusedNow()) {
     return false
   }
   const had = held.get(service)?.parts ?? lookup(service).parts
@@ -158,7 +198,7 @@ door function writeKeychainService(service: string, value: string): bool uses fi
 }
 
 door function deleteKeychainService(service: string): bool uses files, shell {
-  if (refused) {
+  if (refusedNow()) {
     return false
   }
   const had = held.get(service)?.parts ?? lookup(service).parts
