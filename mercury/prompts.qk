@@ -1418,6 +1418,8 @@ const DAP_KOTLIN_HINT = "download the kotlin-debug-adapter release (github.com/f
 const DAP_LAUNCH_NEEDS_PROGRAM = "launch needs program"
 const DAP_QK_NO_QUICKLS = "quickls is not beside Mercury, so a .qk program cannot be built for the debugger"
 function dapQuicksilverUnbuilt(error: string): string { return `the .qk program did not build for the debugger:\n${error}` }
+function dapDotnetNoProject(source: string): string { return `no .csproj stands above ${source}. Give program the built .dll.` }
+function dapDotnetUnbuilt(project: string): string { return `${project} has no Debug build. Run \`dotnet build ${project}\`, then launch again.` }
 const DAP_NETCOREDBG_MACOS = "brew install netcoredbg (or the Samsung/netcoredbg releases)"
 const DAP_NETCOREDBG_OTHER = "download netcoredbg from github.com/Samsung/netcoredbg/releases (the Windows and Linux archives ship the netcoredbg binary) and put it on PATH"
 const DAP_NEVER_INITIALIZED = "adapter never sent initialized (10s)"

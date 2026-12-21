@@ -4,6 +4,7 @@ const PROBE_TIMEOUT_MS = 8000
 const CACHE_TTL_MS = 30000
 const PYCACHE_KEYS_KEPT = 4
 const PYCACHE_USED = ".used"
+const DOTNET_CONFIG = ".runtimeconfig.json"
 
 type Adapter = {
   command: string,
@@ -43,9 +44,65 @@ function find(name: string): string uses files, shell {
   return which.whichSync(name, "window") ?? ""
 }
 
-type QuicksilverImage = { image: string, error: string }
+type BuiltImage = { image: string, error: string }
 
-function quicksilverImage(program: string, cwd: string): QuicksilverImage uses files, shell {
+function dotnetProgram(program: string): bool uses files {
+  const ext = paths.extname(filesPath.style(), program).toLowerCase()
+  const stem = ext == ".dll" || ext == ".exe" ? program.slice(0, program.length - ext.length) : program
+  return folders.exists(`${stem}${DOTNET_CONFIG}`)
+}
+
+function named(folder: string): string[] uses files {
+  const entries = files.list(folder) catch {
+    return []
+  }
+  return entries.map(entry => paths.join(filesPath.style(), folder, entry.name))
+}
+
+function dotnetProject(source: string): string uses files {
+  const style = filesPath.style()
+  let folder = paths.dirname(style, source)
+  for (;;) {
+    for (const path of named(folder)) {
+      if (path.endsWith(".csproj")) {
+        return path
+      }
+    }
+    const up = paths.dirname(style, folder)
+    if (up == folder) {
+      return ""
+    }
+    folder = up
+  }
+}
+
+function dotnetImage(source: string): BuiltImage uses files {
+  const style = filesPath.style()
+  const project = dotnetProject(source)
+  if (project == "") {
+    return { image: "", error: prompts.dapDotnetNoProject(source) }
+  }
+  let image = ""
+  let newest = 0
+  for (const framework of named(paths.join(style, paths.dirname(style, project), "bin/Debug"))) {
+    for (const path of named(framework)) {
+      if (!path.endsWith(DOTNET_CONFIG)) {
+        continue
+      }
+      const built = `${path.slice(0, path.length - DOTNET_CONFIG.length)}.dll`
+      const at = files.stat(built).modified catch {
+        continue
+      }
+      if (at > newest) {
+        image = built
+        newest = at
+      }
+    }
+  }
+  return image != "" ? { image, error: "" } : { image: "", error: prompts.dapDotnetUnbuilt(project) }
+}
+
+function quicksilverImage(program: string, cwd: string): BuiltImage uses files, shell {
   const server = builtinServers.quickls()
   const home = settings.home()
   if (server == "" || home == null) {
@@ -759,8 +816,12 @@ function inferAdapter(program: string, cwd: string): string uses files, shell {
   if (program.endsWith(".py")) {
     return "python"
   }
+  const full = filesPath.expandPath(program, cwd)
+  if (dotnetProgram(full)) {
+    return "dotnet"
+  }
   const ext = paths.extname("posix", program).toLowerCase()
-  const declared = adapterKeyForExtension(ext, filesPath.expandPath(program, cwd), cwd)
+  const declared = adapterKeyForExtension(ext, full, cwd)
   if (declared != "") {
     return declared
   }
