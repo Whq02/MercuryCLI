@@ -100,11 +100,9 @@ function masked(op: int, text: string, mask: int[]): int[] {
   const m1 = mask[1]
   const m2 = mask[2]
   const m3 = mask[3]
-  let i = 0
-  for (const b of text.bytes()) {
+  for (let i = 0; i < text.length; i += 1) {
     const k = i & 3
-    out.push(b ^ (k == 0 ? m0 : k == 1 ? m1 : k == 2 ? m2 : m3))
-    i += 1
+    out.push(text.charCodeAt(i) ^ (k == 0 ? m0 : k == 1 ? m1 : k == 2 ? m2 : m3))
   }
   return out
 }
@@ -221,10 +219,8 @@ function frames(mut w: Wire): string[] uses network, random, secrets {
 function unmask(payload: string, frame: string, at: int): string {
   const mask = [frame.charCodeAt(at), frame.charCodeAt(at + 1), frame.charCodeAt(at + 2), frame.charCodeAt(at + 3)]
   let out: int[] = []
-  let i = 0
-  for (const b of payload.bytes()) {
-    out.push(b ^ mask[i & 3])
-    i += 1
+  for (let i = 0; i < payload.length; i += 1) {
+    out.push(payload.charCodeAt(i) ^ mask[i & 3])
   }
   return String.fromCharCode(...out)
 }

@@ -23,9 +23,8 @@ type Launch = { description: string, command: string, persistent: bool, armedAt:
 function clampWords(text: string, max: int): string {
   let count = 0
   let cut = -1
-  const bytes = text.bytes()
-  for (let i = 0; i < bytes.length; i += 1) {
-    if ((bytes[i] & 192) != 128) {
+  for (let i = 0; i < text.length; i += 1) {
+    if ((text.charCodeAt(i) & 192) != 128) {
       if (count == max - 1) {
         cut = i
       }
