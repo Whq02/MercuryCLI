@@ -174,7 +174,9 @@ function processSlashCommand(input: string, mut chatting: chat.Chatting): Answer
       return "raw"
     }
     chatting.status = 1
-    return failed(parsed.commandName, parsed.args, unknownCommandLine(parsed.commandName, list), chatting)
+    const line = unknownCommandLine(parsed.commandName, list)
+    refused(line)
+    return failed(parsed.commandName, parsed.args, line, chatting)
   }
   typedAs(parsed.commandName)
   return call(command, parsed.args, chatting)
