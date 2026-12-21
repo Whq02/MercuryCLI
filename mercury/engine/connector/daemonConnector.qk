@@ -1108,9 +1108,9 @@ function progress(id: string): Map<string, seatProjections.SessionProgressEntryV
   return seatOf(id)?.live?.progress ?? new Map()
 }
 
-function fold(id: string, now: int): json.Value {
+function fold(id: string, now: int): foldStatus.FoldStatus | null {
   const seat = seatOf(id)
-  return seat == null ? null : daemonFold.fold(seat.fold, now)
+  return seat == null ? null : daemonFold.status(daemonFold.fold(seat.fold, now))
 }
 
 function asks(id: string): connectorTypes.SessionAskV1[] {

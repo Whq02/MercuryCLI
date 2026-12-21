@@ -813,6 +813,9 @@ function refreshFamilyUsage(family: string | null, model: string, reason: anthro
     const tier = geminiAccounts.rereadGeminiPlanTierOnShow(force)
     lanes = quota || tier != null || lanes
   }
+  if (family == "local") {
+    lanes = localDiscovery.refreshLocalDiscovery(force || localAccounts.resolveLocalAccount() == null, clock.now()) || lanes
+  }
   if (reason != "open" || family == "openrouter") {
     const previous = openrouterUsageState.lastAttempt()
     const credit = openrouterUsageState.refreshOpenrouterKeyUsage(force, clock.now())
