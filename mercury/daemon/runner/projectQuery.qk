@@ -119,7 +119,6 @@ function sent(cwd: string, params: json.Value): json.Value uses files, shell, ne
   asked.set("prompt", jsonvalue.text(report.text))
   asked.set("origin", { kind: "map", map: origin })
   asked.set("by", jsonvalue.text(`mcp:${sender}`))
-  asked.set("sentAt", jsonvalue.text(dates.iso(clock.now())))
   const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: SEND_DEADLINE_MS })
   if (!reply.ok) {
     const words = reply.error != "" ? reply.error : "The session did not take the message"
