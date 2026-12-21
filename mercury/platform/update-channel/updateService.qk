@@ -122,6 +122,7 @@ function acquireAndActivate(roots: installLayout.LayoutRoots, progress: Progress
   if (lock.state != "acquired") {
     return refused("lock", "another update is already running", "wait for it to finish; if it crashed, remove <versions>/.update.lock and retry", false)
   }
+  blobStore.sweepCut(roots.versionsDir)
   const staging = paths.join(filesPath.style(), roots.versionsDir, `.download-${shell.self()}`)
   try {
     return activate(roots, progress, check, allowUnsigned, staging)

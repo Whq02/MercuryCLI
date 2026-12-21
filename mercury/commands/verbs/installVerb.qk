@@ -81,6 +81,7 @@ function attemptInstall(roots: installLayout.LayoutRoots, command: string, progr
   if (lock.state != "acquired") {
     return refusedInstall("lock", "another install/update is already running", "wait for it to finish; if it crashed, remove <versions>/.update.lock and retry")
   }
+  blobStore.sweepCut(roots.versionsDir)
   const outcome = installTransaction(roots, command, progress, force, program, verdict)
   installLayout.releaseUpdateLock(lock.lock)
   return outcome

@@ -1,6 +1,9 @@
 const BLOB_MIN_BYTES = 64 * 1024
 const SHARD = regex.compile("^[0-9a-f]{2}$", "")
 const DIGEST = regex.compile("^[0-9a-f]{64}$", "")
+const CUT = regex.compile("^(?:\\.download-\\d+|\\.staging-.+-\\d+-\\d+|\\.displaced-(.+)-\\d+-\\d+|(?:current|previous)\\.txt\\.tmp\\.\\d+)$", "")
+const CUT_BLOB = ".new-"
+const CUT_BLOB_AGE_MS = 3600000
 
 function blobStoreDir(): string | null uses files, shell {
   const home = settings.primaryHome()
@@ -44,7 +47,27 @@ function shared(source: string, target: string, digest: string, ticket: string):
   }
 }
 
-function prune() uses files, shell {
+function sweepCut(versionsDir: string) uses files {
+  const entries = files.list(versionsDir) catch {
+    return
+  }
+  const style = filesPath.style()
+  for (const entry of entries) {
+    const found = regex.find(CUT, entry.name, 0)
+    if (found == null) {
+      continue
+    }
+    const path = paths.join(style, versionsDir, entry.name)
+    const version = regex.group(found, entry.name, 1)
+    if (version != null && !folders.exists(paths.join(style, versionsDir, version))) {
+      files.rename(path, paths.join(style, versionsDir, version)) catch {}
+      continue
+    }
+    folders.remove(path) catch {}
+  }
+}
+
+function prune() uses files, shell, clock {
   const store = blobStoreDir()
   if (store == null) {
     return
@@ -62,14 +85,15 @@ function prune() uses files, shell {
       continue
     }
     for (const name of names) {
-      if (name.kind != "file" || !name.name.startsWith(shard.name) || !regex.test(DIGEST, name.name)) {
+      const cut = name.name.startsWith(CUT_BLOB)
+      if (name.kind != "file" || !cut && (!name.name.startsWith(shard.name) || !regex.test(DIGEST, name.name))) {
         continue
       }
       const path = paths.join(style, dir, name.name)
       const fact = files.lstat(path) catch {
         continue
       }
-      if (fact.kind == "file" && fact.links == 1) {
+      if (fact.links == 1 && (!cut || clock.now() - fact.modified / 1000000 > CUT_BLOB_AGE_MS)) {
         files.remove(path) catch {}
       }
     }
