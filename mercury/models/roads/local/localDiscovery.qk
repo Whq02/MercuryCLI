@@ -882,9 +882,11 @@ door function lmStudioOwnOf(key: string): LmStudioOwn | null {
   return lmStudioOwn.get(key)
 }
 
-door function lmStudioOwnRefused(key: string, fallback: LmStudioOwn, numCtx: int | null) {
-  const now = lmStudioOwn.get(key) ?? fallback
-  lmStudioOwn.set(key, { ...now, refused: true, refusedAt: numCtx })
+door function lmStudioOwnRefused(key: string, numCtx: int | null) {
+  const now = lmStudioOwn.get(key)
+  if (now != null) {
+    lmStudioOwn.set(key, { ...now, refused: true, refusedAt: numCtx })
+  }
 }
 
 door function keepLmStudioOwn(key: string, own: LmStudioOwn | null) {
@@ -1065,7 +1067,7 @@ function settleLmStudio(root: string, id: string, numCtx: int | null): LmStudioS
   if (own == null || mine == null) {
     return kept
   }
-  lmStudioOwnRefused(key, own, numCtx)
+  lmStudioOwnRefused(key, numCtx)
   if (after.length > 1 || lmStudioOwnInstance(root, id, after) == null) {
     return kept
   }
