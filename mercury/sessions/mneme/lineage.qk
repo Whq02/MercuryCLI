@@ -2,7 +2,7 @@ let session = ""
 let entry = ""
 let kept = ""
 
-door function join(record: string, _began: int, model: string, asked: bool, _last: string, now: int) uses files, shell, random {
+door function join(record: string, model: string, asked: bool, now: int) uses files, shell, random {
   const sessionId = processState.getSessionId()
   session = ""
   entry = ""
