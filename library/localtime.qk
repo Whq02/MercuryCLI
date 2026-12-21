@@ -71,14 +71,14 @@ function marked(given: string | null): string uses files, shell {
 
 function machine(given: string | null): Zone uses files, shell {
   if (given == null) {
-    return filed(MACHINE)
+    return filed(MACHINE) ?? utc()
   }
   const name = bareName(given)
   if (name == "") {
     return utc()
   }
   if (name.startsWith("/")) {
-    return filed(name)
+    return filed(name) ?? zone(nameIn(name)) ?? utc()
   }
   return zone(name) ?? ruledZone(name) ?? utc()
 }
@@ -111,9 +111,9 @@ function zone(name: string): Zone | null uses files, shell {
   return carriedZone(name)
 }
 
-function filed(path: string): Zone uses files {
+function filed(path: string): Zone | null uses files {
   const data = files.read(path) catch {
-    return utc()
+    return null
   }
   if (!data.startsWith("TZif")) {
     return utc()
@@ -127,11 +127,14 @@ function placed(path: string): string uses files {
   const real = files.realpath(path) catch {
     return ""
   }
-  const at = real.lastIndexOf("/zoneinfo")
-  if (at < 0) {
-    return path == MACHINE ? listed() : ""
-  }
-  const name = real.slice(real.indexOf("/", at + 1) + 1)
+  const name = nameIn(real)
+  return name == "" && path == MACHINE ? listed() : name
+}
+
+function nameIn(path: string): string {
+  const at = path.lastIndexOf("/zoneinfo")
+  const from = at < 0 ? -1 : path.indexOf("/", at + 1)
+  const name = from < 0 ? "" : path.slice(from + 1)
   return name.startsWith("posix/") ? name.slice(6) : name
 }
 
