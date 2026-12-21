@@ -30,6 +30,7 @@ function contentPathFor(id: string, task: TaskRow | null): string | null uses fi
   let candidates: string[] = []
   const record = crew.attached()
   if (task == null && record != "") {
+    candidates.push(crewmateTranscriptReader.crewmateTranscriptFileIn(record, id))
     const launch = crewAddress.recordedLaunchNamed(record, id)
     if (launch != null && launch.agentId == id) {
       candidates.push(crewmateTranscriptReader.crewmateTranscriptFileIn(record, launch.name))

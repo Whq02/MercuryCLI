@@ -165,6 +165,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   boardSeam.opened()
   boardStore.reserve(agentId, named != "" ? named : agentId, input.team ?? "", input.captain == true, boardStore.LEAD, crew.liveAgents())
   const foreground = input.run_in_background != true
+  crew.retire(name, agentId)
   crew.configure(name, {})
   let admitted: crew.Agent = { id: agentId, name, description: label, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema, schemaMode: input.schema_mode ?? "", worktreePath: lane == null ? "" : lane.worktreePath, worktreeBranch: lane == null ? "" : lane.worktreeBranch ?? "", gitRoot: lane == null ? "" : lane.gitRoot ?? "", background: !foreground, toolUseId: callId, began: clock.now(), turnBegan: 0, team: input.team ?? "", captain: input.captain == true, foreground, status: "running", stopReason: "" }
   if (input.leases != null) {
