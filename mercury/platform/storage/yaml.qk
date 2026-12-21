@@ -40,7 +40,7 @@ function marker(text: string, mark: string): bool {
 
 function rowsOf(input: string): Row[] {
   let rows: Row[] = []
-  const text = input.startsWith("\u{feff}") ? input.slice(3) : input
+  const text = utf8.unmarked(input)
   let number = 1
   for (const piece of text.split("\n")) {
     const raw = piece.endsWith("\r") ? piece.slice(0, piece.length - 1) : piece

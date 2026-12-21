@@ -176,7 +176,7 @@ function detectPackageManager(root: string): PackageManager uses files {
   try {
     const raw = files.read(paths.join(filesPath.style(), root, "package.json"))
     try {
-      const pkg = json.parse<PackageJson>(raw)
+      const pkg = json.parse<PackageJson>(utf8.unmarked(raw))
       const pm = (pkg.packageManager ?? "").split("@")[0]
       if (pm == "bun" || pm == "npm" || pm == "pnpm" || pm == "yarn") {
         return { bin: pm, missing: "" }
@@ -240,8 +240,8 @@ function jsProfiles(root: string): JsProfiles uses files, shell {
       return { profiles: [], manifestError: `package.json could not be read (EACCES: permission denied, open '${pkgPath}') \u{2014} fix it or declare a lockfile` }
     }
   }
-  const pkg = json.parse<PackageJson>(raw) catch {
-    return { profiles: [], manifestError: `package.json could not be read (${jsonfault.message(raw) ?? "Unexpected end of JSON input"}) \u{2014} fix it or declare a lockfile` }
+  const pkg = json.parse<PackageJson>(utf8.unmarked(raw)) catch {
+    return { profiles: [], manifestError: `package.json could not be read (${jsonfault.message(utf8.unmarked(raw)) ?? "Unexpected end of JSON input"}) \u{2014} fix it or declare a lockfile` }
   }
   let profiles: RunnerProfile[] = []
   const declared = (name: string): bool => (pkg.dependencies?.has(name) ?? false) || (pkg.devDependencies?.has(name) ?? false)

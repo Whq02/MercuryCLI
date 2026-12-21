@@ -75,7 +75,7 @@ function removeUnknownKeys(removals: UnknownKeyRemoval[]): string uses files, sh
     let raw: json.Value = null
     if (file != null) {
       try {
-        raw = json.parse(settings.stripBOM(files.read(file)))
+        raw = json.parse(utf8.unmarked(files.read(file)))
       } catch (e: NotFound | Denied | json.BadJson) {
       }
     }

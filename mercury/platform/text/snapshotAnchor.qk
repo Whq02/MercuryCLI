@@ -5,7 +5,7 @@ type ParsedAnchor =
 type AnchorCheck = { ok: bool, reason: "" | "stale" | "malformed", currentAnchor: string | null, rereadHint: string }
 
 function normalizeForAnchor(text: string): string {
-  const unmarked = text.startsWith("\u{feff}") ? text.slice(3) : text
+  const unmarked = utf8.unmarked(text)
   return unmarked.includes("\r\n") ? unmarked.split("\r\n").join("\n") : unmarked
 }
 

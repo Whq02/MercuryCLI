@@ -1,7 +1,7 @@
 type FileTreeGit = { branch: string, marks: Map<string, fileTree.GitMark> }
 
 function gitIn(root: string, args: string[]): shell.Output | null uses files, shell {
-  const out = shell.run([gitExe.gitExe(), ...args], { cwd: root, env: shell.environ() }) catch {
+  const out = shell.run([gitExe.gitExe(), ...args], { cwd: root, env: plainWords.env(shell.environ(), files.system()) }) catch {
     return null
   }
   return out

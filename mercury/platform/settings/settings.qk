@@ -106,10 +106,6 @@ function getSettingsWriteFilePathForSource(source: settingSources.SettingSource)
   return getSettingsFilePathForSource(source)
 }
 
-function stripBOM(text: string): string {
-  return text.startsWith("\u{feff}") ? text.slice(3) : text
-}
-
 function emptyMap(): json.Value {
   return { kind: "map", map: new Map() }
 }
@@ -144,7 +140,7 @@ function settingsFromText(filePath: string, raw: string): Parsed uses files, she
   }
   let parsed: json.Value = null
   try {
-    parsed = json.parse(stripBOM(raw))
+    parsed = json.parse(utf8.unmarked(raw))
   } catch {
     parsed = null
   }
@@ -581,7 +577,7 @@ function rawSettingsContainsKey(key: string): bool uses files, shell {
     if (raw.trim() == "") {
       continue
     }
-    const parsed = json.parse(stripBOM(raw)) catch {
+    const parsed = json.parse(utf8.unmarked(raw)) catch {
       return true
     }
     if (parsed == null || parsed.kind != "map") {
@@ -653,7 +649,7 @@ function settingsWriteBase(text: string | null): Map<string, json.Value> | null 
   if (text == null || text.trim() == "") {
     return new Map()
   }
-  const parsed = json.parse(stripBOM(text)) catch {
+  const parsed = json.parse(utf8.unmarked(text)) catch {
     return null
   }
   return parsed != null && parsed.kind == "map" ? parsed.map : null
@@ -725,7 +721,7 @@ function removeSettingsFileIfEmpty(source: settingSources.EditableSettingSource)
   } catch {
     return
   }
-  const parsed = json.parse(stripBOM(raw)) catch {
+  const parsed = json.parse(utf8.unmarked(raw)) catch {
     return
   }
   if (parsed == null || parsed.kind != "map") {

@@ -7,10 +7,10 @@ function readStdinWithPeek(timeoutMs: int): string | null uses screen {
       continue
     }
     if (screen.ready()) {
-      return chunks.startsWith("\u{feff}") ? chunks.slice(3) : chunks
+      return utf8.unmarked(chunks)
     }
     if (timeoutMs >= 0) {
-      return chunks == "" ? null : chunks.startsWith("\u{feff}") ? chunks.slice(3) : chunks
+      return chunks == "" ? null : utf8.unmarked(chunks)
     }
   }
 }

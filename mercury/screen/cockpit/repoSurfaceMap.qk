@@ -152,7 +152,7 @@ function readmeHeadline(root: string): string | null uses files {
 
 function packageFacts(root: string): PkgFacts | null uses files {
   try {
-    const pkg = json.parse(files.read(join(root, "package.json")))
+    const pkg = json.parse(utf8.unmarked(files.read(join(root, "package.json"))))
     if (pkg == null || pkg.kind != "map") {
       return null
     }

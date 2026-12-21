@@ -63,7 +63,7 @@ function managedFileSettingsExist(): bool uses files, shell {
   }
   for (const candidate of candidates) {
     try {
-      const parsed = json.parse(files.read(candidate))
+      const parsed = json.parse(utf8.unmarked(files.read(candidate)))
       if (parsed != null && parsed.kind == "map" && parsed.map.size > 0) {
         return true
       }

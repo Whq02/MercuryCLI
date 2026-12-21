@@ -147,7 +147,7 @@ function fmtInterval(ms: int): string {
 function gitText(cwd: string, env: Map<string, string>, args: string[]): string uses files, shell fails GitStep {
   const step = args.length > 0 ? args[0] : "git"
   try {
-    const out = shell.run([gitExe.gitExe(), ...spawnArgs.gitArgs(args, cwd)], { cwd, timeout: scanTimeoutMs(), env })
+    const out = shell.run([gitExe.gitExe(), ...spawnArgs.gitArgs(args, cwd)], { cwd, timeout: scanTimeoutMs(), env: plainWords.env(env, files.system()) })
     if (out.code != 0) {
       fail GitStep { step, stderr: out.stderr, timedOut: false }
     }
@@ -789,7 +789,7 @@ function workspaceVerifiable(cwd: string, owner: string | null): bool uses files
   }
   if (!verdict && has(cwd, "package.json")) {
     try {
-      const scripts = wirecore.at(json.parse(files.read(paths.join(filesPath.style(), cwd, "package.json"))), "scripts")
+      const scripts = wirecore.at(json.parse(utf8.unmarked(files.read(paths.join(filesPath.style(), cwd, "package.json")))), "scripts")
       for (const k of ["test", "typecheck", "verify", "check", "lint"]) {
         const script = wirecore.at(scripts, k)
         verdict = verdict || (script != null && script.kind == "string")

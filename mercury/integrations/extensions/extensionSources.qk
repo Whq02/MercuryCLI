@@ -162,8 +162,8 @@ function gitFailureLine(stderr: string, url: string): string {
   return scrubCredentials(lines.length > 0 ? lines[lines.length - 1] : "git failed")
 }
 
-function gitEnv(): Map<string, string> uses shell {
-  let env = hostEnv.hostEnv("own")
+function gitEnv(): Map<string, string> uses files, shell {
+  let env = plainWords.env(hostEnv.hostEnv("own"), files.system())
   env.set("GIT_TERMINAL_PROMPT", "0")
   env.set("GIT_ASKPASS", "")
   env.set("GIT_SSH_COMMAND", shell.env("GIT_SSH_COMMAND") ?? "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes")

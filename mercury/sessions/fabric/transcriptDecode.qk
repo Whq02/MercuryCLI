@@ -9,10 +9,6 @@ type Parsed = { values: json.Value[], skipped: int }
 
 const TRANSCRIPT_FORMAT_REFUSAL = "this session file uses a retired format and cannot be opened"
 
-function stripBOM(text: string): string {
-  return text.startsWith("\u{feff}") ? text.slice(3) : text
-}
-
 const CHECK_TAG = `"journalChecksum":"`
 const VERIFIED_FROM = 4096
 
@@ -53,7 +49,7 @@ function validLine(line: string, parsed: json.Value): bool {
 }
 
 function parseJSONL(data: string): Parsed {
-  const text = stripBOM(data)
+  const text = utf8.unmarked(data)
   const lines = text.split("\n")
   const endsWithNewline = text.endsWith("\n")
   let values: json.Value[] = []

@@ -1,0 +1,33 @@
+const FORMS = ["LC_MESSAGES", "LC_TIME", "LC_NUMERIC", "LC_COLLATE"]
+
+function utf8(locale: string): bool {
+  const folded = locale.toUpperCase()
+  return folded.includes("UTF-8") || folded.includes("UTF8")
+}
+
+function env(given: Map<string, string>, system: string): Map<string, string> {
+  const folds = system == "windows"
+  let all = ""
+  let letters = ""
+  let lang = ""
+  let plain: Map<string, string> = new Map()
+  for (const [name, value] of given) {
+    const key = folds ? name.toUpperCase() : name
+    if (key == "LC_ALL") {
+      all = value
+    } else if (key == "LC_CTYPE") {
+      letters = value
+    } else if (key != "LANGUAGE" && !FORMS.includes(key)) {
+      if (key == "LANG") {
+        lang = value
+      }
+      plain.set(name, value)
+    }
+  }
+  const own = all != "" ? all : letters != "" ? letters : lang
+  for (const form of FORMS) {
+    plain.set(form, "C")
+  }
+  plain.set("LC_CTYPE", utf8(own) ? own : system == "macos" ? "UTF-8" : "C.UTF-8")
+  return plain
+}

@@ -365,7 +365,7 @@ function parsedOf(text: string | null): json.Value {
     let empty: Map<string, json.Value> = new Map()
     return empty
   }
-  const parsed = wirecore.parse(settings.stripBOM(text))
+  const parsed = wirecore.parse(utf8.unmarked(text))
   return parsed ?? text
 }
 
@@ -595,7 +595,7 @@ function consentedText(path: string, text: string | null): string | null uses fi
 }
 
 function appliedAt(place: Place, text: string | null): string | null uses files, shell {
-  if (text != null && text.trim() != "" && wirecore.parse(settings.stripBOM(text)) == null) {
+  if (text != null && text.trim() != "" && wirecore.parse(utf8.unmarked(text)) == null) {
     return text
   }
   const path = recordPath(place.repository)

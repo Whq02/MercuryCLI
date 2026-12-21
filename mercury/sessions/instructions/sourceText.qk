@@ -33,10 +33,6 @@ function composable(filePath: string): bool uses files {
   return ext == "" || textExtension(ext)
 }
 
-function stripBOM(text: string): string {
-  return text.startsWith("\xef\xbb\xbf") ? text.slice(3) : text
-}
-
 function narrowingPatterns(raw: json.Value): string[] {
   let patterns: string[] = []
   for (const each of frontmatterParser.splitPathInFrontmatter(raw)) {
@@ -329,7 +325,7 @@ function parseInstructionFileContent(rawContent: string, filePath: string, fileT
   if (!composable(filePath)) {
     return { info: null, includePaths: [], bareMentionPaths: [] }
   }
-  const raw = stripBOM(rawContent)
+  const raw = utf8.unmarked(rawContent)
   const parsed = frontmatterParser.parseFrontmatter(raw)
   const listed = parsed.frontmatter.get("paths") ?? parsed.frontmatter.get("globs")
   const globs: string[] = listed == null ? [] : narrowingPatterns(listed)
@@ -374,7 +370,7 @@ function oneSpaced(text: string): string {
 }
 
 function readRuleSource(rawContent: string, filePath: string, fileType: instructionFileType.InstructionFileType, format: instructionContracts.InstructionRuleFormat, alone: bool): RuleSource {
-  const raw = stripBOM(rawContent)
+  const raw = utf8.unmarked(rawContent)
   const parsed = frontmatterParser.parseFrontmatter(raw)
   const unreadable = parsed.parseError != null
   let reading: instructionContracts.InstructionRuleReading | null = null

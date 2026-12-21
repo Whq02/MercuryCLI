@@ -155,7 +155,7 @@ function executablePaths(command: string, root: string): string[] uses files, sh
 
 function readGitSync(args: string[], cwd: string): string | null uses files, shell {
   try {
-    const out = shell.run([gitExe.gitExe(), ...GIT_SPAWN_CONFIG, ...args], { cwd, timeout: 5000, env: subprocessEnv.subprocessEnv("own", false) })
+    const out = shell.run([gitExe.gitExe(), ...GIT_SPAWN_CONFIG, ...args], { cwd, timeout: 5000, env: plainWords.env(subprocessEnv.subprocessEnv("own", false), files.system()) })
     return out.code == 0 ? out.stdout : null
   } catch {
     return null

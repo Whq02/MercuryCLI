@@ -37,15 +37,15 @@ function libraryName(text: string): bool {
   return true
 }
 
-function runProbe(command: string): string uses shell {
+function runProbe(command: string): string uses files, shell {
   try {
-    return shell.run(command, { timeout: PROBE_TIMEOUT_MS, env: shell.environ() }).stdout
+    return shell.run(command, { timeout: PROBE_TIMEOUT_MS, env: plainWords.env(shell.environ(), files.system()) }).stdout
   } catch (e: shell.TimedOut) {
     return ""
   }
 }
 
-function aptPackagesFor(packages: string[]): Offered uses shell {
+function aptPackagesFor(packages: string[]): Offered uses files, shell {
   if (packages.length == 0) {
     return { offered: [], absent: [] }
   }
@@ -79,7 +79,7 @@ function aptPackagesFor(packages: string[]): Offered uses shell {
   return { offered: picks, absent: offered.get("apt") ?? false ? absent : [] }
 }
 
-function operatorRuns(aptGet: string): string uses shell {
+function operatorRuns(aptGet: string): string uses files, shell {
   return prompts.browserOperatorRuns(runProbe("id -u").trim() == "0", aptGet)
 }
 

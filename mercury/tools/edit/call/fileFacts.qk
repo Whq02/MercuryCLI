@@ -19,7 +19,7 @@ const HUNK_SPAN_ELISION = "\n...\n"
 type EditMode = "exact" | "hunks" | "append" | "section"
 
 function splitLeadingBom(content: string): string {
-  return content.startsWith("\u{feff}") ? content.slice(3) : content
+  return utf8.unmarked(content)
 }
 
 function tooLargeToEdit(size: int): resultText.Pair {

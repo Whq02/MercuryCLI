@@ -16,10 +16,6 @@ function formatFileTooLargeMessage(e: FileTooLarge): string {
   return prompts.fileTooLargeForRead(size, e.lineCount, maxSize)
 }
 
-function stripBom(text: string): string {
-  return text.startsWith("\u{feff}") ? text.slice(3) : text
-}
-
 function utf16(text: string): bool {
   return text.length >= 2 && text.charCodeAt(0) == 255 && text.charCodeAt(1) == 254
 }
@@ -56,14 +52,14 @@ function normalizeLine(line: string): string {
 
 function wholeReadText(text: string): string {
   let lines: string[] = []
-  for (const line of stripBom(text).split("\n")) {
+  for (const line of utf8.unmarked(text).split("\n")) {
     lines.push(normalizeLine(line))
   }
   return lines.join("\n")
 }
 
 function fastPath(text: string, offset: int, maxLines: int, mtimeMs: int, totalBytes: int): ReadFileRangeResult {
-  const lines = stripBom(text).split("\n")
+  const lines = utf8.unmarked(text).split("\n")
   const totalLines = lines.length
   const end = maxLines < 0 ? totalLines : math.min(offset + maxLines, totalLines)
   let selected: string[] = []
@@ -80,7 +76,7 @@ function feed(mut s: Stream, raw: string, startOffset: int, endLine: int, maxByt
   let text = raw
   if (!s.bomHandled && text.length > 0) {
     s.bomHandled = true
-    text = stripBom(text)
+    text = utf8.unmarked(text)
   }
   if (text.length == 0) {
     return
