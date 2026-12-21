@@ -106,7 +106,7 @@ door function envDevinKey(): string uses secrets {
   return (secrets.env(DEVIN_ENV_KEY) ?? "").trim()
 }
 
-function resolveDevinCredential(): DevinCredential | null uses files, shell, clock, random, screen, secrets {
+function preferredDevinCredential(): DevinCredential | null uses files, shell, secrets {
   const envKey = envDevinKey()
   if (envKey != "") {
     return { token: envKey, source: "env" }
@@ -114,6 +114,14 @@ function resolveDevinCredential(): DevinCredential | null uses files, shell, clo
   const signIn = readDevinSignIn()
   if (signIn != null && signIn.expiredMessage == null) {
     return { token: signIn.token, source: "sign-in" }
+  }
+  return null
+}
+
+function resolveDevinCredential(): DevinCredential | null uses files, shell, clock, random, screen, secrets {
+  const preferred = preferredDevinCredential()
+  if (preferred != null) {
+    return preferred
   }
   const fromCommand = providerKeyCommand.resolveProviderKeyCommand("devin")
   if (fromCommand != null) {

@@ -38,6 +38,12 @@ door function credential(id: string): string uses secrets, files, shell fails mo
       return minted.trim()
     }
   }
+  if (id == "devin" && selected != id) {
+    const credential = devinAccounts.preferredDevinCredential()
+    if (credential != null) {
+      return credential.token
+    }
+  }
   if (id == "meta" && selected != id) {
     const muse = metaAccounts.museKey()
     if (muse != null) {

@@ -166,7 +166,11 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         const errorClass = turnSettle.assistantError(target, fault)
         turn.error = turnSettle.modelFailure(target, fault, errorClass)
         turnSettle.reportFailure(session.crew, fault.message, turn.error)
-        request.history.push({ role: "assistant", parts: [dialog.text(fault.error != null || apiErrorPrefix.startsWithApiErrorPrefix(fault.message) ? fault.message : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${fault.message}`)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: errorClass, mediaRefusal: fault.mediaRefusal, imageSidePx: fault.imageSidePx ?? requestImages.statedManyImageLimit(fault.said ?? fault.message) })
+        let errorText = fault.error != null || apiErrorPrefix.startsWithApiErrorPrefix(fault.message) ? fault.message : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${fault.message}`
+        if (errorText == apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE && credentialWall.LOGINS_FAMILY_WORDS.includes(target.family)) {
+          errorText = `${errorText} ${target.family}`
+        }
+        request.history.push({ role: "assistant", parts: [dialog.text(errorText)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: errorClass, mediaRefusal: fault.mediaRefusal, imageSidePx: fault.imageSidePx ?? requestImages.statedManyImageLimit(fault.said ?? fault.message) })
         if (stopped != null) {
           noToolReply.noted(request, session, "warning", stopped)
         }
