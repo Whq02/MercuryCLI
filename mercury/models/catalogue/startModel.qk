@@ -15,6 +15,13 @@ function refusalOf(model: string): string uses files, shell, secrets {
   if (relayArm.armedRelay() != null || agyModel.isAgyModel(model)) {
     return ""
   }
+  modelOptions.read()
+  if (disabledProviders.isModelFromDisabledProvider(model)) {
+    return `${model} cannot run: engine.disabledProviders in the settings turns its provider off.`
+  }
+  if (!modelAllowlist.isModelAllowed(model)) {
+    return `${model} cannot run: engine.roster in the settings does not name it.`
+  }
   const opened = callModelRouter.resolve(model, "") catch {
     return namesNone(model, model)
   }
