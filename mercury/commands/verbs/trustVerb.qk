@@ -61,6 +61,7 @@ function trustVerb(yes: bool): int uses files, shell, clock, random, screen {
   const links = approvedBefore ? discovery.heldInstructionLinks().filter(link => link.inConfigFolder) : discovery.heldInstructionLinks()
   const approvable = links.filter(link => !link.inConfigFolder)
   if (changes.length == 0 && approvable.length == 0) {
+    projectConsent.flushProjectConsent()
     const at = projectConsent.lastProjectApproval(cwd)
     screen.print(at == null ? "Project settings are the ones you approved." : `Project settings are the ones you approved on ${(dates.format(at) ?? "").slice(0, 10)}.`)
     for (const link of links) {

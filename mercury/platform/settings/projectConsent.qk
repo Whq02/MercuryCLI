@@ -43,7 +43,6 @@ door function holdRecord(path: string, record: RepositoryConsent, initial: bool,
   }
   let kept = record
   if (approval != null) {
-    kept = records.get(path) ?? record
     approve(kept, approval.at, approval.text)
   }
   records.set(path, kept)
@@ -253,14 +252,35 @@ function consentOf(value: json.Value): PathConsent | null {
   return { digest: digest.string, text: text != null && text.kind == "string" ? text.string : null, at: when, earlier: known }
 }
 
-function readRecord(repository: Repository): ReadRecord uses files, shell {
-  const held = heldRecord(recordPath(repository))
-  if (held != null) {
-    return { record: held, unreadable: false }
+function waitingOnto(written: RepositoryConsent | null, held: RepositoryConsent): RepositoryConsent {
+  let record: RepositoryConsent = written ?? { repository: held.repository, paths: new Map() }
+  for (const at of held.paths.keys()) {
+    const waiting = held.paths.get(at)
+    if (waiting == null || !(waiting.at < 0)) {
+      continue
+    }
+    const stands = record.paths.get(at)
+    if (stands == null || waiting.earlier.includes(stands.digest)) {
+      record.paths.set(at, waiting)
+    }
   }
+  return record
+}
+
+function readRecord(repository: Repository): ReadRecord uses files, shell {
+  const path = recordPath(repository)
+  const written = writtenRecord(path)
+  const held = heldRecord(path)
+  if (held == null) {
+    return written
+  }
+  return { record: written.unreadable ? held : waitingOnto(written.record, held), unreadable: false }
+}
+
+function writtenRecord(path: string): ReadRecord uses files {
   let raw = ""
   try {
-    raw = files.read(recordPath(repository))
+    raw = files.read(path)
   } catch (e: NotFound) {
     return { record: null, unreadable: false }
   } catch (e: Denied) {
@@ -486,10 +506,12 @@ door function flushProjectConsent() uses files, shell, clock, random, screen {
   const pathsToWrite = unwritten
   unwritten = []
   for (const path of pathsToWrite) {
-    let record = records.get(path)
-    if (record == null) {
+    const held = records.get(path)
+    if (held == null) {
       continue
     }
+    const written = writtenRecord(path)
+    let record = written.unreadable ? held : waitingOnto(written.record, held)
     for (const at of record.paths.keys()) {
       const consent = record.paths.get(at)
       if (consent == null || !(consent.at < 0)) {
@@ -497,9 +519,9 @@ door function flushProjectConsent() uses files, shell, clock, random, screen {
       }
       record.paths.set(at, { ...consent, at: clock.now() })
     }
-    records.set(path, record)
     try {
       fileStore.publishAtomicSync(path, recordJson(record), { mode: 0o600 })
+      records.delete(path)
     } catch (e: durablePublish.DurablePublishError) {
       debugLog.logForDebugging(`project consent: the record for ${record.repository} could not be written (${e.message})`, "error")
     }
