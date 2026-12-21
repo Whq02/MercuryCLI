@@ -363,6 +363,9 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
         put(json.stringify(runnerEvents.failedRow(e.message)) + "\n")
         fail CloudRefused { message: e.message }
       }
+      if (ui != null) {
+        presentation.ciGiven(ui, ciArgs)
+      }
     }
     const confirm = (plan: cloudCi.CiConsent): bool => {
       if (ui != null) {

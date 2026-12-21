@@ -1752,6 +1752,14 @@ function confirmAgent(mut s: CloudSession, plan: AgentPlan, ask: Ask | null): bo
   return agentConfirm(s.agent, plan, ask)
 }
 
+function ciGiven(mut s: CloudSession, args: string[]) {
+  if (s.ci == null) {
+    return
+  }
+  const split = args.indexOf("--")
+  s.ci.flags = split < 0 ? args : args.slice(0, split)
+}
+
 function onProgress(mut s: CloudSession, event: Progress) uses screen, files, shell, clock {
   if (s.ci != null) {
     ciProgress(s.ci, event)
