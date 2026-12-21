@@ -1,6 +1,6 @@
 type VerifyDepth = "fast" | "deep"
 
-type SignatureVerdict = { state: "signed", keyId: string, keyLabel: string, version: string, target: string } | { state: "unsigned" } | { state: "unrecognized-key", keyId: string } | { state: "tampered", note: string } | { state: "malformed", note: string }
+type SignatureVerdict = { state: "signed", keyId: string, keyLabel: string, version: string, target: string, signing: json.Value, sha256: string } | { state: "unsigned" } | { state: "unrecognized-key", keyId: string } | { state: "tampered", note: string } | { state: "malformed", note: string }
 
 type SignatureCheckRow = { status: healthCertCore.HealthStatus, evidence: string, fix?: string }
 
@@ -44,12 +44,17 @@ function chunkSetFault(dir: string, primary: string): string uses files {
 }
 
 function verifyInstalledVersion(dir: string): SignatureVerdict uses files {
+  return verifyPayload(dir, "")
+}
+
+function verifyPayload(dir: string, launcher: string): SignatureVerdict uses files {
   const s = filesPath.style()
   const manifestPath = paths.join(s, dir, "manifest.json")
   let text = ""
   try {
     text = files.read(manifestPath)
   } catch (e: NotFound) {
+    if (launcher != "") { return { state: "unsigned" } }
     return { state: "malformed", note: `no manifest.json in ${dir} \u{2014} not a release payload` }
   } catch (e: Denied) {
     return { state: "malformed", note: `manifest.json unreadable: ${e.path} could not be read` }
@@ -66,7 +71,10 @@ function verifyInstalledVersion(dir: string): SignatureVerdict uses files {
   }
   const version = wirecore.text(manifest, "version")
   const target = wirecore.text(manifest, "target")
-  const primary = releaseTarget.commandFileFor(target)
+  if (launcher != "" && (version != product.MERCURY_VERSION || target != files.target())) {
+    return { state: "tampered", note: `the release manifest names ${version} for ${target}, not ${product.MERCURY_VERSION} for ${files.target()}` }
+  }
+  const primary = launcher != "" ? launcher : releaseTarget.commandFileFor(target)
   const primaryPath = paths.join(s, dir, primary)
   const actual = files.digest(primaryPath) catch {
     return { state: "tampered", note: `declared primary ${primary} is absent from the payload` }
@@ -79,10 +87,10 @@ function verifyInstalledVersion(dir: string): SignatureVerdict uses files {
   if (fault != "") {
     return { state: "tampered", note: fault }
   }
-  const archive = wirecore.at(manifest, "archive")
-  const verdict = archive == null ? artifactSigning.verifyArchiveSignature(json.stringify(signing), releaseTarget.archiveNameFor(target), actual, signingTrust.trustedSigningKeys()) : artifactSigning.verifyArchiveSignature(json.stringify(signing), wirecore.text(archive, "name"), wirecore.text(archive, "sha256"), signingTrust.trustedSigningKeys())
+  const archive = launcher == "" ? wirecore.at(manifest, "archive") : null
+  const verdict = archive == null ? artifactSigning.verifyPayloadSignature(json.stringify(signing), version, target, actual, signingTrust.trustedSigningKeys()) : artifactSigning.verifyArchiveSignature(json.stringify(signing), wirecore.text(archive, "name"), wirecore.text(archive, "sha256"), signingTrust.trustedSigningKeys())
   return match (verdict.state) {
-    "signed" => { state: "signed", keyId: verdict.keyId, keyLabel: verdict.keyLabel, version, target },
+    "signed" => { state: "signed", keyId: verdict.keyId, keyLabel: verdict.keyLabel, version, target, signing, sha256: actual },
     "unrecognized-key" => { state: "unrecognized-key", keyId: verdict.keyId },
     "tampered" => { state: "tampered", note: verdict.note },
     "malformed" => { state: "malformed", note: verdict.note }

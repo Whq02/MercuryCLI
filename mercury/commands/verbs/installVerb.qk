@@ -1,4 +1,4 @@
-type InstallOutcome = { state: "installed" | "refused", stage: string, reason: string, remedy: string, version: string, versionDir: string, changed: bool, pruned: string[], left: string[], shim: installLayout.ShimOutcome | null, path: installPath.PathEntryOutcome | null, unsignedOverride: bool, receiptPath: string | null }
+type InstallOutcome = { state: "installed" | "refused", stage: string, reason: string, remedy: string, version: string, versionDir: string, changed: bool, pruned: string[], left: string[], shim: installLayout.ShimOutcome | null, path: installPath.PathEntryOutcome | null, signature: string, unsignedOverride: bool, receiptPath: string | null }
 
 const INSTALL_OPTIONS: commandLine.Option[] = [
   { flags: "--allow-unsigned", words: "Explicitly allow an unsigned payload; invalid or untrusted signatures still refuse" },
@@ -21,7 +21,7 @@ function installPage(): commandLine.Page {
 }
 
 function refusedInstall(stage: string, reason: string, remedy: string): InstallOutcome {
-  return { state: "refused", stage, reason, remedy, version: "", versionDir: "", changed: false, pruned: [], left: [], shim: null, path: null, unsignedOverride: false, receiptPath: null }
+  return { state: "refused", stage, reason, remedy, version: "", versionDir: "", changed: false, pruned: [], left: [], shim: null, path: null, signature: "", unsignedOverride: false, receiptPath: null }
 }
 
 function describePathOutcome(path: installPath.PathEntryOutcome, isWindows: bool, repeat: bool): string uses files, shell {
@@ -54,7 +54,7 @@ function performInstall(roots: installLayout.LayoutRoots, command: string, progr
   let outcome = attemptInstall(roots, command, progress, force, allowUnsigned)
   let receipt: Map<string, json.Value> = { schema: 1, txn: `${shell.self()}-${startedAt}`, startedAt, finishedAt: dates.format(clock.now()) ?? "", outcome: outcome.state, operation: "install", allowUnsigned, stage: outcome.stage }
   if (outcome.state == "installed") {
-    receipt.set("signature", "unsigned")
+    receipt.set("signature", outcome.signature)
     receipt.set("unsignedOverride", outcome.unsignedOverride)
     receipt.set("version", outcome.version)
     receipt.set("activated", true)
@@ -73,28 +73,31 @@ function attemptInstall(roots: installLayout.LayoutRoots, command: string, progr
   if (provenance.kind == "development") {
     return refusedInstall("", `this is a build tree at ${provenance.activeRoot}, not a release archive`, `run \`${product.binaryName()} install\` from a release binary (./build ready writes them as mercury-<target>)`)
   }
-  if (!allowUnsigned) {
-    return refusedInstall("verify", "signature verdict unsigned: this binary carries no release signature", updateService.SIGNATURE_REMEDY)
+  const verdict = artifactVerify.verifyPayload(paths.dirname(filesPath.style(), program), paths.basename(filesPath.style(), program))
+  if (verdict.state != "signed" && !(verdict.state == "unsigned" && allowUnsigned)) {
+    return refusedInstall("verify", `signature verdict ${verdict.state}: ${artifactVerify.describeSignatureVerdict(verdict)}`, updateService.SIGNATURE_REMEDY)
   }
   const lock = installLayout.acquireUpdateLock(roots)
   if (lock.state != "acquired") {
     return refusedInstall("lock", "another install/update is already running", "wait for it to finish; if it crashed, remove <versions>/.update.lock and retry")
   }
-  const outcome = installTransaction(roots, command, progress, force, program)
+  const outcome = installTransaction(roots, command, progress, force, program, verdict)
   installLayout.releaseUpdateLock(lock.lock)
   return outcome
 }
 
-function installTransaction(roots: installLayout.LayoutRoots, command: string, progress: updateService.Progress, force: bool, program: string): InstallOutcome uses files, shell, clock, random, screen {
+function installTransaction(roots: installLayout.LayoutRoots, command: string, progress: updateService.Progress, force: bool, program: string, verdict: artifactVerify.SignatureVerdict): InstallOutcome uses files, shell, clock, random, screen {
   const version = product.MERCURY_VERSION
-  const digest = files.digest(program) catch {
+  const signing = verdict.state == "signed" ? verdict.signing : null
+  const signature = verdict.state
+  const digest = verdict.state == "signed" ? verdict.sha256 : files.digest(program) catch {
     return refusedInstall("staging", `${program} could not be read`, `rerun \`${product.binaryName()} install\``)
   }
   const changed = !installLayout.versionDirIntact(roots, version) || installLayout.digestAt(installLayout.commandPathOf(roots, version)) != digest
   if (changed) {
     progress("staging", version)
   }
-  const installed = installLayout.installPayload(roots, changed ? program : "", version, digest, null, force, progress, null)
+  const installed = installLayout.installPayload(roots, changed ? program : "", version, digest, signing, force, progress, null)
   if (installed.state == "failed") {
     const cmd = `${product.binaryName()} install`
     if (installed.stage == "staged-smoke") {
@@ -118,7 +121,7 @@ function installTransaction(roots: installLayout.LayoutRoots, command: string, p
   const pruned = installLayout.pruneSupersededVersions(roots, program)
   const path = shim.state == "refused-foreign" ? installPath.refusal(roots, "the stable command was not written") : installPath.ensureBinDirOnPath(roots)
   progress("complete", changed ? version : `${version} (already present \u{2014} no bytes changed)`)
-  return { state: "installed", stage: "complete", reason: "", remedy: "", version, versionDir: installLayout.versionDir(roots, version), changed, pruned: pruned.removed, left: pruned.left, shim, path, unsignedOverride: true, receiptPath: null }
+  return { state: "installed", stage: "complete", reason: "", remedy: "", version, versionDir: installLayout.versionDir(roots, version), changed, pruned: pruned.removed, left: pruned.left, shim, path, signature, unsignedOverride: signature != "signed", receiptPath: null }
 }
 
 function uninstall(roots: installLayout.LayoutRoots): int uses files, shell, screen {
@@ -267,7 +270,17 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
   }
   const archived = commandLine.text(parsed.given, "releaseArchives")
   if (archived != null) {
-    const sums = releasePacks.archives(archived, paths.join(filesPath.style(), archived, "archives")) catch (e: optionalAdapters.AdapterInstall) {
+    const keyFile = shell.env("MERCURY_SIGNING_KEY_FILE") ?? ""
+    const pem = keyFile == "" ? "" : files.read(keyFile) catch {
+      screen.error(`MERCURY_SIGNING_KEY_FILE names ${keyFile} \u{2014} it could not be read`)
+      return 1
+    }
+    const key = pem == "" ? null : artifactSigning.signingKeyOfPem(pem)
+    if (keyFile != "" && key == null) {
+      screen.error(`MERCURY_SIGNING_KEY_FILE names ${keyFile} \u{2014} it is not an ed25519 private key in PKCS#8 PEM`)
+      return 1
+    }
+    const sums = releasePacks.archives(archived, paths.join(filesPath.style(), archived, "archives"), key) catch (e: optionalAdapters.AdapterInstall) {
       screen.error(e.message)
       return 1
     }
@@ -320,7 +333,7 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
   if (result.left.length > 0) {
     lines.push(`older versions not removed whole (a file in them is still in use, or could not be deleted; the next install tries again): ${result.left.join(", ")}`)
   }
-  lines.push(`signature: unsigned${result.unsignedOverride ? " (accepted by explicit --allow-unsigned)" : ""}`)
+  lines.push(`signature: ${result.signature}${result.unsignedOverride ? " (accepted by explicit --allow-unsigned)" : ""}`)
   if (result.receiptPath != null) {
     lines.push(`receipt: ${result.receiptPath}`)
   }
