@@ -4,10 +4,6 @@ function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses f
   const switchedOff = sovereignKillswitch.checkAndDisableSovereignIfNeeded() != null
   const sovereign = commandLine.on(given, "sovereign") && !switchedOff
   budgetGuard.armedBy(given, clock.now())
-  const typedMode = permissionMode.permissionModeFromString(commandLine.text(given, "mode") ?? permissionSetup.sessionStartMode())
-  const asking = typedMode == "flow" ? permissionSetup.sessionStartMode() : typedMode
-  const mode = sovereign ? "sovereign" : switchedOff && asking == "sovereign" ? "default" : asking
-  const allowed = sovereign || mode == "dontAsk"
   const asked = commandLine.text(given, "model") ?? engineModel.getEngineModel()
   const effortWord = commandLine.text(given, "effort") ?? effortCommand.session()
   let selector = chosen == null ? asked : chosen.selector
@@ -56,7 +52,8 @@ function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses f
     return 1
   }
   concurrentSessions.registerSession("headless")
-  runnerPorts.chose(target, selector, effortWord, mode, allowed)
+  const mode = permissionDoor.toolPermissionContext().mode
+  runnerPorts.chose(target, selector, effortWord, mode, mode == "sovereign" || mode == "dontAsk")
   if (commandLine.on(given, "confine")) {
     toolExecution.confine()
   }
