@@ -1,8 +1,9 @@
 const SHOW = "@show:"
 const BODY = "main.main$secrets"
 const MADE = "@memory"
+const SPAN = 128
 
-type Input = { tree: schema.Tree, table: schema.Table, detail: bool }
+type Input = { tree: schema.Tree, table: schema.Table, roots: int[], detail: bool }
 type Span = { first: int, end: int }
 type Batch = { functions: schema.Piece[], cost: int[], error: string }
 
@@ -16,14 +17,12 @@ function batch(input: Input, span: Span): Batch uses clock {
   let functions: schema.Piece[] = []
   let cost: int[] = []
   for (let i = span.first; i < span.end; i += 1) {
-    const root = t.roots[i]
-    if (t.nodes[root].tag == tag.FN && !freshcheck.retained(t, root)) {
-      const began = input.detail ? clock.ticks() : 0
-      functions.push(lowered(t, input.table, root))
-      if (input.detail) {
-        cost.push(syntax.unit(t, t.nodes[root].tok))
-        cost.push(clock.ticks() - began)
-      }
+    const root = input.roots[i]
+    const began = input.detail ? clock.ticks() : 0
+    functions.push(lowered(t, input.table, root))
+    if (input.detail) {
+      cost.push(syntax.unit(t, t.nodes[root].tok))
+      cost.push(clock.ticks() - began)
     }
   }
   const error = finish(functions, t.target.own)
@@ -34,15 +33,15 @@ function program(mut t: schema.Tree, mut b: schema.Table, mut timing: times.Mete
   place(t, b)
   owns.frames(t, b)
   times.mark(timing, "frames")
-  let spans: Span[] = []
-  let first = 0
-  for (let i = 0; i < t.roots.length; i += 1) {
-    if (i + 1 == t.roots.length || i + 1 - first >= 128) {
-      spans.push({ first: first, end: i + 1 })
-      first = i + 1
-    }
+  let roots: int[] = []
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN && !freshcheck.retained(t, root)) { roots.push(root) }
   }
-  const input: Input = { tree: t, table: b, detail: timing.detail }
+  let spans: Span[] = []
+  for (let first = 0; first < roots.length; first += SPAN) {
+    spans.push({ first: first, end: first + SPAN < roots.length ? first + SPAN : roots.length })
+  }
+  const input: Input = { tree: t, table: b, roots: roots, detail: timing.detail }
   let groups: Batch[] = []
   if (spans.length == 1) {
     groups.push(batch(input, spans[0]))

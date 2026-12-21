@@ -28,6 +28,7 @@ function begin(mut t: schema.Tree, unit: int) {
   t.file = unit
   t.group = t.groups.length
   t.depth = 0
+  t.tokens = []
   t.src = t.files[unit].text
   t.cursor = 0
   t.ready = 0
@@ -75,7 +76,7 @@ function ends(mut t: schema.Tree, at: int) {
 function finish(mut t: schema.Tree) {
   ensure(t, t.src.length)
   if (t.lexed == 0) {
-    let read = t.tokens.slice(0, t.ready)
+    let read = t.tokens
     for (let k = 0; k < t.mended.length; k += 2) {
       read[t.mended[k]] = t.mended[k + 1]
     }
@@ -247,16 +248,10 @@ function store(mut t: schema.Tree, text: string): int {
 }
 
 function push(mut t: schema.Tree, kind: int, id: int, at: int) {
-  const token = (at << 3 | kind) << 24 | id
-  const i = t.ready
-  if (i < t.tokens.length) {
-    t.tokens[i] = token
-  } else {
-    t.tokens.push(token)
-  }
-  t.ready = i + 1
+  t.tokens.push((at << 3 | kind) << 24 | id)
+  t.ready = t.tokens.length
   if ((id == lex.LC || id == lex.RC) && t.skimming) {
-    group(t, id, i)
+    group(t, id, t.ready - 1)
   }
 }
 
