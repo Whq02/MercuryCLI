@@ -557,6 +557,11 @@ function steady(h: block): int {
   return (time - bias) * 100
 }
 
+function running(h: block): int {
+  const cell = stackBytes(8)
+  return syscall(INTERRUPT_TIME, cell, 0, 0, 0, 0, 0) * 100
+}
+
 function pause(h: block, ms: number): int {
   syscall(SLEEP, ms, 0, 0, 0, 0, 0)
   return steady(h) / 1000000

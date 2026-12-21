@@ -76,6 +76,8 @@ function done(h: block, operation: number, a: int, b: int): int {
       return rt_os.now(h)
     case 12:
       return rt_clock.sleep(h, a)
+    case 112:
+      return rt_clock.mark(h)
     case 13:
       return rt_heldprocess.run(h, a, load(b), load(b + 16), load(b + 8), false)
     case 14:

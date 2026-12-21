@@ -673,6 +673,31 @@ function steady(h: block): int {
   return load(cell) * (rate & 0xffffffff) / (rate >> 32)
 }
 
+function running(h: block): int {
+  let booted = started()
+  let wall = micros()
+  let again = started()
+  while (again != booted) {
+    booted = again
+    wall = micros()
+    again = started()
+  }
+  return (wall - booted) * 1000
+}
+
+function micros(): int {
+  const cell = stackBytes(16)
+  syscall(116, cell, 0, 0, 0, 0, 0)
+  return load(cell) * 1000000 + (load(cell + 8) & 0xffffffff)
+}
+
+function started(): int {
+  const cell = stackBytes(32)
+  store(cell, 1 | (21 << 32))
+  store(cell + 24, 16)
+  return syscall(202, cell, 2, cell + 8, cell + 24, 0, 0) == 0 ? load(cell + 8) * 1000000 + (load(cell + 16) & 0xffffffff) : 0
+}
+
 function pause(h: block, ms: number): int {
   syscall(230, 0, 0, ms, 0, 0, 0)
   return steady(h) / 1000000

@@ -137,8 +137,8 @@ function word(t: schema.Tree, b: schema.Table, mut v: Table, ty: int): int {
     v.known.set(ty, truth)
     return truth
   }
-  if (ty == typekey.INT || typekey.real(ty)) {
-    const machine = add(v, BASE, ty == typekey.INT ? "long" : "double", ty == typekey.INT ? 5 : 4, 8, -1)
+  if (ty == typekey.INT || ty == typekey.MARK || typekey.real(ty)) {
+    const machine = add(v, BASE, typekey.real(ty) ? "double" : "long", typekey.real(ty) ? 4 : 5, 8, -1)
     const named = add(v, ALIAS, t.types[ty], 0, 8, machine)
     v.known.set(ty, named)
     return named

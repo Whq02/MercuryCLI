@@ -1,6 +1,7 @@
 const TIME = 0x7100e4
 const WALL = 0
 const STEADY = 1
+const RUNNING = 7
 const NAP = 0x650023
 const READ = 0x3f0000
 const WRITE = 0x400001
@@ -708,6 +709,10 @@ function now(h: block): int {
 
 function steady(h: block): int {
   return nanos(h, STEADY)
+}
+
+function running(h: block): int {
+  return nanos(h, RUNNING)
 }
 
 function nanos(h: block, source: int): int {

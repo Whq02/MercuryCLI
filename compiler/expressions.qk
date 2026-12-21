@@ -405,6 +405,12 @@ function remedy(t: schema.Tree, b: schema.Table, id: int, actual: int, expected:
   if (t.forms[actual] == typekey.JOB) {
     return ": await it first, as in await " + (named ? x : "job")
   }
+  if (typekey.base(t, expected) == typekey.MARK && typekey.base(t, actual) == typekey.INT) {
+    return ": a moment of the steady clock comes from clock.mark() alone, and clock.now() is a date that a person or the network can set"
+  }
+  if (typekey.base(t, expected) == typekey.INT && typekey.base(t, actual) == typekey.MARK) {
+    return `: a mark is no date and means nothing to another run, so take the milliseconds since it, as in clock.mark() - ${x == "it" ? "began" : x}, or read clock.now() for a date`
+  }
   if (expected == typekey.INT && actual == typekey.BOOL) {
     return ": a comparator gives an int, as in (a, b) => a - b, and a test becomes one with c ? 1 : 0"
   }
@@ -674,7 +680,7 @@ function numeric(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   const op = t.nodes[id].text
   if (joins && t.plains[actual] == typekey.STRING) {
     const joined = infer(t, b, s, right, 0)
-    if (op == "+" && typekey.scalar(joined)) {
+    if (op == "+" && typekey.scalar(joined) && !unshown(t, b, right, joined)) {
       t.nodes[id].kids = [left, text(t, right)]
     } else {
       fit(t, b, right, joined, typekey.STRING)
@@ -685,7 +691,10 @@ function numeric(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     return typekey.STRING
   }
   const other = infer(t, b, s, right, 0)
-  if (op == "+" && typekey.scalar(actual) && t.plains[other] == typekey.STRING) {
+  if ((actual == typekey.MARK || other == typekey.MARK) && t.plains[other] != typekey.STRING) {
+    return marked(t, b, id, actual, other)
+  }
+  if (op == "+" && typekey.scalar(actual) && t.plains[other] == typekey.STRING && !unshown(t, b, left, actual)) {
     t.nodes[id].kids = [text(t, left), right]
     return typekey.STRING
   }
@@ -698,6 +707,27 @@ function numeric(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   fit(t, b, left, actual, ty)
   fit(t, b, right, other, ty)
   return ty
+}
+
+function marked(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, other: int): int {
+  const op = t.nodes[id].text
+  if (actual == other && (op == "-" || op == "<" || op == "<=" || op == ">" || op == ">=")) {
+    return typekey.INT
+  }
+  if (op == "+" && (actual == typekey.INT || other == typekey.INT) || op == "-" && other == typekey.INT) {
+    return typekey.MARK
+  }
+  diag.reject(t, b, id, `a mark of the steady clock meets another mark, or milliseconds put on it or taken off it, not ${t.types[actual]} ${op} ${t.types[other]}: write clock.mark() - began for the milliseconds since began, and clock.mark() >= end for an end made as clock.mark() + ms`)
+  return 0
+}
+
+function unshown(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int): bool {
+  if (typekey.base(t, ty) != typekey.MARK) {
+    return false
+  }
+  const x = t.nodes[id].tag == tag.NAME ? t.nodes[id].text : "began"
+  diag.reject(t, b, id, `a mark is no number to show: show the milliseconds since it, as in clock.mark() - ${x}, or keep clock.now() beside it for the time of day`)
+  return true
 }
 
 function dividing(t: schema.Tree, mut b: schema.Table, id: int) {
@@ -981,6 +1011,9 @@ function handed(mut t: schema.Tree, mut b: schema.Table, id: int): int {
 function shown(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, verb: string): int {
   const found = infer(t, b, s, id, 0)
   const ty = jsonform.shown(t, b, id, t.types[found]) == syntax.STRING ? typekey.STRING : found
+  if (unshown(t, b, id, ty)) {
+    return ty
+  }
   if (!lower.plain(t, b, ty)) {
     const job = t.forms[t.plains[ty]] == typekey.JOB
     const bound = t.nodes[id].tag == tag.NAME ? t.nodes[id].ref : -1
