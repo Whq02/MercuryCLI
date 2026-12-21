@@ -1,3 +1,5 @@
+const LINES_READ = 2000
+
 type Owner = { owner: string, refusal: ideResult.Note }
 
 function advertisesWant(capabilities: json.Value, want: string): bool {
@@ -105,6 +107,31 @@ function organizeImportsEdit(mut w: lspServerManager.World, req: opsPrepare.Edit
   return empty
 }
 
+function indentation(text: string, usual: int): { tabSize: int, insertSpaces: bool } {
+  let tabs = 0
+  let spaced = 0
+  let steps: int[] = repeat(0, 9)
+  let last = 0
+  for (const line of text.split("\n", LINES_READ)) {
+    if (line.trim() == "") continue
+    if (line.startsWith("\t")) {
+      tabs += 1
+      continue
+    }
+    let depth = 0
+    while (line[depth] == " ") depth += 1
+    if (depth > 0) spaced += 1
+    if (depth - last > 1 && depth - last < steps.length) steps[depth - last] += 1
+    last = depth
+  }
+  if (tabs > spaced) return { tabSize: 4, insertSpaces: false }
+  let size = 0
+  for (let step = 2; step < steps.length; step += 1) {
+    if (steps[step] > steps[size]) size = step
+  }
+  return { tabSize: size == 0 ? usual : size, insertSpaces: true }
+}
+
 function opFormatFamily(mut w: lspServerManager.World, env: opsTypes.OpEnv, want: string, useId: string): opsTypes.OpOutput uses files, network, clock, shell, screen, random fails lspServerManager.LspError {
   const input = env.input
   const display = opsShared.displayPathFor(env.cwd, env.absolutePath)
@@ -118,15 +145,16 @@ function opFormatFamily(mut w: lspServerManager.World, env: opsTypes.OpEnv, want
   const owner = resolved.owner
   const uri = hostPaths.pathToFileURL(env.absolutePath)
   let req: opsPrepare.EditRequest = { kind: "organize", server: owner, method: "", params: "", uri, title: "", actionKind: "", command: "" }
+  const text = opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
   if (want != "organizeImports") {
-    let params = `{"textDocument":{"uri":${json.stringify(uri)}},"options":{"tabSize":4,"insertSpaces":true}`
+    const usual = owner == builtinServers.MERCURY_TS_SERVER_NAME || owner == builtinServers.MERCURY_WEB_SERVER_NAME ? 2 : 4
+    let params = `{"textDocument":{"uri":${json.stringify(uri)}},"options":${json.stringify(indentation(text, usual))}`
     if (want == "formatRange") {
       const range: workspaceEditApply.Range = { start: { line: (input.line ?? 1) - 1, character: (input.character ?? 1) - 1 }, end: { line: (input.endLine ?? 1) - 1, character: (input.endCharacter ?? 1) - 1 } }
       params = `${params},"range":${json.stringify(workspaceEditApply.rangeJson(range))}`
     }
     req = { kind: "edits", server: owner, method: want == "formatDocument" ? "textDocument/formatting" : "textDocument/rangeFormatting", params: `${params}}`, uri, title: "", actionKind: "", command: "" }
   }
-  opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
   const prepared = opsPrepare.prepareApply(w, env, req, false, "")
   if (!prepared.ok) {
     if (prepared.reason.includes("edit set is empty")) {

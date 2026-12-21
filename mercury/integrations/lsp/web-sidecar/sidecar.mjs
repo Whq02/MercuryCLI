@@ -254,13 +254,15 @@ async function runWebLspSidecar(input, output, opts = {}) {
         case "less":
           return cssServiceFor(lang).format(doc, range ?? fullRange, {
             tabSize: options.tabSize,
-            insertSpaces: options.insertSpaces
+            insertSpaces: options.insertSpaces,
+            insertFinalNewline: doc.getText().endsWith("\n")
           });
         case "json":
         case "jsonc":
           return jsonService.format(doc, range ?? fullRange, {
             tabSize: options.tabSize,
-            insertSpaces: options.insertSpaces
+            insertSpaces: options.insertSpaces,
+            insertFinalNewline: doc.getText().endsWith("\n")
           });
         case "yaml": {
           if (typeof yamlService.doFormat !== "function") {
@@ -286,6 +288,9 @@ async function runWebLspSidecar(input, output, opts = {}) {
             capabilities: {
               textDocumentSync: { openClose: true, change: 1, save: { includeText: false } },
               hoverProvider: true,
+              definitionProvider: true,
+              referencesProvider: true,
+              renameProvider: true,
               documentFormattingProvider: true,
               documentRangeFormattingProvider: true,
               documentSymbolProvider: true,
@@ -299,6 +304,12 @@ async function runWebLspSidecar(input, output, opts = {}) {
           return null;
         case "textDocument/hover":
           return hoverRequest(params, { requireDoc, languageIdOf, htmlService, cssServiceFor, jsonService, yamlService });
+        case "textDocument/definition":
+          return definitionRequest(params, { requireDoc, languageIdOf, cssServiceFor, jsonService, yamlService });
+        case "textDocument/references":
+          return referencesRequest(params, { requireDoc, languageIdOf, cssServiceFor });
+        case "textDocument/rename":
+          return renameRequest(params, { requireDoc, languageIdOf, htmlService, cssServiceFor, yamlService });
         case "textDocument/formatting": {
           const p = params;
           const doc = requireDoc(p.textDocument.uri);
@@ -397,18 +408,67 @@ async function runWebLspSidecar(input, output, opts = {}) {
     input.on("error", () => finish(1));
   });
 }
+function definitionRequest(params, { requireDoc, languageIdOf, cssServiceFor, jsonService, yamlService }) {
+  const doc = requireDoc(params.textDocument.uri);
+  const lang = languageIdOf(doc.uri);
+  switch (lang) {
+    case "css":
+    case "scss":
+    case "less": {
+      const service = cssServiceFor(lang);
+      return service.findDefinition(doc, params.position, service.parseStylesheet(doc));
+    }
+    case "json":
+    case "jsonc":
+      return jsonService.findDefinition(doc, params.position, jsonService.parseJSONDocument(doc));
+    case "yaml":
+      return yamlService.doDefinition(doc, params);
+    default:
+      return null;
+  }
+}
+function referencesRequest(params, { requireDoc, languageIdOf, cssServiceFor }) {
+  const doc = requireDoc(params.textDocument.uri);
+  const lang = languageIdOf(doc.uri);
+  if (!["css", "scss", "less"].includes(lang)) return null;
+  const service = cssServiceFor(lang);
+  return service.findReferences(doc, params.position, service.parseStylesheet(doc));
+}
+function renameRequest(params, { requireDoc, languageIdOf, htmlService, cssServiceFor, yamlService }) {
+  const doc = requireDoc(params.textDocument.uri);
+  const lang = languageIdOf(doc.uri);
+  switch (lang) {
+    case "html":
+      return htmlService.doRename(doc, params.position, params.newName, htmlService.parseHTMLDocument(doc));
+    case "css":
+    case "scss":
+    case "less": {
+      const service = cssServiceFor(lang);
+      return service.doRename(doc, params.position, params.newName, service.parseStylesheet(doc));
+    }
+    case "yaml":
+      return yamlService.doRename(doc, params);
+    default:
+      return null;
+  }
+}
+var DATA_IMAGE = /!\[[^\]]*\]\(data:[^)]*\)\s*/g;
+function withoutImages(hover) {
+  const value = hover?.contents?.value;
+  return typeof value === "string" ? { ...hover, contents: { ...hover.contents, value: value.replace(DATA_IMAGE, "") } } : hover;
+}
 function hoverRequest(params, { requireDoc, languageIdOf, htmlService, cssServiceFor, jsonService, yamlService }) {
   const p = params;
   const doc = requireDoc(p.textDocument.uri);
   const lang = languageIdOf(doc.uri);
   switch (lang) {
     case "html":
-      return htmlService.doHover(doc, p.position, htmlService.parseHTMLDocument(doc));
+      return withoutImages(htmlService.doHover(doc, p.position, htmlService.parseHTMLDocument(doc)));
     case "css":
     case "scss":
     case "less": {
       const service = cssServiceFor(lang);
-      return service.doHover(doc, p.position, service.parseStylesheet(doc));
+      return withoutImages(service.doHover(doc, p.position, service.parseStylesheet(doc)));
     }
     case "json":
     case "jsonc":
