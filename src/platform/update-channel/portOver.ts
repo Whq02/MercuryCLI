@@ -4,13 +4,22 @@ import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync } from 
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { getGlobalConfig, saveGlobalConfig } from '../settings/config.js'
 import { hostEnv } from '../environment/hostEnv.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { shellBinarySpec, shellCommandSpec } from '../host-os/spawn.js'
 import { flagEnv } from '../substrate/flagRegistry.js'
 import { scrubSessionEnvStamps } from '../substrate/envStamps.js'
 import { errorMessage } from '../errors/errors.js'
+import { passedOver } from '../errors/passedOver.js'
+import { sleep } from '../async/sleep.js'
+import { startTimeout } from '../async/timers.js'
+import { familyHomes } from '../profiles/profiles.js'
+import { getMercuryHome } from '../environment/envUtils.js'
+import { daemonControlRpc, readDaemonState } from '../../daemon/control/controlSocket.js'
+import { isProcessAlive } from '../../daemon/control/ownerWatch.js'
+import { stopEveryDaemon } from '../../daemon/control/stopDaemons.js'
+import { doorPortOf, listensAt } from '../../daemon/phone-door/place.js'
+import { familyDoorFolder, readDoorRecord } from '../../daemon/phone-door/record.js'
 import { CHECKSUM_MANIFEST_NAME, comparePrivateVersions, formatPrivateVersion, lookupChecksum, parsePrivateVersion, type ChannelRelease, type PrivateVersion } from './channelCore.js'
 import { channelRepoSlug, downloadChannelAssets, listEveryRelease, type ChannelAccessRefusal, type ChannelRoadName } from './channelTransport.js'
 import { archiveNameFor, releaseTargetFor } from './releaseTarget.js'
@@ -20,26 +29,27 @@ import { resolveLayoutRoots, retireShimSet } from './installLayout.js'
 import { commandOnPath, npmWrapperOnPath } from './installPath.js'
 import { HOMEBREW_UPGRADE_COMMAND, NIX_UPDATE_WORDS, resolveInstallProvenance } from './installProvenance.js'
 import { readVersionAfterUpgrade } from './installerUpgrade.js'
-
-export type PortOverChoice = 'stay' | 'port-over'
+import { quietUpdateCheckArmed } from './quietUpdateNotice.js'
 
 const NEW_LINE_MAJOR = 2
 const NEW_LINE_TAG = /^v?(\d+\.\d+\.\d+)$/
 const NPM_PORT_OVER_COMMAND = 'npm install -g mercury-tech-cli@latest'
 const NEW_LINE_WINDOWS_FOLDER = 'Quicksilver'
 const VERSION_ANSWER = /Mercury (\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)/
+const START_LOOK_WITHIN_MS = 3000
+const DAEMONS_END_WITHIN_MS = 12_000
+const DOOR_OPENS_WITHIN_MS = 20_000
+const DOOR_LOOK_EVERY_MS = 200
 
-export function portOverChoice(): PortOverChoice | null {
-  const choice = getGlobalConfig().portOverChoice
-  return choice === 'stay' || choice === 'port-over' ? choice : null
+export function portsOver(): boolean {
+  return resolveInstallProvenance().kind !== 'development'
 }
 
-export function choosePortOver(choice: PortOverChoice): void {
-  saveGlobalConfig(current => ({ ...current, portOverChoice: choice }))
-}
-
-export function portOverAsks(): boolean {
-  return portOverChoice() === null && resolveInstallProvenance().kind !== 'development'
+export async function newLineAtStart(): Promise<boolean> {
+  if (!portsOver() || !quietUpdateCheckArmed() || portOverRoad() !== 'installers') return false
+  const waited = new Promise<null>(resolve => startTimeout(() => resolve(null), START_LOOK_WITHIN_MS).unref?.())
+  const check = await Promise.race([checkNewLine(), waited])
+  return check !== null && check.state === 'available'
 }
 
 type NewLineRelease = { tag: string; version: string; release: ChannelRelease }
@@ -93,7 +103,54 @@ export function portOverRoad(): PortOverRoad {
 }
 
 export async function portOver(sink: PortOverSink, opts: { allowUnsigned?: boolean } = {}): Promise<PortOverOutcome> {
-  const road = portOverRoad()
+  const outcome = await portOverBy(portOverRoad(), sink, opts)
+  if (outcome.state !== 'ported') return outcome
+  const door = keptDoorPort()
+  await endDaemons(door)
+  if (door !== null) await openDoorOfNewMercury(outcome.command, door)
+  return outcome
+}
+
+function keptDoorPort(): number | null {
+  try {
+    const record = readDoorRecord(familyDoorFolder())
+    return record !== null && record.on && record.agreedAt !== null ? doorPortOf(record) : null
+  } catch (error) {
+    passedOver(error)
+    return null
+  }
+}
+
+async function openDoorOfNewMercury(command: string, port: number): Promise<void> {
+  const home = homedir()
+  const spec = shellBinarySpec(command, ['daemon', 'run', process.platform === 'win32' ? `"${home}"` : home], hostEnv().ComSpec)
+  const child = spawn(spec.file, spec.args, {
+    cwd: home,
+    detached: true,
+    stdio: 'ignore',
+    env: handedEnv(),
+    windowsHide: true,
+    ...(spec.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+  })
+  child.once('error', passedOver)
+  child.unref()
+  for (const until = Date.now() + DOOR_OPENS_WITHIN_MS; Date.now() < until && !(await listensAt(port)); ) await sleep(DOOR_LOOK_EVERY_MS)
+}
+
+async function endDaemons(door: number | null): Promise<void> {
+  const own = getMercuryHome()
+  const running = await readDaemonState()
+  await Promise.all([
+    stopEveryDaemon(DAEMONS_END_WITHIN_MS),
+    ...familyHomes()
+      .filter(member => member.home !== own)
+      .map(member => daemonControlRpc({ op: 'shutdown', reapWorkers: true }, { timeoutMs: DAEMONS_END_WITHIN_MS, daemonDir: join(member.home, 'daemon') })),
+  ])
+  const stillThere = async (): Promise<boolean> => (running !== null && isProcessAlive(running.pid)) || (door !== null && (await listensAt(door)))
+  for (const until = Date.now() + DAEMONS_END_WITHIN_MS; Date.now() < until && (await stillThere()); ) await sleep(DOOR_LOOK_EVERY_MS)
+}
+
+function portOverBy(road: PortOverRoad, sink: PortOverSink, opts: { allowUnsigned?: boolean }): Promise<PortOverOutcome> | PortOverOutcome {
   switch (road) {
     case 'nix':
       return { state: 'by-hand', road, note: `Nix owns this install: ${NIX_UPDATE_WORDS}, to the new Mercury` }
@@ -147,7 +204,7 @@ async function installerRoad(road: 'npm' | 'homebrew', name: string, command: st
     return { state: 'refused', road, stage: name, reason: `\`${command}\` finished, but the \`mercury\` your shell runs did not answer with its version`, remedy: '`mercury update` runs it again' }
   }
   if ((parsePrivateVersion(after.version)?.major ?? 0) < NEW_LINE_MAJOR) {
-    return { state: 'not-yet', road, note: `${name} still ships Mercury ${after.version}; \`mercury update\` ports over once it ships the new Mercury` }
+    return { state: 'not-yet', road, note: `${name} still ships Mercury ${after.version}; \`mercury update\` moves over once it ships the new Mercury` }
   }
   return { state: 'ported', road, from, to: after.version, command: after.command }
 }
@@ -198,7 +255,7 @@ async function installersRoad(sink: PortOverSink, allowUnsigned: boolean): Promi
   const listed = await listEveryRelease(slug)
   if (listed.state !== 'ok') return refused('channel', listed.access.note, listed.access.remedy)
   const pick = newestNewLine(listed.releases)
-  if (pick === null) return { state: 'not-yet', road, note: `the new Mercury is not on ${slug} yet; \`mercury update\` ports over once it is` }
+  if (pick === null) return { state: 'not-yet', road, note: `the new Mercury is not on ${slug} yet; \`mercury update\` moves over once it is` }
   const target = releaseTargetFor(process.platform, process.arch)
   if (target === null) return refused('platform', `the new Mercury has no archive for ${process.platform}/${process.arch}`, 'build it from its source')
   const asset = archiveNameFor(pick.version, target)
@@ -233,7 +290,7 @@ async function installersRoad(sink: PortOverSink, allowUnsigned: boolean): Promi
     const launcher = join(unpacked, 'mercury', roots.isWindows ? 'mercury.cmd' : 'mercury')
     if (!existsSync(launcher)) return refused('unpack', `the archive has no launcher at mercury/${roots.isWindows ? 'mercury.cmd' : 'mercury'}`, 'nothing was installed')
     sink.step(`installing Mercury ${pick.version}`)
-    const installed = await run(shellBinarySpec(launcher, ['install', ...installArgs(allowUnsigned)], hostEnv().ComSpec), sink.output)
+    const installed = await run(shellBinarySpec(launcher, ['install', '--force', ...installArgs(allowUnsigned)], hostEnv().ComSpec), sink.output)
     if (installed.code !== 0) {
       return refused('install', installed.error !== undefined ? `its \`mercury install\` could not run (${installed.error})` : `its \`mercury install\` exited ${installed.code}`, 'its own words are above; Mercury 1.1 stays as it was')
     }

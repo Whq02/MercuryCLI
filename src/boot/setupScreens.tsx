@@ -11,7 +11,7 @@ import { ExitChordNotice } from '../screen/composer/ExitChordNotice.js'
 import { ExitChordHeldAbove, useExitChordHold } from '../screen/keys/useExitChord.js'
 import { Onboarding } from './first-run/Onboarding.js'
 import { PortOverDialog } from './first-run/PortOverDialog.js'
-import { portOverAsks, startNewMercury } from '../platform/update-channel/portOver.js'
+import { portsOver, startNewMercury } from '../platform/update-channel/portOver.js'
 import { TrustDialog } from '../screen/trust-dialog/TrustDialog.js'
 import { MercurySetupFrame, type SetupRailStep } from './first-run/MercurySetupFrame.js'
 import { ApproveApiKey } from '../models/sign-in/flow-cards/ApproveApiKey.js'
@@ -155,7 +155,7 @@ export async function showSetupScreens(
 ): Promise<boolean> {
   if (flagEnv('MERCURY_DEMO')) return false
 
-  if (portOverAsks()) {
+  if (portsOver()) {
     const command = await showSetupDialog<string | null>(root, done => <PortOverDialog onDone={done} />)
     if (command !== null) {
       const ours = await root

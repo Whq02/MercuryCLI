@@ -70,10 +70,11 @@ there, call `~/.local/bin/mercury` by its full path.
 
 ### Updates
 
-Mercury 1.1.11 is the last version of this line. Its first start asks once:
-Stay, Ask me later or Port over. Until you answer, `mercury update` only points
-at the question. After Stay, updates are off. After Port over, `mercury update`
-follows the new Mercury's line.
+Mercury 1.1.11 is the last version of this line. It moves this install to the
+new Mercury. `mercury update` does it for every installation method. An install
+made by the install scripts also moves by itself at the next start of `mercury`.
+The move ends the old background daemon, and the new Mercury takes over your
+settings, your sign-ins and the phone's door when it starts.
 
 Use `mercury update` with any installation method.
 
