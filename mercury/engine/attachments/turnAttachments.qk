@@ -127,6 +127,10 @@ function firstTurnUserContext(request: dialog.Request, input: string | null): st
   return out
 }
 
+function firstTurnContext(request: dialog.Request): dialog.Part[] uses files, shell, clock, screen, random {
+  return request.history.length > 0 ? [] : userContext.getUserContextAttachment([], firstTurnUserContext(request, null), true)
+}
+
 function withFirstTurnContext(request: dialog.Request): dialog.Request uses files, shell, clock, screen, random {
   if (request.history.length == 0 || userContext.latestUserContextBody(request.history) != null) {
     return request

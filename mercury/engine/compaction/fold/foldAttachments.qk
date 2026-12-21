@@ -228,10 +228,8 @@ function assembleAttachments(request: dialog.Request, held: HeldReads, preserved
   for (const raw of [...turnAttachments.deferredToolsDelta({ ...request, history: standing }), ...turnAttachments.mcpInstructionsDelta(standing)]) {
     attached = attached.concat(partsOf(raw))
   }
-  if (seat == "") {
-    for (const part of userContext.getUserContextAttachment(standing, turnAttachments.firstTurnUserContext({ ...request, history: standing }, null), true)) {
-      attached.push(transcriptMessages.rowed(part, transcriptMessages.mint()))
-    }
+  for (const part of userContext.getUserContextAttachment(standing, turnAttachments.firstTurnUserContext({ ...request, history: standing }, null), true)) {
+    attached.push(transcriptMessages.rowed(part, transcriptMessages.mint()))
   }
   return attached
 }
