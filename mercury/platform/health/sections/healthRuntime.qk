@@ -110,37 +110,14 @@ function localMedia(): healthReport.CheckResult uses files, shell {
   return { status: health.status, evidence: health.evidence, fix: health.fix }
 }
 
-function resources(): healthReport.CheckResult uses files, shell {
-  let available = ""
-  let cores = 1
-  let load = ""
-  try {
-    const out = shell.run("/usr/bin/vm_stat; /usr/sbin/sysctl -n hw.ncpu vm.loadavg hw.pagesize", { timeout: 5000, env: shell.environ() })
-    let free = 0
-    let pageSize = 16384
-    const lines = out.stdout.split("\n")
-    for (const line of lines) {
-      for (const name of ["Pages free:", "Pages inactive:", "Pages speculative:", "Pages purgeable:"]) {
-        if (line.startsWith(name)) {
-          free += int(line.slice(name.length).trim().split(".").join("")) ?? 0
-        }
-      }
-    }
-    const tail = lines.filter(line => line != "" && !line.includes(":"))
-    if (tail.length >= 3) {
-      cores = int(tail[0].trim()) ?? 1
-      load = tail[1].trim().split(" ").filter(part => part != "" && part != "{" && part != "}").at(0) ?? ""
-      pageSize = int(tail[2].trim()) ?? pageSize
-    }
-    available = `${free * pageSize / 1048576}MB available`
-  } catch {
-    return { status: "unknown", evidence: "vm_stat unreadable \u{2014} no evidence either way" }
+function resources(): healthReport.CheckResult uses files, shell, clock {
+  const sample = capacityCheck.freshSample()
+  if (sample.availableBytes <= 0) {
+    return { status: "unknown", evidence: `${sample.read} unreadable \u{2014} no evidence either way` }
   }
-  const ratio = (float(load) ?? 0.0) / float(`${cores}`)
-  const hundredths = Math.round(ratio * 100.0)
-  const fraction = `${hundredths % 100}`
-  const loadText = load == "" ? "load n/a" : `load ${hundredths / 100}.${fraction.length == 1 ? `0${fraction}` : fraction}/core`
-  return { status: "ok", evidence: `${available}${itemGap.GAP}${loadText} (${cores} cores) (vm_stat)` }
+  const load = processes.loadAverageSupported() ? processes.loadAverageOne() : null
+  const loadText = load == null ? "load n/a" : `load ${(load / sample.cores).toFixed(2)}/core`
+  return { status: "ok", evidence: `${sample.availableBytes / 1048576}MB available${itemGap.GAP}${loadText} (${sample.cores} cores) (${sample.read})` }
 }
 
 function boxLockRow(): healthReport.CheckResult uses files, shell, clock fails files.Denied {
