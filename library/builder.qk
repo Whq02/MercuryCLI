@@ -807,13 +807,28 @@ function made(path: string, paths: string[], runtime: string, target: schema.Tar
   return written(path, compiled(paths, new Map(), runtime, target, carrying))
 }
 
-function written(path: string, image: schema.Image): bool uses files, screen fails NotFound | Denied {
+const ASIDE = ".mercury/aside"
+
+function written(path: string, image: schema.Image): bool uses files, screen, clock fails NotFound | Denied {
   if (image.error != "") {
     screen.error(image.error)
     return false
   }
-  files.image(path, image.words, image.size)
+  const next = `${path}.next`
+  files.image(next, image.words, image.size)
+  files.rename(next, path) catch (e: Denied) {
+    aside(path)
+    files.rename(next, path)
+  }
   return true
+}
+
+function aside(path: string) uses files, clock fails NotFound | Denied {
+  folders(ASIDE)
+  for (const entry of files.list(ASIDE)) {
+    files.remove(`${ASIDE}/${entry.name}`) catch {}
+  }
+  files.rename(path, `${ASIDE}/${clock.ticks()}`)
 }
 
 function compiled(paths: string[], given: Map<string, string>, runtime: string, target: schema.Target, carrying: bool): schema.Image uses files, screen, clock fails NotFound | Denied {
