@@ -2,7 +2,7 @@ type DaemonBadge = "off" | "live" | "unavailable"
 
 type DaemonWorkerRow = { short: string, state: string, model: string, effort: string, ctx: string, respawns: int, busy: bool, elapsed: string, stalled: bool, outcome: string }
 
-type DaemonRows = { badge: DaemonBadge, badgeLabel: string, daemonLine: string, dir: string, degraded: string, orphanWarning: string, workers: DaemonWorkerRow[], leases: int | null, fireLine: string, recentLine: string, empty: string, version: string }
+type DaemonRows = { badge: DaemonBadge, badgeLabel: string, daemonLine: string, dir: string, degraded: string, orphanWarning: string, workers: DaemonWorkerRow[], leases: int | null, empty: string, version: string }
 
 function fmtDur(ms: int): string {
   const s = ms / 1000
@@ -39,7 +39,7 @@ function workerRow(w: Map<string, json.Value>, stallMs: int): DaemonWorkerRow {
 function deriveDaemonRows(status: status.MercuryDaemonStatus | null): DaemonRows uses shell {
   const s = status?.daemon
   if (status == null || s == null) {
-    return { badge: "off", badgeLabel: "no daemon running", daemonLine: "", dir: "", degraded: "", orphanWarning: "", workers: [], leases: null, fireLine: "", recentLine: "", empty: `run \`${product.binaryName()} daemon\` to start one`, version: "" }
+    return { badge: "off", badgeLabel: "no daemon running", daemonLine: "", dir: "", degraded: "", orphanWarning: "", workers: [], leases: null, empty: `run \`${product.binaryName()} daemon\` to start one`, version: "" }
   }
   const reachable = status.controlReachable
   const stallMs = (longLivedRespawn.getMaxTurnMs(flagRegistry.flagEnv("MERCURY_WORKER_MAX_TURN_MS")) + 1) / 2
@@ -52,8 +52,6 @@ function deriveDaemonRows(status: status.MercuryDaemonStatus | null): DaemonRows
     orphanWarning: reachable ? "" : `daemon record present but control socket unreachable \u{2014} run \`${product.binaryName()} daemon stop\` to clear it`,
     workers: status.workers.map(w => workerRow(w, stallMs)),
     leases: status.leaseCount,
-    fireLine: "",
-    recentLine: "",
     empty: "",
     version: status.handshakeState != "" && status.handshakeState != "matched" ? status.versionLine ?? "" : ""
   }
