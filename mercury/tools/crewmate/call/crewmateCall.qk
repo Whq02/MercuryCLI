@@ -104,7 +104,9 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   const fanout = crewmateDefaults.crewmateConcurrencyCap(crewmateDoctrine.crewmateFanoutCap())
   const runningAgents = prior ?? crew.working()
   if (runningAgents >= fanout.cap) {
-    fail crewResult.refusal(resultText.format(runningAgents == 1 ? crewResultWords.CAP_ONE : crewResultWords.CAP_MANY, [["running", `${runningAgents}`], ["cap", `${fanout.cap}`], ["door", fanout.source == "env" ? "MERCURY_AGENT_FANOUT_CAP" : "Crewmates at once in /config"]]))
+    const mustEnd = runningAgents - fanout.cap + 1
+    const words = mustEnd > 1 ? crewResultWords.CAP_OVER : runningAgents == 1 ? crewResultWords.CAP_ONE : crewResultWords.CAP_MANY
+    fail crewResult.refusal(resultText.format(words, [["running", `${runningAgents}`], ["cap", `${fanout.cap}`], ["door", fanout.source == "env" ? "MERCURY_AGENT_FANOUT_CAP" : "Crewmates at once in /config"], ["mustEnd", `${mustEnd}`]]))
   }
   const leadModel = crew.leadSelector()
   const typedModel = input.model ?? ""

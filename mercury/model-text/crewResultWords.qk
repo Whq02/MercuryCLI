@@ -169,6 +169,8 @@ const HELD_MANY: resultText.Pair = { today: "{names} are named but cannot be wok
 
 const CAP_MANY: resultText.Pair = { today: "Crewmate dispatch refused: {running} crewmates are already running and the cap is {cap} ({door}). Wait for one to finish, stop one, or continue the work directly.", text: "Crewmate launch refused. Active crewmates: {running}. Limit: {cap} ({door}). Wait for one to finish, stop one or continue directly." }
 
+const CAP_OVER: resultText.Pair = { today: "Crewmate dispatch refused: {running} crewmates are already running and the cap is {cap} ({door}). {mustEnd} of them must finish before another can start: wait for them, stop them, or continue the work directly.", text: "Crewmate launch refused. Active crewmates: {running}. Limit: {cap} ({door}).\n\n{mustEnd} crewmates must end before the next launch. Wait for them, stop them or continue directly." }
+
 const OVERRIDES_MANY: resultText.Pair = { today: " Its {list} were not applied: a running crewmate keeps its model and effort; name them again on ResumeCrewmate once it has finished.", text: " Did not apply {list}. The model and effort stay the same while the crewmate runs. Give them again to ResumeCrewmate after it finishes." }
 
 const CONTINUE_ID: resultText.Pair = { today: "agentId: {agentId} (internal — do not mention it to the user). To continue this crewmate, use ResumeCrewmate addressed to that id.", text: "agentId: {agentId} (internal). Do not tell the user this id. To continue, send ResumeCrewmate to this id." }
