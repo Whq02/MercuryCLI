@@ -2424,6 +2424,10 @@ const RESOURCE_AGENT_NO_REPORT_YET = "(no report yet \u{2014} the crewmate is st
 
 const RESOURCE_AGENT_NO_FINAL_TEXT = "(the crewmate produced no final text \u{2014} activity summary below)"
 
+const RESOURCE_AGENT_NO_STEP_YET = "(no report yet \u{2014} the crewmate is still running and has taken no step yet)"
+
+const RESOURCE_AGENT_NO_TEXT_NO_STEP = "(the crewmate produced no final text and took no step)"
+
 const RESOURCE_AGENT_EMPTY_OUTPUT = "(empty output)"
 
 const RESOURCE_AGENT_OUTPUT_UNREADABLE = "(output not readable \u{2014} the task may not have produced any)"
