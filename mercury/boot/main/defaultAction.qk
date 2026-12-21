@@ -15,6 +15,10 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   if (commandLine.on(opts, "lean")) {
     shell.setenv("MERCURY_BARE", "1")
   }
+  if (!headless && shell.env("TERM") == "dumb" && files.system() != "windows") {
+    screen.error(`This terminal cannot move its cursor (TERM=dumb), and Mercury's window needs that. Start ${product.binaryName()} in a terminal window, or ask from here: ${product.binaryName()} run "your question"`)
+    return 1
+  }
   if (!runMode && headless && screen.canAsk()) {
     screen.error("stdout is not attached to a terminal, so this run is non-interactive. Pass run to silence this note, or attach a terminal to get the interactive session.")
   }
