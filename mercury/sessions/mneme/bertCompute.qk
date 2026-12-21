@@ -230,6 +230,10 @@ door function prepare(model: ggufBert.Model, total: int): Active | null uses fil
 
 door function release(model: ggufBert.Model) uses shell {
   if (unavailable == model.mapping) { unavailable = 0 }
+  rest(model)
+}
+
+door function rest(model: ggufBert.Model) uses shell {
   const current = active
   if (current == null || current.owner != model.mapping) {
     return
