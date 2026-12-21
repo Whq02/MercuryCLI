@@ -35,6 +35,7 @@ door function signOutEveryEngineCredential(): string[] uses files, shell, clock,
 }
 
 function performLogout(clearOnboarding: bool): string[] uses files, shell, network, secrets, clock, random, screen {
+  theirStore.cancelManagedKey()
   anthropicLimits.resetLimitsForCredentialSwitch()
   const refreshToken = heldRefreshToken()
   if (refreshToken != null) {

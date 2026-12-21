@@ -18,13 +18,14 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
   }
   skills(paths.join(style, theirs, SKILLS), paths.join(style, ours, SKILLS))
   record.takenOver(record.doorFolderIn(theirs), record.familyDoorFolder())
-  if (folders.exists(globalConfig.getGlobalMercuryFile()) || !folders.exists(theirs)) {
+  if (folders.exists(globalConfig.getGlobalMercuryFile())) {
+    theirStore.retryManagedKey(theirs)
+    return
+  }
+  if (!folders.exists(theirs)) {
     return
   }
   const config = managedConfig(theirs)
-  if (config == null) {
-    return
-  }
   const keys = signInRecord(paths.join(style, theirs, ".provider-secrets.json"))
   savedKeys(keys)
   compatibleKeys(keys, config, paths.join(style, theirs, "settings.json"), paths.join(style, ours, "settings.json"))
@@ -186,19 +187,18 @@ function refusals(from: string, to: string) uses files {
   }
 }
 
-function managedConfig(theirs: string): string | null uses files, shell, secrets {
-  const text = files.read(globalConfig.globalConfigFileIn(theirs)) catch { "" }
-  const config = wirecore.parse(text)
-  const service = macOsKeychainHelpers.serviceName("", unicodeNormalize.normalize(theirs, "NFC"))
-  const chained = macOsKeychainStorage.readKeychainServiceSync(service)
-  const key = (chained ?? wirecore.text(config, "primaryApiKey")).trim()
-  if (key != "" && signin.keptInStore("anthropic", key) != "") {
-    return null
+function managedConfig(theirs: string): string uses files, shell, secrets {
+  const path = globalConfig.globalConfigFileIn(theirs)
+  const text = files.read(path) catch { "" }
+  const config = theirStore.parsed(text)
+  theirStore.takeManagedKey(theirs, config, null)
+  if (config == null) {
+    return folders.exists(path) ? "" : "{}"
   }
-  if (config == null || config.kind != "map" || !config.map.has("primaryApiKey")) {
+  if (!config.has("primaryApiKey")) {
     return text
   }
-  let fields = config.map
+  let fields = config
   fields.delete("primaryApiKey")
   return json.stringify({ kind: "map", map: fields })
 }
