@@ -191,7 +191,7 @@ function resolveCreateTime(input: WhenInput, now: int): CreateTime uses files, s
       const zone = localtime.load()
       const nowWall = localtime.civil(zone, now)
       const pinned = nowWall == null ? null : localtime.instant(zone, { year: nowWall.year, month: fields.month[0], day: fields.dayOfMonth[0], hour: fields.hour[0], minute: fields.minute[0], second: 0, milli: 0 })
-      if (pinned != null && pinned.at <= now && atMs - now > DAY) {
+      if (pinned != null && pinned.at <= now && atMs - now > DAY && now - pinned.at < atMs - now) {
         const p = parts(pinned.at)
         const time = `${p.hour}:${p.minute}`
         return refused(cronResult.cronPinnedPassed(expr, time, p.day, p.month, nowWords(now), dateWords(atMs), localDate(now + DAY), localDate(atMs)))
