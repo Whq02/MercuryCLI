@@ -1247,7 +1247,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       clickable = !verbose && (row.texts.length > 0 || row.signed)
     case "reply": {
       if (row.live) {
-        body = LiveStreamingTail.LiveStreamingTail(tok, theme, row.text, width)
+        body = LiveStreamingTail.LiveStreamingTail(theme, row.text, plated ? ChatLine.StreamingNameplate(tok, state.crewmatePlate) : "", width)
       } else {
         const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
         body = AssistantTextMessage.AssistantTextMessage(theme, tok, row.text, plate, state.faultFacts, state.model, verbose, state.crewmatePlate != null, width)
