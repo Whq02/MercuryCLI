@@ -130,6 +130,12 @@ door function claimSearch(query: string): bool {
   return true
 }
 
+door function askAgain(query: string) {
+  if (searches.get(query)?.state == "offline") {
+    searches.delete(query)
+  }
+}
+
 door function keepSearch(query: string, outcome: hfRecipes.HfSearchOutcome) {
   searches.set(query, outcome)
   searching = searching.filter(each => each != query)
@@ -499,10 +505,12 @@ function runModelDoor(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, initia
         }
         if (choice.startsWith("search:")) {
           query = choice.slice(7).trim()
+          askAgain(query)
           continue
         }
         notice = ""
         if (choice == "refresh") {
+          askAgain(query)
           reread = true
           continue door
         }
