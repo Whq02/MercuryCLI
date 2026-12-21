@@ -147,7 +147,9 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
 
 function failed(mut w: sessionShapes.World, input: opsSchema.Input, tab: string, sessionAtEntry: int, entryTarget: string, crashedAtEntry: bool, startedAt: int, why: resultText.Pair): resultText.Pair {
   const message = why.today
-  const atEntry = sessionAtEntry >= 0 && sessionAtEntry < w.tabs.length && w.tabs[sessionAtEntry].target == entryTarget ? sessionAtEntry : -1
+  const now = owners.activeSession(w, tab)
+  const moved = now >= 0 && w.tabs[now].target != entryTarget
+  const atEntry = !moved && sessionAtEntry >= 0 && sessionAtEntry < w.tabs.length && w.tabs[sessionAtEntry].target == entryTarget ? sessionAtEntry : -1
   const h = atEntry < 0 ? -1 : owners.holdOf(w, atEntry)
   const gone = atEntry >= 0 && (h < 0 || !w.holds[h].connected)
   if (gone) {
@@ -162,10 +164,9 @@ function failed(mut w: sessionShapes.World, input: opsSchema.Input, tab: string,
   const at = message.indexOf(marker)
   const blockedUrl = at >= 0 ? message.slice(at + marker.length).split(" ")[0] : input.url ?? ""
   if (blockedUrl != "") {
-    const t = owners.activeSession(w, tab)
     let wired: sessionShapes.Wiring | null = null
-    if (t >= 0) {
-      wired = opsSettle.wiringOf(w, t)
+    if (now >= 0) {
+      wired = opsSettle.wiringOf(w, now)
     }
     if (wired != null) {
       for (const block of wired.policyBlocks) {
