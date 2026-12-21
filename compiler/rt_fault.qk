@@ -258,9 +258,7 @@ function dropped(h: block, state: block, what: text, at: text): int {
     const kept = rt_text.from(h, what + layout.TEXT, load(what + layout.LENGTH))
     const where = rt_text.from(h, at + layout.TEXT, load(at + layout.LENGTH))
     rt_arena.resume(h, token)
-    while (load(h + layout.ARENA) != 0) {
-      rt_arena.close(h, 0, 0)
-    }
+    rt_arena.unwind(h)
     fell(h, state, kept, where)
   }
   store(h + layout.FAULTING, 0)

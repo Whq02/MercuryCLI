@@ -1,10 +1,16 @@
-type Fact = { made: bool, ends: bool, kept: bool[], passed: bool[], quiet: bool[] }
+type Fact = { made: bool, ends: bool, kept: bool[], passed: bool[], quiet: bool[], ended: bool[] }
 
 type Walk = { facts: Map<int, Fact>, owned: Map<int, int>, tests: Map<int, int>, zero: int, live: bool, made: bool, leak: int, name: int, dropped: int }
 
-const TAKERS = ["rt_heap.alloc", "rt_heap.spare", "rt_heap.box", "rt_share.gain"]
+const TAKERS = ["rt_heap.alloc", "rt_heap.spare", "rt_heap.box", "rt_share.gain", "rt_heap.started", "rt_arena.begin"]
 
 const GIVERS = ["rt_heap.free", "rt_heap.file"]
+
+const HEAPS = ["rt_heap.started", "rt_arena.begin"]
+
+const ENDER = "rt_arena.discard"
+
+const ROOMS = ["rt_arena.open", "rt_arena.close"]
 
 const LENT = "rt_heap.lent"
 
@@ -64,16 +70,19 @@ function fact(t: schema.Tree, facts: Map<int, Fact>, fn: int): Fact {
     return known
   }
   const giver = member(GIVERS, named(t, fn))
+  const ender = named(t, fn) == ENDER
   const lent = named(t, fn) == LENT
   let kept: bool[] = []
   let passed: bool[] = []
   let quiet: bool[] = []
+  let ended: bool[] = []
   for (let i = 0; i < params(t, fn).length; i += 1) {
-    kept.push(giver && i == 1 || lent)
+    kept.push(giver && i == 1 || ender && i == 0 || lent)
     passed.push(false)
     quiet.push(false)
+    ended.push(ender && i == 0)
   }
-  return { made: member(TAKERS, named(t, fn)), ends: false, kept: kept, passed: passed, quiet: quiet }
+  return { made: member(TAKERS, named(t, fn)), ends: false, kept: kept, passed: passed, quiet: quiet, ended: ended }
 }
 
 function local(t: schema.Tree, id: int): int {
@@ -332,7 +341,7 @@ function consume(t: schema.Tree, mut w: Walk, id: int) {
     } else if (fn >= 0) {
       const f = fact(t, w.facts, fn)
       for (let i = 0; i < args.length && i < f.kept.length; i += 1) {
-        if (f.kept[i]) {
+        if (heap(t, w, args[i]) ? f.ended[i] : f.kept[i]) {
           given(t, w, args[i])
         } else if (!f.passed[i] && temporary(t, w, args[i])) {
           drop(w, args[i])
@@ -568,6 +577,9 @@ function block(t: schema.Tree, mut w: Walk, id: int) {
   if (kind == tag.CALL && temporary(t, w, id)) {
     drop(w, id)
   }
+  if (kind == tag.CALL_STMT && t.nodes[id].kids.length == 1 && begun(t, t.nodes[id].kids[0])) {
+    drop(w, t.nodes[id].kids[0])
+  }
   consume(t, w, id)
 }
 
@@ -644,10 +656,12 @@ function holding(t: schema.Tree, mut facts: Map<int, Fact>, fn: int): bool {
   const from = sources(t, fn)
   let kept: bool[] = []
   let passed: bool[] = []
+  let ended: bool[] = []
   let changed = false
   for (let i = 0; i < inputs.length; i += 1) {
     kept.push(before.kept[i])
     passed.push(before.passed[i])
+    ended.push(before.ended[i])
   }
   for (const site of sites(t, t.nodes[fn].kids[3])) {
     const kind = t.nodes[site].tag
@@ -666,14 +680,18 @@ function holding(t: schema.Tree, mut facts: Map<int, Fact>, fn: int): bool {
         for (let i = 0; keeps && i < inputs.length; i += 1) {
           kept[i] = kept[i] || flows(t, facts, from, args[j], inputs[i], 0)
         }
+        const ends = value == args[j] || target >= 0 && target != fn && j < f.ended.length && f.ended[j]
+        for (let i = 0; ends && i < inputs.length; i += 1) {
+          ended[i] = ended[i] || flows(t, facts, from, args[j], inputs[i], 0)
+        }
       }
     }
   }
   for (let i = 0; i < inputs.length; i += 1) {
-    changed = changed || kept[i] != before.kept[i] || passed[i] != before.passed[i]
+    changed = changed || kept[i] != before.kept[i] || passed[i] != before.passed[i] || ended[i] != before.ended[i]
   }
   const ends = stops(t, facts, t.nodes[fn].kids[3])
-  facts.set(fn, { made: before.made, ends: ends, kept: kept, passed: passed, quiet: before.quiet })
+  facts.set(fn, { made: before.made, ends: ends, kept: kept, passed: passed, quiet: before.quiet, ended: ended })
   return changed || ends != before.ends
 }
 
@@ -719,8 +737,24 @@ function making(t: schema.Tree, mut facts: Map<int, Fact>, fn: int): bool {
     quiet.push(made && !walk(t, facts, fn, inputs[i]).made)
     changed = changed || quiet[i] != before.quiet[i]
   }
-  facts.set(fn, { made: made, ends: before.ends, kept: before.kept, passed: before.passed, quiet: quiet })
+  facts.set(fn, { made: made, ends: before.ends, kept: before.kept, passed: before.passed, quiet: quiet, ended: before.ended })
   return changed
+}
+
+function heap(t: schema.Tree, w: Walk, value: int): bool {
+  const site = holder(t, w, value)
+  return begun(t, site < 0 ? value : t.nodes[site].kids[1])
+}
+
+function begun(t: schema.Tree, value: int): bool {
+  if (value < 0) {
+    return false
+  }
+  if (t.nodes[value].tag == tag.TERNARY) {
+    return begun(t, t.nodes[value].kids[1]) || begun(t, t.nodes[value].kids[2])
+  }
+  const fn = t.nodes[value].tag == tag.CALL ? callee(t, value) : -1
+  return fn >= 0 && member(HEAPS, named(t, fn))
 }
 
 function sites(t: schema.Tree, id: int): int[] {
@@ -770,11 +804,24 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
       continue
     }
     const w = walk(t, facts, fn, -1)
-    if (w.dropped >= 0) {
+    if (w.dropped >= 0 && begun(t, w.dropped)) {
+      found.push(diag.at(t, t.nodes[w.dropped].tok, `hold the heap begun here in ${named(t, fn)} in a const: nothing keeps it, so nothing ends it; write const heap = this value, then discard, return or store heap`))
+    } else if (w.dropped >= 0) {
       found.push(diag.at(t, t.nodes[w.dropped].tok, `hold the block made here in ${named(t, fn)} in a const: nothing keeps it, so it is never given back; write const block = this value, then free, return or store block`))
+    } else if (w.leak >= 0 && t.nodes[w.name].tag != tag.PARAM && begun(t, t.nodes[w.name].kids[1])) {
+      const name = t.nodes[w.name].text
+      found.push(diag.at(t, t.nodes[w.leak].tok, `end or hand on ${name} on this path of ${named(t, fn)}: it holds the heap begun at ${diag.where(t, t.nodes[w.name].tok)}; write rt_arena.discard(${name}) before it, return it, or store it where it outlives the call`))
     } else if (w.leak >= 0) {
       const name = t.nodes[w.name].text
       found.push(diag.at(t, t.nodes[w.leak].tok, `free or hand on ${name} on this path of ${named(t, fn)}: it holds the block taken at ${diag.where(t, t.nodes[w.name].tok)}; write rt_heap.free(h, ${name}) before it, return it, or store it where it outlives the call`))
+    }
+    if (bindings.moduleOf(t, fn) != "rt_arena") {
+      for (const site of sites(t, t.nodes[fn].kids[3])) {
+        const target = t.nodes[site].tag == tag.CALL ? callee(t, site) : -1
+        if (target >= 0 && member(ROOMS, named(t, target))) {
+          found.push(diag.at(t, t.nodes[site].tok, `open and close a room only in rt_arena: ${named(t, fn)} calls ${named(t, target)}, and a path that leaves between the two keeps every later value in a room that nothing ends; take a heap that works in a room with rt_arena.begin() and end it with rt_arena.discard(heap), or end every open room with rt_arena.unwind(h)`))
+        }
+      }
     }
   }
   if (found.length > 0 && b.error == "") {

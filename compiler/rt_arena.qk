@@ -69,6 +69,12 @@ function close(h: block, value: int, refs: block): int {
   return kept
 }
 
+function unwind(h: block) {
+  while (load(h + layout.ARENA) != 0) {
+    close(h, 0, 0)
+  }
+}
+
 function high(h: block, chunk: block): int {
   const at = load(h + layout.NEXT)
   const end = chunk + load(chunk + rt_heap.REGION_SIZE)

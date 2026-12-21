@@ -1826,9 +1826,7 @@ function landing(h: block): int {
 }
 
 function rescue(h: block, state: block) {
-  while (load(h + layout.ARENA) != 0) {
-    rt_arena.close(h, 0, 0)
-  }
+  rt_arena.unwind(h)
   const spare = load(state + RESCUE)
   if (spare != 0 && load(h + layout.LIMIT) - load(h + layout.NEXT) < RESCUE_BYTES) {
     store(state + RESCUE, 0)
