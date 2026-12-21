@@ -742,7 +742,7 @@ function sort(error: json.Value): string {
 }
 
 function finish(state: Stream): dialog.Reply {
-  let reply: dialog.Reply = { parts: [], stop: state.stop, usage: state.usage, fault: state.fault }
+  let reply: dialog.Reply = { parts: [], stop: wirecore.stopWord(state.stop, "length"), usage: state.usage, fault: state.fault }
   if (reply.fault == null && !state.done) {
     reply.fault = state.bare ?? wirefault.transport("cut_off")
   }
