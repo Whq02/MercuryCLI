@@ -222,6 +222,7 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
     } else if (want.way == "key" && want.id == "anthropic") {
       const outcome = anthropicLogin.storeAnthropicApiKeyLogin(want.key, want.plan == "key" ? "" : want.plan)
       if (outcome.stored) {
+        SignInFlow.ended(0, accounts())
         chat.unpop("logins")
         closed(chatting, keySavedReceipt())
       } else {
