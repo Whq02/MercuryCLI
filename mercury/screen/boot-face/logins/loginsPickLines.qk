@@ -50,11 +50,7 @@ function familyPickOptions(pick: string): PickOption[] {
 }
 
 function loginsPickOptions(pick: string): PickOption[] {
-  let out = familyPickOptions(pick)
-  for (const row of loginFamilyRows.signInRowsInto(pick)) {
-    out.push({ label: row.label, value: row.value })
-  }
-  return out
+  return familyPickOptions(pick).filter(row => pick == "kimi-region" || row.value == "token" || SignInFlow.ported(pick, row.value))
 }
 
 function pickBody(pick: string): string {

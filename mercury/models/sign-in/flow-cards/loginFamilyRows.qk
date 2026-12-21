@@ -118,19 +118,8 @@ function hostRows(replaced: LoginFamilyRow[]): LoginFamilyRow[] {
 function signInRows(): LoginFamilyRow[] {
   let rows: LoginFamilyRow[] = []
   for (const signIn of signInList.signIns()) {
-    if (signIn.into == null) {
-      rows.push({ label: `${signIn.label} \u{2014} ${signIn.how}`, value: `compat/${signIn.id}`, id: route.login(`compat/${signIn.id}`) ?? "" })
-    }
-  }
-  return rows.sorted((a, b) => localeOrder(a.label, b.label))
-}
-
-function signInRowsInto(family: string): LoginFamilyRow[] {
-  let rows: LoginFamilyRow[] = []
-  for (const signIn of signInList.signIns()) {
-    if (signIn.into == family) {
-      rows.push({ label: `${signIn.label} \u{2014} ${signIn.how}`, value: `sign-in/${signIn.id}`, id: "" })
-    }
+    if (signIn.into != null || slotRoster.flowsOf(signIn.id).start == null) continue
+    rows.push({ label: `${signIn.label} \u{2014} ${signIn.how}`, value: `compat/${signIn.id}`, id: route.login(`compat/${signIn.id}`) ?? "" })
   }
   return rows.sorted((a, b) => localeOrder(a.label, b.label))
 }

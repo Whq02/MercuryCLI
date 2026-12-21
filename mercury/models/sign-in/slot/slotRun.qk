@@ -81,7 +81,7 @@ function runSignIn(signIn: signInList.SignIn): Outcome uses files, shell, networ
   const flows = slotRoster.flowsOf(signIn.id)
   const start = flows.start
   if (start == null) {
-    return { ok: false, stopped: false, words: `${signIn.label} is not built yet \u{2014} waits for src/models/sign-in/slot/${signIn.id}/signIn.ts` }
+    return { ok: false, stopped: false, words: "Sign-in unavailable." }
   }
   slotIo.fresh()
   const run: slotSignIn.Run = { id: signIn.id, label: signIn.label, card: true, fields: new Map() }

@@ -261,11 +261,6 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
 
 function commanded(found: commandLine.Term, rest: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
   const name = commandHelp.nameOf(found.term)
-  const waits = found.waits
-  if (waits != null) {
-    screen.error(cli.notBuilt(`${product.binaryName()} ${name}`, waits))
-    return 1
-  }
   if (found.hidden != true && found.page == null && name != "acp" && name != "help" && name != "host" && commandLine.helpAsked(rest)) {
     return commandHelp.showCommandHelp([name])
   }

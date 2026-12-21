@@ -164,11 +164,6 @@ function showCommandHelp(words: string[]): int uses screen {
     screen.error(`unknown command: ${words.join(" ")} \u{2014} ${product.binaryName()} --help lists every command`)
     return 2
   }
-  const waits = found.waits
-  if (waits != null) {
-    screen.error(cli.notBuilt(`${product.binaryName()} ${nameOf(found.term)}`, waits))
-    return 1
-  }
   screen.print(page(ofTerm(found), helpWidth()))
   return 0
 }

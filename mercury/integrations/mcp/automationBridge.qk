@@ -120,9 +120,6 @@ function argvOf(o: Options, opening: Opening): string[] uses shell {
   if (opening.ephemeral) {
     argv.push("--ephemeral")
   }
-  if (opening.asks) {
-    argv.push("--no-commands")
-  }
   return argv
 }
 

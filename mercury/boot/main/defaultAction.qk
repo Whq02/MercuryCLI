@@ -40,12 +40,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     return clash.startsWith("Session id already exists") ? 1 : 2
   }
   for (const each of rootOptions.OPTIONS) {
-    const waits = each.waits
     const s = commandLine.shape(each)
-    if (waits != null && opts.has(s.key)) {
-      screen.error(cli.notBuilt(s.long == "" ? s.short : s.long, waits))
-      return 1
-    }
     const moved = each.moved
     if (moved == null || !opts.has(s.key)) {
       continue

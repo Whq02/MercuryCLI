@@ -58,7 +58,7 @@ function collectLoginsScreenFacts(now: int): LoginsScreenFacts uses files, scree
 }
 
 function loginsCatalogue(): LoginsArm[] {
-  return loginFamilyRows.loginFamilyRows().map(row => ({ row, familyId: row.value.startsWith("compat/") || row.value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE ? "openai-compat" : row.value }))
+  return loginFamilyRows.loginFamilyRows().filter(row => row.value != loginFamilyRows.ADD_ENDPOINT_ROW_VALUE).map(row => ({ row, familyId: row.value.startsWith("compat/") ? "openai-compat" : row.value }))
 }
 
 function namesItself(row: loginFamilyRows.LoginFamilyRow): bool {
@@ -72,9 +72,6 @@ function groupOf(facts: LoginsScreenFacts, id: string): LoginsGroup | null {
 
 function loginsArmSlots(arm: LoginsArm, group: LoginsGroup | null): accountSlots.AccountSlot[] {
   const slots = group?.slots ?? []
-  if (arm.row.value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE) {
-    return []
-  }
   if (arm.row.value.startsWith("compat/")) {
     return slots.filter(slot => slot.id.startsWith(`openai-compat:${arm.row.value.slice(7)}:`))
   }
@@ -88,7 +85,7 @@ function armSignedIn(arm: LoginsArm, facts: LoginsScreenFacts): bool {
 type FamilyCounts = { familyIds: string[], signed: int }
 
 function loginsFamilyCounts(facts: LoginsScreenFacts): FamilyCounts {
-  const arms = loginsCatalogue().filter(a => a.row.value != loginFamilyRows.ADD_ENDPOINT_ROW_VALUE && !namesItself(a.row))
+  const arms = loginsCatalogue().filter(a => !namesItself(a.row))
   let familyIds: string[] = []
   for (const a of arms) {
     if (!familyIds.includes(a.familyId)) {
@@ -125,9 +122,6 @@ function loginsSwitchableFamily(arm: LoginsArm, facts: LoginsScreenFacts): strin
 }
 
 function loginsRowStateOf(arm: LoginsArm, facts: LoginsScreenFacts): LoginsRowState {
-  if (arm.row.value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE) {
-    return { chip: "", loud: false, signedIn: false }
-  }
   const group = groupOf(facts, arm.familyId)
   if (group == null) {
     return { chip: "not in this build", loud: false, signedIn: false }
@@ -217,10 +211,6 @@ function loginsEntryOf(arm: LoginsArm, facts: LoginsScreenFacts): splashCore.Boo
 }
 
 function offeredSignIn(value: string): signInList.SignIn | null {
-  if (value.startsWith("sign-in/")) {
-    const kept = signInList.signInOf(value.slice(8))
-    return kept != null && kept.into != null ? kept : null
-  }
   if (!value.startsWith("compat/")) {
     return null
   }

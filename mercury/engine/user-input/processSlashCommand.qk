@@ -144,7 +144,7 @@ function closed(name: string, args: string, text: string, display: "user" | "sys
 }
 
 function unbuilt(command: commands.Command): Answer uses screen {
-  chat.note(`/${command.name} is not built yet`)
+  chat.note(unknownCommandLine(command.name, commands.builtinCommands()))
   return "done"
 }
 
@@ -213,8 +213,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     return skilled(skill, command.name, args, chatting)
   }
   const answer = commandCalls.call(command, args, chatting) catch (e: command.NotYet) {
-    chat.note(`/${command.name} is not built yet \u{2014} waits for ${e.asked}`)
-    return "done"
+    return unbuilt(command)
   }
   return answer
 }
@@ -256,8 +255,8 @@ function skilled(skill: loadSkillsDir.Skill, typed: string, args: string, mut ch
   } catch (e: promptShellExecution.MalformedCommand) {
     return failed(name, args, `Error: ${e.message}`, chatting)
   } catch (e: bundledSkills.NotYet) {
-    chat.note(`/${typed} is not built yet \u{2014} waits for ${e.asked}`)
-    return "done"
+    chatting.status = 1
+    return failed(name, args, unknownCommandLine(typed, commands.builtinCommands()), chatting)
   }
   if (skill.hooks != null && skill.skillRoot != "") {
     sessionHooks.registerSkillHooks(hookFire.scopeOf(""), skill.hooks, skill.name, skill.skillRoot)
