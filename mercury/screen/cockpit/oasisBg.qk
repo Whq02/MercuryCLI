@@ -98,15 +98,15 @@ function hexSpec(rgb: int): string {
 }
 
 function oasisBgSet(rgb: int): string {
-  return `\x1b]11;${hexSpec(rgb)}\x07`
+  return `\x1b]10;${hexSpec(mercuryPalette.IVORY)}\x07\x1b]11;${hexSpec(rgb)}\x07`
 }
 
 function oasisBgSpec(spec: string): string {
-  return `\x1b]11;${spec}\x07`
+  return `\x1b]110\x07\x1b]11;${spec}\x07`
 }
 
 function oasisBgExit(): string {
-  return "\x1b]111\x07"
+  return "\x1b]110\x07\x1b]111\x07"
 }
 
 door function paint(rgb: int): bool {

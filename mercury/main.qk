@@ -171,7 +171,7 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
       return
     }
     screen.writeError("\u{1b}[?25h")
-    screen.writeError("\u{1b}]111\u{7}")
+    screen.writeError(oasisBg.oasisBgExit())
   })
   memoryLimit.apply()
   try {
