@@ -62,7 +62,8 @@ function openHost(): WindowsHost uses files, shell fails HostFailed {
   files.write(script, processSweepWindowsHost.processSweepWindowsHost()) catch {
     e => fail HostFailed { why: `The Windows process reader could not be written (${e.path})` }
   }
-  const child = shell.start(`"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${script}"`, { env: shell.environ() }) catch {
+  const env = powershellDetection.desktopEnvironment(shell.environ())
+  const child = shell.start([powershellDetection.desktopPath(env), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script], { env }) catch {
     _ => fail HostFailed { why: "The Windows process reader could not be started" }
   }
   return { child, pending: "" }
@@ -70,7 +71,7 @@ function openHost(): WindowsHost uses files, shell fails HostFailed {
 
 function ask(mut host: WindowsHost, request: json.Value, timeoutMs: int): string uses shell, clock fails HostFailed {
   shell.write(host.child, `${wirebase64.encode(json.stringify(request).bytes())}\n`) catch {
-    _ => fail HostFailed { why: "The Windows process reader closed without a response" }
+    _ => fail HostFailed { why: "The Windows process reader ended before it took the request" }
   }
   const until = clock.now() + timeoutMs
   let stderr = ""
@@ -85,7 +86,7 @@ function ask(mut host: WindowsHost, request: json.Value, timeoutMs: int): string
       _ => fail HostFailed { why: stderr != "" ? stderr : "The Windows process reader closed without a response" }
     }
     if (seen.stdout == "" && seen.stderr == "" && seen.code >= 0) {
-      fail HostFailed { why: stderr != "" ? stderr : "The Windows process reader closed without a response" }
+      fail HostFailed { why: stderr != "" ? stderr : `The Windows process reader ended with code ${seen.code} and wrote nothing` }
     }
     host.pending += seen.stdout
     stderr = `${stderr}${seen.stderr}`.slice(-8192)

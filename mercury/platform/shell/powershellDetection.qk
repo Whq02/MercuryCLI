@@ -31,7 +31,7 @@ function candidates(): string[] uses files, shell {
       }
     }
     listed.push(`${env.get("ProgramFiles") ?? "C:\\Program Files"}\\PowerShell\\7\\pwsh.exe`)
-    listed.push(`${env.get("SystemRoot") ?? "C:\\Windows"}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`)
+    listed.push(desktopPath(env))
     let out: string[] = []
     for (const exe of listed) {
       if (!out.includes(exe) && isFile(exe)) {
@@ -53,6 +53,25 @@ function candidates(): string[] uses files, shell {
     out.push(powershell)
   }
   return out
+}
+
+function desktopPath(env: Map<string, string>): string {
+  return `${env.get("SystemRoot") ?? "C:\\Windows"}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`
+}
+
+function desktopModulePath(env: Map<string, string>): string {
+  return `${env.get("ProgramFiles") ?? "C:\\Program Files"}\\WindowsPowerShell\\Modules;${env.get("SystemRoot") ?? "C:\\Windows"}\\system32\\WindowsPowerShell\\v1.0\\Modules`
+}
+
+function desktopEnvironment(base: Map<string, string>): Map<string, string> {
+  let env: Map<string, string> = new Map()
+  for (const [name, value] of base) {
+    if (name != "" && !name.includes("=") && name.toUpperCase() != "PSMODULEPATH") {
+      env.set(name, value)
+    }
+  }
+  env.set("PSModulePath", desktopModulePath(base))
+  return env
 }
 
 function starts(exe: string): bool uses files, shell {

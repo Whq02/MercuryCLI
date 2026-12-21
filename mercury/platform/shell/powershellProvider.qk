@@ -77,10 +77,7 @@ function environmentOverrides(): Map<string, string> uses files, shell {
     overrides.set("MSYS2_ARG_CONV_EXCL", "*")
     overrides.set("MSYS_NO_PATHCONV", "1")
     if (powershellDetection.getPowerShellEdition() == "desktop") {
-      const env = hostEnv.hostEnv("window")
-      const programFiles = env.get("ProgramFiles") ?? "C:\\Program Files"
-      const systemRoot = env.get("SystemRoot") ?? "C:\\Windows"
-      overrides.set("PSModulePath", `${programFiles}\\WindowsPowerShell\\Modules;${systemRoot}\\system32\\WindowsPowerShell\\v1.0\\Modules`)
+      overrides.set("PSModulePath", powershellDetection.desktopModulePath(hostEnv.hostEnv("window")))
     }
   }
   return overrides
