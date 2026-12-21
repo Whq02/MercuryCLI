@@ -75,13 +75,17 @@ function open(initial: string) uses files, shell, random, clock {
 }
 
 function summarize() uses files, shell, clock, random, screen, secrets {
-  const model = kept()
-  if (model == null) {
+  if (kept() == null) {
     return
   }
   const facts = sessionFactsArm.identityFacts()
   const billing = wirecore.at(facts, "consoleBilling")
-  keep({ ...model, summary: true, skipList: false, git: git.getGitState(processState.getOriginalCwd(), { untrackedFiles: "normal", fresh: true }), billing: billing != null && billing.kind == "bool" && billing.bool })
+  const repository = git.getGitState(processState.getOriginalCwd(), { untrackedFiles: "normal", fresh: true })
+  const model = kept()
+  if (model == null) {
+    return
+  }
+  keep({ ...model, summary: true, skipList: false, git: repository, billing: billing != null && billing.kind == "bool" && billing.bool })
 }
 
 function detailOf(model: Model, items: rows.BoardItem[]): rows.BoardItem | null {
@@ -179,7 +183,11 @@ function refresh(): bool uses files {
   if (prior != null && prior.content == next.content && prior.totalLines == next.totalLines && prior.present == next.present) {
     return false
   }
-  keep({ ...model, tail: next })
+  const current = kept()
+  if (current == null || shellOf(current)?.outputFile != shell.outputFile) {
+    return false
+  }
+  keep({ ...current, tail: next })
   return true
 }
 
