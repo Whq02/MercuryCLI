@@ -288,11 +288,13 @@ function explainedWith(s: State, value: permissionExplainer.PermissionExplanatio
 }
 
 function shimmered(message: string, now: int, t: themeTheme.Theme): string {
-  const sweep = (now / 60) % (message.length + 10)
+  const sweep = (now / 60) % (wrap.width(message) + 10)
   let out = ""
-  for (let i = 0; i < message.length; i += 1) {
-    const distance = i > sweep ? i - sweep : sweep - i
-    out += color.paint(message[i], distance <= 1 ? t.permissionShimmer : t.permission)
+  let column = 0
+  for (const ch of message) {
+    const distance = column > sweep ? column - sweep : sweep - column
+    out += color.paint(ch, distance <= 1 ? t.permissionShimmer : t.permission)
+    column += 1
   }
   return out
 }
