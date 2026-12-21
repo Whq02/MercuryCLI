@@ -315,7 +315,11 @@ function call(given: json.Value, seat: string, callId: string): Answer uses file
     let interrupted: json.Value[] = []
     let notInterrupted: json.Value[] = []
     let modelFailures: json.Value[] = []
+    const woken = receipt.reach?.wakes ?? []
     for (const target of urgent) {
+      if (woken.includes(target)) {
+        continue
+      }
       const why = crew.urgent(target)
       if (why == null) {
         interrupted.push(target)

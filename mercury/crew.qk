@@ -1334,7 +1334,7 @@ function wake(name: string, packet: systemNotice.Notice) uses files, shell, scre
 
 function urgent(name: string): resultText.Pair | null uses files, shell, screen, network, clock, random, secrets {
   if (!held(name)) {
-    return crewResultWords.URGENT_UNSEEN
+    return crewResultWords.URGENT_IDLE
   }
   if (pauseGate.holds(name)) {
     return crewResultWords.URGENT_PAUSED
