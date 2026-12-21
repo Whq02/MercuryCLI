@@ -140,8 +140,8 @@ function body(facts: useComposerState.Facts, viewing: string, turns: int, contex
     return CrewmateDetailDialog.CrewmateDetailDialog(useMercuryTokens.tokens(), crew, facts.now)
   }
   const shown = model.selectedId == null && items.length > 0 ? { ...model, selectedId: items[0].id } : model
-  if (shown.selectedId != model.selectedId) {
-    keep(shown)
+  if (model.skipList || shown.selectedId != model.selectedId) {
+    keep({ ...shown, skipList: false })
   }
   const board = backgroundTasksViews.boardListView(useMercuryTokens.tokens(), g, shown, items, geometry)
   if (!model.summary) {
