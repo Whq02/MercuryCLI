@@ -234,7 +234,7 @@ function boardRows(state: AppStateStore.AppState): boardChat.ChatRow[] {
   for (const seat of state.crew) {
     descriptions.set(seat.name, seat.description == "" ? seat.name : seat.description)
   }
-  return boardChat.chatRows(state.boardLines.filter(line => line.filtered != true), state.crew.map(seat => seat.name), descriptions)
+  return boardChat.chatRows(state.boardLines.filter(line => line.filtered != true), state.crew.map(seat => seat.name), descriptions, state.zone)
 }
 
 function SwarmPanel(state: AppStateStore.AppState, width: int, height: int, tokens: mercuryTokens.Tokens): string[] {

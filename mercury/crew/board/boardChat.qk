@@ -1,4 +1,4 @@
-type ChatRow = { id: string, at: int, name: string, colorName: string, slot: int | null, kind: string, text: string, thread: string, reply: bool, traffic: bool, crowded: bool, cloud?: string, team?: string }
+type ChatRow = { id: string, time: string, name: string, colorName: string, slot: int | null, kind: string, text: string, thread: string, reply: bool, traffic: bool, cloud?: string, team?: string }
 
 function parkedWords(event: string): string {
   return `parked${itemGap.GAP}waiting on ${event}`
@@ -10,11 +10,11 @@ function chatSeatSlot(seats: string[], agent: string): int | null {
   return at < 0 ? null : at + 1
 }
 
-function chatRows(lines: crew.Line[], seats: string[], descriptions: Map<string, string>): ChatRow[] {
-  let minutes: Map<string, int> = new Map()
+function chatRows(lines: crew.Line[], seats: string[], descriptions: Map<string, string>, zone: localtime.Zone): ChatRow[] {
+  let minutes: Map<int, int> = new Map()
   for (const line of lines) {
     if (line.kind != "") {
-      minutes.set(minuteOf(line.at), (minutes.get(minuteOf(line.at)) ?? 0) + 1)
+      minutes.set(line.at / 60000, (minutes.get(line.at / 60000) ?? 0) + 1)
     }
   }
   let rows: ChatRow[] = []
@@ -24,11 +24,12 @@ function chatRows(lines: crew.Line[], seats: string[], descriptions: Map<string,
       continue
     }
     const name = line.from == crew.OPERATOR ? crew.LEAD : line.from
+    const minute = localtime.hourMinute(zone, line.at)
     let row: ChatRow = {
-      id: `${i}`, at: line.at, name, colorName: name, slot: chatSeatSlot(seats, name),
+      id: `${i}`, time: (minutes.get(line.at / 60000) ?? 0) > 1 ? `${minute}:${numerals.two((line.at / 1000) % 60)}` : minute, name, colorName: name, slot: chatSeatSlot(seats, name),
       kind: line.via == crew.VIA_REPLY ? "notice" : line.via == crew.VIA_MESSAGE ? "message" : line.kind,
       text: line.via == crew.VIA_REPLY ? noticeRows.crewmateSummary(descriptions.get(line.from) ?? line.from, noticeRows.taskStatusOf(line.kind), line.text) : line.text,
-      thread: line.thread ?? `${i}`, reply: line.reply == true, traffic: line.via != "", crowded: (minutes.get(minuteOf(line.at)) ?? 0) > 1
+      thread: line.thread ?? `${i}`, reply: line.reply == true, traffic: line.via != ""
     }
     const cloud = line.cloud
     if (cloud != null) {
@@ -40,11 +41,7 @@ function chatRows(lines: crew.Line[], seats: string[], descriptions: Map<string,
     }
     rows.push(row)
   }
-  return rows.sorted((a, b) => a.at - b.at)
-}
-
-function minuteOf(at: int): string {
-  return (dates.format(at) ?? "").slice(0, 16)
+  return rows
 }
 
 function chatNameColor(name: string, tokens: mercuryTokens.Tokens, slot: int | null): int {
