@@ -1088,6 +1088,10 @@ function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: str
   if (answer.kind == "http") {
     fail Failed { message: prompts.mcpToolUnknownOutcome(tool, conn.name) }
   }
+  if (answer.kind == "auth") {
+    keep(mcpAuth.needsAuth(conn.name, conn.config))
+    fail Failed { message: prompts.mcpToolNeedsSignIn(tool, conn.name, mcpToolNames.buildMcpToolName(conn.name, "authenticate")) }
+  }
   const error = rpcError(answer.frame)
   if (error != null) {
     const code = wirecore.at(error, "code")

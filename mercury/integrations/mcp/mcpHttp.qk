@@ -187,7 +187,13 @@ function viaProxy(conn: mcpClient.Conn, message: string, id: string, limitMs: in
 }
 
 door function signed(conn: mcpClient.Conn, message: string, id: string, limitMs: int, halt: mcpClient.Halt): mcpClient.Answer uses files, shell, network, clock, random, secrets {
-  return carried(conn, message, id, limitMs, halt, mcpOAuth.authorization(conn.name, conn.config))
+  const sent = mcpOAuth.authorization(conn.name, conn.config)
+  const answer = carried(conn, message, id, limitMs, halt, sent)
+  if (answer.kind != "auth" || answer.status != 401) {
+    return answer
+  }
+  const next = mcpOAuth.renewed(conn.name, conn.config, sent)
+  return next == "" ? answer : carried(conn, message, id, limitMs, halt, next)
 }
 
 function carried(conn: mcpClient.Conn, message: string, id: string, limitMs: int, halt: mcpClient.Halt, bearer: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {

@@ -200,7 +200,14 @@ function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: in
   try {
     let headers = headersOf(conn, baseHeaders(conn))
     headers.set("content-type", "application/json")
-    const sent = network.request({ method: "POST", url: link.endpoint, headers, body: message, timeoutMs: mcpHttp.mcpRequestBudgetMs(message, limitMs) })
+    let sent = network.request({ method: "POST", url: link.endpoint, headers, body: message, timeoutMs: mcpHttp.mcpRequestBudgetMs(message, limitMs) })
+    if (sent.status == 401) {
+      const next = mcpOAuth.renewed(conn.name, conn.config, headers.get("Authorization") ?? "")
+      if (next != "") {
+        headers.set("Authorization", next)
+        sent = network.request({ method: "POST", url: link.endpoint, headers, body: message, timeoutMs: mcpHttp.mcpRequestBudgetMs(message, limitMs) })
+      }
+    }
     if (sent.status == 401) {
       return { kind: "auth", frame: null, code: 401, oversized: 0, status: 401 }
     }
