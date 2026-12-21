@@ -361,6 +361,9 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
         return null
       }
       let a = row(command, ["--interpreter=vscode"])
+      if (onPath == "" && files.system() == "linux") {
+        a.launchDefaults.set("env", { kind: "map", map: { "LD_LIBRARY_PATH": hostEnv.windowVar("LD_LIBRARY_PATH") ?? "" } })
+      }
       a.fileTypes = [".cs"]
       a.rootMarkers = ["*.csproj", "*.sln"]
       return a

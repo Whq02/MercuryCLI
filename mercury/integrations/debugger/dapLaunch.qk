@@ -85,8 +85,11 @@ function connectTcp(mut w: dapClient.World, i: int, host: string, port: int) use
 
 function adapterEnv(command: string): Map<string, string> uses files, shell, clock {
   let env = dapAdapters.pythonSpawnEnv()
-  const libraries = command == optionalAdapters.carriedPack("node")?.entry ? optionalAdapters.nodeLibraryPath() : null
-  if (libraries != null) {
+  for (const key of optionalAdapters.LIBRARY_PACKS) {
+    const libraries = command == optionalAdapters.carriedPack(key)?.entry ? optionalAdapters.libraryPath(key) : null
+    if (libraries == null) {
+      continue
+    }
     env.set("LD_LIBRARY_PATH", libraries)
   }
   return env
@@ -271,7 +274,8 @@ function startBody(spec: dapAdapters.Adapter, cwd: string, opts: Options, attach
       }
       body.set("env", pairs)
     } else {
-      let named: Map<string, json.Value> = new Map()
+      const held = body.get("env") ?? null
+      let named: Map<string, json.Value> = held != null && held.kind == "map" ? held.map : new Map()
       for (const [k, v] of env) {
         named.set(k, v)
       }
