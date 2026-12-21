@@ -24,7 +24,7 @@ type ProbeOutcome = { status: int, stdout: string, fault: string | null }
 
 type UpstreamFact = { hasUpstream: bool, unpushed: int }
 
-type ProbeEntry = { failures: int, notBefore: int }
+type ProbeEntry = { failures: int, notBefore: clock.Awake }
 
 type BareRepoVerdict = "" | "gitdir-redirect-plantable" | "gitdir-file-oversized" | "bare-indicators"
 
@@ -203,19 +203,19 @@ function fmtWindow(ms: int): string {
   return ms >= 60000 ? `${Math.round(span / 60000)} min` : `${Math.round(span / 1000)} s`
 }
 
-door function entryOf(key: string): ProbeEntry {
-  return probeEntries.get(key) ?? { failures: 0, notBefore: 0 }
+door function restingProbe(key: string): bool {
+  const entry = probeEntries.get(key)
+  return entry != null && clock.awake() < entry.notBefore
 }
 
 door function succeeded(key: string) {
   probeEntries.delete(key)
 }
 
-door function failed(key: string, at: int, fault: string): string | null {
-  const held = probeEntries.get(key) ?? { failures: 0, notBefore: 0 }
-  const failures = held.failures + 1
+door function failed(key: string, fault: string): string | null {
+  const failures = (probeEntries.get(key)?.failures ?? 0) + 1
   const backoff = min(PROBE_BACKOFF_CAP_MS, PROBE_FLOOR_MS * PROBE_BACKOFF_FACTOR * (2 ** (failures - 1)))
-  probeEntries.set(key, { failures, notBefore: at + backoff })
+  probeEntries.set(key, { failures, notBefore: clock.awake() + backoff })
   if (probeNotice != null) {
     return null
   }
@@ -244,7 +244,7 @@ door function keepClean(clean: bool) {
 }
 
 function faulted(key: string, fault: string) uses files, shell, clock, random, screen {
-  const notice = failed(key, clock.now(), fault)
+  const notice = failed(key, fault)
   if (notice == null) {
     return
   }
@@ -253,7 +253,7 @@ function faulted(key: string, fault: string) uses files, shell, clock, random, s
 
 function readUpstream(cwd: string): UpstreamFact uses files, shell, clock, random, screen {
   const held = heldUpstream() ?? { hasUpstream: false, unpushed: 0 }
-  if (entryOf("upstream").failures > 0 && clock.now() < entryOf("upstream").notBefore) {
+  if (restingProbe("upstream")) {
     return held
   }
   const r = probeUpstream(cwd)
@@ -269,7 +269,7 @@ function readUpstream(cwd: string): UpstreamFact uses files, shell, clock, rando
 
 function readClean(cwd: string, mode: string): bool uses files, shell, clock, random, screen {
   const held = heldClean() ?? false
-  if (entryOf("clean").failures > 0 && clock.now() < entryOf("clean").notBefore) {
+  if (restingProbe("clean")) {
     return held
   }
   const r = probeClean(cwd, mode)
@@ -309,7 +309,7 @@ function getGitState(cwd: string, options: GitStateOptions): GitRepoState | null
 }
 
 function getGitWorktreeLanes(cwd: string): worktrees.Lanes uses files, shell, clock, random, screen {
-  if (entryOf("lanes").failures > 0 && clock.now() < entryOf("lanes").notBefore) {
+  if (restingProbe("lanes")) {
     return { lanes: [], unavailable: { state: "unavailable", note: "git worktree list failed" } }
   }
   const value = worktrees.gitWorktreesAsync(cwd)
