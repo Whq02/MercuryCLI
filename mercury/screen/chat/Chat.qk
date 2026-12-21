@@ -425,7 +425,7 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
     workbenchCommand.tick()
     workbenchProjection.tick(clock.now())
     useChatTitle.keptAwake()
-    const home = MercuryHome.takeLanded()
+    const home = MercuryHome.takeLanded(chat.readAppState(state => state.model) ?? "")
     if (home != null) {
       chat.setAppState(state => ({ ...state, homeFacts: home }))
       chat.repaint(clock.now())

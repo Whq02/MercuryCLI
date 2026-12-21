@@ -55,6 +55,7 @@ function settle(mut slot: signInResultSlot.Slot, listener: int, fd: int, exchang
   }
   const trouble = openaiAccounts.store(tokens, clock.now())
   if (trouble == "") {
+    signInLedger.recordSignIn("openai", "subscription")
     signin.unselect("openai")
     try {
       openaiAccounts.preferKey(false)

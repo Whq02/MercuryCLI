@@ -14,7 +14,7 @@ function applySeatModel(selector: string, words: string | null, replacedDefault:
   localWarm.switched()
   shell.setenv("MERCURY_MODEL", opened.selector)
   processState.setModelChoice(opened.selector, providerUsage.choiceSignOuts(opened.selector))
-  if (opened.selector != previous && live.record != "") {
+  if (opened.selector != previous && live.record != "" && !chooseAModel.isChooseAModel(previous)) {
     switchBreadcrumbs(live.record, opened.selector, previous, words, replacedDefault)
     tellSeatEngineSwitch(live.record, opened.selector)
   }

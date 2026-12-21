@@ -194,7 +194,17 @@ function closed(mut chatting: chat.Chatting, receipt: string) uses files, shell,
   mouseHandedBack()
   const seat = focusedConnector.focusedSessionId()
   if (seat != "") {
-    const facts = daemonConnector.modelFacts(seat)
+    let facts = daemonConnector.modelFacts(seat)
+    if (receipt != "" && chooseAModel.isChooseAModel(facts.effective) && facts.pendingSwitch == null) {
+      const choice = computedDefault.computedDefault()
+      if (choice.provider != null) {
+        const result = dials.setModel(seat, engineModel.parseUserSpecifiedModel(choice.setting), null, null, clock.now())
+        if (result.state == "refused") {
+          chat.note(result.detail)
+        }
+        facts = daemonConnector.modelFacts(seat)
+      }
+    }
     chat.switched(facts.effective, facts.effort ?? "", providerUsage.activeSourceUsage(facts.effective))
   } else {
     const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
