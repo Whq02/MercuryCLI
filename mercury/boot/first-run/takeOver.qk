@@ -17,6 +17,7 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
     kept(paths.join(style, theirs, name), paths.join(style, ours, name), ours)
   }
   skills(paths.join(style, theirs, SKILLS), paths.join(style, ours, SKILLS))
+  record.takenOver(record.doorFolderIn(theirs), record.familyDoorFolder())
   if (folders.exists(globalConfig.getGlobalMercuryFile()) || !folders.exists(theirs)) {
     return
   }
@@ -34,7 +35,6 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
   grokSignIn(paths.join(style, theirs, ".xai-auth.json"))
   ledger(paths.join(style, theirs, LEDGER), paths.join(style, ours, LEDGER))
   refusals(paths.join(style, theirs, REFUSALS), paths.join(style, ours, REFUSALS))
-  record.takenOver(record.doorFolderIn(theirs), record.familyDoorFolder())
   for (const name of CARRIED) {
     const to = paths.join(style, ours, name)
     if (folders.exists(to)) {
