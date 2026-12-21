@@ -56,6 +56,30 @@ function optionEnvName(key: string): string {
   return `${OPTION_ENV_PREFIX}${out.toUpperCase()}`
 }
 
+door function takenOver(stored: json.Value) uses secrets, files, shell {
+  if (stored == null || stored.kind != "map") {
+    return
+  }
+  let entries: Map<string, Map<string, string>> = new Map()
+  for (const [id, value] of stored.map) {
+    const values: Map<string, string> = json.parse(json.stringify(value)) catch {
+      continue
+    }
+    if (values.size > 0) {
+      entries.set(id, values)
+    }
+  }
+  if (entries.size == 0) {
+    return
+  }
+  try {
+    if (!secureStorage.marked(EXTENSION_SECRETS)) {
+      secureStorage.set(EXTENSION_SECRETS, json.stringify(entries))
+    }
+  } catch (e: secrets.Exposed | secrets.Denied) {
+  }
+}
+
 door function storedExtensionSecrets(id: string): Map<string, json.Value> uses secrets, files, shell {
   const stored = secureStorage.get(EXTENSION_SECRETS) catch {
     return new Map()

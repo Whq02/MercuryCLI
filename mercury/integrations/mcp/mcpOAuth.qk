@@ -141,6 +141,44 @@ door function writeEntry(serverKey: string, entry: StoredOAuthEntry | null): boo
   }
 }
 
+door function takenOver(store: Map<string, json.Value>) uses files, shell, secrets {
+  const grants = store.get("mcpOAuth")
+  if (grants != null && grants.kind == "map") {
+    for (const [key, raw] of grants.map) {
+      const entry: StoredOAuthEntry = json.parse(json.stringify(raw)) catch {
+        continue
+      }
+      if (entry.serverName == "" || !key.startsWith(entry.serverName + "|") || entry.serverUrl == "") {
+        continue
+      }
+      const exists = secureStorage.marked(secretName("mcp-oauth", key)) catch {
+        continue
+      }
+      if (exists) {
+        continue
+      }
+      writeEntry(key, entry)
+    }
+  }
+  const clients = store.get("mcpOAuthClientConfig")
+  if (clients == null || clients.kind != "map") {
+    return
+  }
+  for (const [key, raw] of clients.map) {
+    const secret = wirecore.text(raw, "clientSecret")
+    if (secret == "") {
+      continue
+    }
+    const exists = secureStorage.marked(secretName("mcp-oauth-client", key)) catch {
+      continue
+    }
+    if (exists) {
+      continue
+    }
+    keepMcpClientSecret(key, secret)
+  }
+}
+
 door function getMcpClientConfig(serverName: string, config: mcpServerRecords.ServerConfig): ClientConfig | null uses secrets, files, shell {
   const text = secureStorage.get(secretName("mcp-oauth-client", getServerKey(serverName, config))) catch {
     return null
@@ -149,8 +187,12 @@ door function getMcpClientConfig(serverName: string, config: mcpServerRecords.Se
 }
 
 door function saveMcpClientSecret(serverName: string, config: mcpServerRecords.ServerConfig, clientSecret: string): bool uses secrets, files, shell {
+  return keepMcpClientSecret(getServerKey(serverName, config), clientSecret)
+}
+
+door function keepMcpClientSecret(serverKey: string, clientSecret: string): bool uses secrets, files, shell {
   try {
-    secureStorage.set(secretName("mcp-oauth-client", getServerKey(serverName, config)), clientSecret)
+    secureStorage.set(secretName("mcp-oauth-client", serverKey), clientSecret)
     return true
   } catch (e: secrets.Exposed | secrets.Denied) {
     return false
