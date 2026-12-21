@@ -192,7 +192,7 @@ function findCppBuildDirs(root: string, presets: CppCmakePreset[]): CppBuildDirI
 }
 
 function profileKey(root: string, from: string): string uses files, shell {
-  return [root, filesPath.expandPath(from, filesCwd.getCwd("")), shell.env("PATH") ?? ""].join("\x00")
+  return [root, filesPath.expandPath(from, filesCwd.getCwd("")), hostEnv.windowVar("PATH") ?? ""].join("\x00")
 }
 
 function evidenceOf(path: string, name: string): Evidence uses files {

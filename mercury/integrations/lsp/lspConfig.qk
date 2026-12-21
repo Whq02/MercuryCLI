@@ -4,7 +4,7 @@ let memo: Row[] = []
 let memoKey = ""
 
 function sourceKey(cwd: string): string uses files, shell {
-  return `${cwd}\n${builtinServers.probeBuiltinTsServer(cwd).typescriptPath}\n${shell.env("PATH") ?? ""}\n${mercuryLsp.mercuryLspServersEnv() ?? ""}\n${extensionLanguage.languageStamp()}`
+  return `${cwd}\n${builtinServers.probeBuiltinTsServer(cwd).typescriptPath}\n${hostEnv.windowVar("PATH") ?? ""}\n${mercuryLsp.mercuryLspServersEnv() ?? ""}\n${extensionLanguage.languageStamp()}`
 }
 
 function gather(cwd: string): Row[] uses files, shell {

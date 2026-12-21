@@ -38,7 +38,7 @@ function versionedClangdNames(): string[] {
 }
 
 function findOnPath(names: string[]): string uses files, shell {
-  const path = shell.env("PATH") ?? ""
+  const path = hostEnv.windowVar("PATH") ?? ""
   for (const name of names) {
     const found = programs.resolveProgramInPath(name, path, files.system())
     if (found == null) {
@@ -73,7 +73,7 @@ function clangdInstallWords(): string uses files {
 }
 
 door function probeBuiltinClangd(): ClangdProbe uses files, shell {
-  const path = shell.env("PATH") ?? ""
+  const path = hostEnv.windowVar("PATH") ?? ""
   const held = probed
   if (held != null && probedPath == path) {
     return held

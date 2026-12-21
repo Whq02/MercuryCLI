@@ -81,7 +81,7 @@ function pythonCandidates(cwd: string): string[] uses files, shell {
     return [pin]
   }
   let out: string[] = []
-  for (const prefix of [shell.env("VIRTUAL_ENV") ?? "", shell.env("CONDA_PREFIX") ?? "", `${cwd}/.venv`, `${cwd}/venv`]) {
+  for (const prefix of [hostEnv.windowVar("VIRTUAL_ENV") ?? "", hostEnv.windowVar("CONDA_PREFIX") ?? "", `${cwd}/.venv`, `${cwd}/venv`]) {
     if (prefix != "") {
       const python = files.system() == "windows" ? `${prefix}\\Scripts\\python.exe` : `${prefix}/bin/python`
       try {
@@ -647,7 +647,7 @@ function isDapToolCatalogEnabled(cwd: string): bool uses files, shell {
   if (fileTable().rows.size > 0 || envTable().rows.size > 0 || codelldb() != "") {
     return true
   }
-  return availableOrProbing(cwd, shell.env("PATH") ?? "")
+  return availableOrProbing(cwd, hostEnv.windowVar("PATH") ?? "")
 }
 
 let probing: Map<string, bool> = new Map()

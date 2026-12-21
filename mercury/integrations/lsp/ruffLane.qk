@@ -42,17 +42,17 @@ function venvPython(dir: string): string uses files {
 }
 
 function findRuff(cwd: string): RuffProbe | null uses files, shell {
-  const onPath = programs.resolveProgramInPath("ruff", shell.env("PATH") ?? "", files.system())
+  const onPath = programs.resolveProgramInPath("ruff", hostEnv.windowVar("PATH") ?? "", files.system())
   if (onPath != null) {
     return { available: true, ruffPath: onPath, source: "path", version: "", reason: "" }
   }
   const root = pyrightLane.findPythonProjectRoot(cwd)
   let candidates: string[][] = []
-  const active = shell.env("VIRTUAL_ENV") ?? ""
+  const active = hostEnv.windowVar("VIRTUAL_ENV") ?? ""
   if (active != "") {
     candidates.push([venvPython(active), "active-venv"])
   }
-  const conda = shell.env("CONDA_PREFIX") ?? ""
+  const conda = hostEnv.windowVar("CONDA_PREFIX") ?? ""
   if (conda != "") {
     candidates.push([venvPython(conda), "conda"])
   }
