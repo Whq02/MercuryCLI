@@ -4,18 +4,20 @@ type ResendDoor = "logins" | "model"
 
 type ResendFacts = { door: ResendDoor, epoch: int, model: string, walled: bool, composerText: string }
 
-let openedAt = 0
+type Opening = { date: int, moment: clock.Mark }
+
+let opening: Opening | null = null
 let held: HeldPrompt | null = null
 let seen: string[] = []
 
 door function opened(now: int) {
-  openedAt = now
+  opening = { date: now, moment: clock.mark() }
   held = null
   seen = []
 }
 
-door function openedAtMs(): int {
-  return openedAt
+door function openedAtMs(): int uses clock {
+  return opening == null ? 0 : min(opening.date, clock.now() - (clock.mark() - opening.moment))
 }
 
 door function heldPrompt(): HeldPrompt | null {
@@ -76,7 +78,7 @@ function composerText(): string {
   return chat.readAppState(state => state.composer.input.text) ?? ""
 }
 
-function observed(history: dialog.Turn[]) uses files, shell, secrets {
+function observed(history: dialog.Turn[]) uses files, shell, clock, secrets {
   const hold = authWallHold.promptBehindAuthWall(history, openedAtMs()) ?? authWallHold.promptBehindSwitch(history, openedAtMs())
   if (hold == null) {
     if (heldPrompt()?.wall == "switch") {
