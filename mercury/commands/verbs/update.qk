@@ -423,7 +423,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
       switch (found.state) {
         case "current":
           if (lacking > 0) {
-            return bad("", `Mercury ${found.installed} is installed without ${lacking} of its tools\n  run \`${cli()} update\` again to get them; Mercury also downloads them when it starts${daemonLine}`)
+            return bad("", `Mercury ${found.installed} is installed without ${lacking} of its tools; \`${cli()} update\` tries again${daemonLine}`)
           }
           return ok(`Mercury is current: ${found.installed} (channel: ${found.channelRepo}, ${channelTransport.describeChannelRoad(found.road)})${shellCommand == null ? "" : shellCommandWords(installPath.commandOnPathWarning(roots, shellCommand))}${daemonLine}`)
         case "no-releases":
