@@ -8,7 +8,7 @@ const LEDGER = ".sign-ins.json"
 function takeOver() uses files, shell, clock, random, screen, secrets {
   const ours = settings.home()
   const user = filesPath.homedir()
-  if (ours == null || user == "") {
+  if (ours == null || ours != settings.primaryHome() || user == "") {
     return
   }
   const style = filesPath.style()
