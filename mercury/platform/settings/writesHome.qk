@@ -13,24 +13,69 @@ door function toldFirst(session: string): bool {
   return true
 }
 
-function settleWritableHome() uses files, shell, random {
+function protect(home: string) uses files fails NotFound | Denied {
+  folders.make(paths.dirname(filesPath.style(), home))
+  try {
+    files.privateDir(home)
+  } catch (e: Denied) {
+    if ((e.code != "ELOOP" && e.code != "ENOTDIR") || files.lstat(home).kind != "link" || !folders.folder(home)) {
+      fail e
+    }
+  }
+}
+
+function sharedHomeRefusal(): string | null uses files, shell {
+  const first = settings.primaryHome()
+  if (first == null || first == settings.home()) {
+    return null
+  }
+  protect(first) catch {
+    return `Mercury cannot keep the installation folder ${first} private.`
+  }
+  return null
+}
+
+function settleWritableHome(shared: bool): string | null uses files, shell, random {
+  if (shared) {
+    const refused = sharedHomeRefusal()
+    if (refused != null) {
+      return refused
+    }
+  }
   if (settings.writesHome() != null) {
-    return
+    return null
   }
   const named = settings.namedHome()
-  if (named == null || writable(named)) {
-    return
+  if (named == null) {
+    return null
   }
   const style = filesPath.style()
+  if (settings.runnerHome() != null) {
+    if (writable(named)) {
+      return null
+    }
+  } else {
+    try {
+      protect(named)
+      if (probeHome(named)) {
+        return null
+      }
+    } catch (e: NotFound | Denied) {
+      if (e.kind == "Denied" && e.code == "EPERM") {
+        return `Mercury cannot use ${named}: the folder belongs to another user.`
+      }
+    }
+  }
   const temporary = paths.join(style, filesPath.tmpdir(), `${TEMPORARY_PREFIX}${shell.self()}-${durablePublish.hex8()}`)
+  const refused = `Mercury cannot write in ${named} or open a private temporary folder at ${temporary}.`
   try {
     files.mkdir(temporary)
-    files.chmod(temporary, 0o700)
+    files.privateDir(temporary)
   } catch {
-    return
+    return refused
   }
   const made = files.lstat(temporary) catch {
-    return
+    return refused
   }
   let left = [MIRROR_ENTRIES]
   mirror(named, temporary, true, left)
@@ -43,11 +88,18 @@ function settleWritableHome() uses files, shell, random {
       folders.remove(temporary) catch {}
     }
   })
+  return null
 }
 
 function writable(home: string): bool uses files, shell {
+  folders.make(home) catch {
+    return false
+  }
+  return probeHome(home)
+}
+
+function probeHome(home: string): bool uses files, shell {
   try {
-    folders.make(home)
     const probe = paths.join(filesPath.style(), home, `.write-probe-${shell.self()}`)
     files.write(probe, "")
     files.remove(probe)

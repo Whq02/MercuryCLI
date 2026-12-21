@@ -17,7 +17,7 @@ function compileCacheDirUsable(dir: string): bool uses files {
 
 function owned(): string | null uses files, shell {
   const home = settings.primaryHome()
-  if (home == null || shell.env("NODE_DISABLE_COMPILE_CACHE") != null) {
+  if (home == null || shell.env("NODE_DISABLE_COMPILE_CACHE") != null || !folders.folder(home)) {
     return null
   }
   const style = filesPath.style()
@@ -34,7 +34,7 @@ function apply(mut env: Map<string, string>) uses files, shell {
     return
   }
   const root = owned()
-  if (root == null) {
+  if (root == null || writesHome.sharedHomeRefusal() != null) {
     return
   }
   env.set("NODE_COMPILE_CACHE", root)

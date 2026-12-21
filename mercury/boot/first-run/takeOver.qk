@@ -14,7 +14,7 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
   const style = filesPath.style()
   const theirs = paths.join(style, user, ".mercury")
   for (const name of KEPT) {
-    kept(paths.join(style, theirs, name), paths.join(style, ours, name), ours)
+    kept(paths.join(style, theirs, name), paths.join(style, ours, name))
   }
   skills(paths.join(style, theirs, SKILLS), paths.join(style, ours, SKILLS))
   record.takenOver(record.doorFolderIn(theirs), record.familyDoorFolder())
@@ -63,8 +63,6 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
       continue
     }
     try {
-      folders.make(ours)
-      files.chmod(ours, 0o700)
       files.write(to, text)
       files.chmod(to, 0o600)
     } catch (e: NotFound | Denied) {
@@ -78,7 +76,7 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
   unknownKeyRemoval.removeUnknownKeys(unknownKeyRemoval.removableUnknownKeys(settings.getSettingsWithErrors().errors).filter(each => each.source == "userSettings"))
 }
 
-function kept(from: string, to: string, ours: string) uses files {
+function kept(from: string, to: string) uses files {
   if (folders.exists(to)) {
     return
   }
@@ -86,8 +84,6 @@ function kept(from: string, to: string, ours: string) uses files {
     return
   }
   try {
-    folders.make(ours)
-    files.chmod(ours, 0o700)
     files.write(to, text)
     files.chmod(to, 0o600)
   } catch (e: NotFound | Denied) {

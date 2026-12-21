@@ -213,8 +213,13 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
       return commanded(found, parsed.unknown, parsed.given)
     }
   }
+  const dispatched = found == null ? "" : commandHelp.nameOf(found.term)
+  const homeRefused = writesHome.settleWritableHome(dispatched == "install" || dispatched == "update")
+  if (homeRefused != null) {
+    screen.error(homeRefused)
+    return 1
+  }
   debugLog.noteLaunchArgs(argv)
-  writesHome.settleWritableHome()
   if (takesOver(parsed, argv)) {
     takeOver.takeOver()
   }
@@ -280,7 +285,6 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
   modelEffort.noteSessionEffortFacts()
   stampEntrypoint(argv)
   startupProfiler.profileCheckpoint("main_before_run")
-  const dispatched = found == null ? "" : commandHelp.nameOf(found.term)
   const surface = dispatched == "run" ? "print" : dispatched == "sdk" ? "sdk" : dispatched == "" ? "interactive" : `verb:${dispatched}`
   startupProfiler.dispatch(surface, files.system(), paths.basename(filesPath.style(), shell.program()), screen.isTerminal("out"), clock.now())
   const broken = globalConfig.configParseFailure()
