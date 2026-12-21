@@ -97,6 +97,7 @@ function publishTailNow(mut seat: seatState.SeatState, now: int) uses files, she
     seat.tail = `${seat.tail ?? ""}${seat.tailPieces.join("")}`
     seat.tailPieces = []
   }
+  foldThoughtPieces(seat)
   const turnOutputTokens = seat.turnOutputTokens
   const tailBlock = seat.tailBlock
   let tail: seatProjections.SessionTailV1 = { schema: 1, sessionId, atMs: now, text: seat.tail }
@@ -111,6 +112,10 @@ function publishTailNow(mut seat: seatState.SeatState, now: int) uses files, she
   }
   if (seat.turnThinkingBlocks > 0) {
     tail.turnThinkingBlocks = seat.turnThinkingBlocks
+  }
+  const thoughts = seat.thoughts.filter(text => text != "")
+  if (thoughts.length > 0) {
+    tail.thoughts = thoughts
   }
   tail.firstByteAtMs = seat.firstByteAtMs
   tail.messageId = seat.tailMessageId
@@ -130,6 +135,20 @@ function publishTailNow(mut seat: seatState.SeatState, now: int) uses files, she
   tail.streamBlock = seat.streamBlock
   tail.blockSinceMs = seat.blockSinceMs
   tailQueued(tail)
+}
+
+function foldThoughtPieces(mut seat: seatState.SeatState) {
+  if (seat.thoughtPieces.length == 0) {
+    return
+  }
+  const open = seat.thoughts.length - 1
+  seat.thoughts[open] = `${seat.thoughts[open]}${seat.thoughtPieces.join("")}`
+  seat.thoughtPieces = []
+}
+
+function clearThoughts(mut seat: seatState.SeatState) {
+  seat.thoughts = []
+  seat.thoughtPieces = []
 }
 
 function scheduleTailPublish(mut seat: seatState.SeatState, now: int) uses files, shell, clock, random, screen {
@@ -197,6 +216,7 @@ function onSeatPartialRow(mut seat: seatState.SeatState, row: json.Value, now: i
     seat.tailMessageId = null
     seat.streamBlock = null
     seat.blockSinceMs = null
+    clearThoughts(seat)
     if (seat.tail != null) {
       setSeatTail(seat, null, now)
     } else {
@@ -215,11 +235,14 @@ function onSeatPartialRow(mut seat: seatState.SeatState, row: json.Value, now: i
       }
       foldMessageOutputTokens(seat)
       seat.tailPhase = null
+      clearThoughts(seat)
     }
     seat.streamBlock = seatBlockOf(text(row, "of"))
     seat.blockSinceMs = seat.streamBlock == null ? null : now
     if (seat.streamBlock == "thinking") {
       seat.turnThinkingBlocks += 1
+      foldThoughtPieces(seat)
+      seat.thoughts.push("")
     }
     if (seat.streamBlock == "text") {
       seat.tailPhase = textPhaseOf(text(row, "phase"))
@@ -250,6 +273,10 @@ function onSeatPartialRow(mut seat: seatState.SeatState, row: json.Value, now: i
   if (kind == "reasoning_delta" && piece != null) {
     seat.turnChars += piece.length
     seat.turnThinkingChars += piece.length
+    if (seat.thoughts.length == 0) {
+      seat.thoughts.push("")
+    }
+    seat.thoughtPieces.push(piece)
     scheduleTailPublish(seat, now)
     return
   }
@@ -274,6 +301,7 @@ function onSeatStepRow(mut seat: seatState.SeatState, row: json.Value, now: int)
   seat.streamBlock = null
   seat.blockSinceMs = null
   foldMessageOutputTokens(seat)
+  clearThoughts(seat)
   if (seat.tail != null) {
     setSeatTail(seat, null, now)
   } else {

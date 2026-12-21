@@ -242,6 +242,7 @@ function applied(mut seat: seatState.SeatState, row: json.Value, now: int): Afte
       seat.messageOutputTokens = 0
       seat.turnThinkingChars = 0
       seat.turnThinkingBlocks = 0
+      seatStream.clearThoughts(seat)
       seat.firstByteAtMs = null
       seat.tailMessageId = null
       seat.tailPhase = null
@@ -272,6 +273,7 @@ function respawned(mut seat: seatState.SeatState, sessionId: string | null, gene
   seat.messageOutputTokens = 0
   seat.turnThinkingChars = 0
   seat.turnThinkingBlocks = 0
+  seatStream.clearThoughts(seat)
   seat.firstByteAtMs = null
   seat.tailMessageId = null
   seat.tailPhase = null

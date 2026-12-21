@@ -1206,7 +1206,7 @@ door function seatSeen(live: seatLive.SessionLiveV1, status: seatLive.SeatStatus
   app.state.seat = status == null ? null : { live, status }
 }
 
-door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], fold: foldResult.Fold | null, tail: string, seat: seatLive.SessionLiveV1, queued: string[], facts: seatLive.LiveTurnFactsV1, now: int) uses screen, clock, files, shell {
+door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], fold: foldResult.Fold | null, tail: string, thoughts: string[], seat: seatLive.SessionLiveV1, queued: string[], facts: seatLive.LiveTurnFactsV1, now: int) uses screen, clock, files, shell {
   if (app == null) {
     return
   }
@@ -1231,7 +1231,14 @@ door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], 
       }
       words = stilledWords
     }
-    live.blocks = words == "" ? [] : [{ kind: "text", round: live.round, index: -1, id: "", name: "", text: words }]
+    let blocks: streamToScreen.Block[] = []
+    for (let i = 0; i < thoughts.length; i += 1) {
+      blocks.push({ kind: "thinking", round: live.round, index: i, id: "", name: "", text: thoughts[i] })
+    }
+    if (words != "") {
+      blocks.push({ kind: "text", round: live.round, index: -1, id: "", name: "", text: words })
+    }
+    live.blocks = blocks
     for (const id of tools) {
       const call = seat.calls.get(id)
       const issued = call == null ? issuedCall(history, id) : null

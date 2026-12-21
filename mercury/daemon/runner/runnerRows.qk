@@ -1,6 +1,6 @@
 type OutcomeHold = "waiting" | "released" | "draining"
 
-type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stop: string, denials: json.Value[], notices: json.Value[], recoveries: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark, called: string[], early: string[] }
+type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, wireBlock: int, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stop: string, denials: json.Value[], notices: json.Value[], recoveries: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark, called: string[], early: string[] }
 
 let armed = false
 let partial = false
@@ -319,7 +319,7 @@ door function began(turnId: string, model: string, messageIds: string[], now: in
   waitOpen = false
   lastTurnId = turnId
   turns += 1
-  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", stop: "", denials: [], notices: [], recoveries: [], usage: emptyUsage.EMPTY_USAGE, model, atStart: ledgerMark.ledgerMark(), called: [], early: [] }
+  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", wireBlock: -1, callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", stop: "", denials: [], notices: [], recoveries: [], usage: emptyUsage.EMPTY_USAGE, model, atStart: ledgerMark.ledgerMark(), called: [], early: [] }
   emitRow(rows, project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, messageIds, model), now))
 }
 
@@ -340,13 +340,15 @@ door function relay(event: dialog.Event, now: int): bool {
   const message = messageIdOf(g)
   if (event.kind == "text" || event.kind == "thinking") {
     const block = event.kind == "text" ? "text" : "reasoning"
-    if (g.open != block) {
+    const nextThought = block == "reasoning" && g.open == block && g.wireBlock >= 0 && event.index >= 0 && event.index != g.wireBlock
+    if (g.open != block || nextThought) {
       if (g.open != "") {
         g.block += 1
       }
       g.open = block
       emitRow(rows, project.stamp(project.blockStartRow(scope, message, g.block, block, "", ""), now))
     }
+    g.wireBlock = event.index
     emitRow(rows, project.stamp(project.deltaRow(scope, event.kind == "text" ? "text_delta" : "reasoning_delta", message, g.block, event.text), now))
   } else if (event.kind == "call_start") {
     if (g.open != "") {

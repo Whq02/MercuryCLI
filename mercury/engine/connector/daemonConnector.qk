@@ -601,7 +601,7 @@ door function tailTaken(sessionId: string, tail: seatProjections.SessionTailV1 |
     daemonFold.setLiveFold(foldPart397, null, now)
     seat.fold = foldPart397
     let tailPart398 = seat.tail
-    daemonTail.clearTail(tailPart398, seat.transcript.rows, now)
+    daemonTail.tailGone(tailPart398, seat.transcript.rows, now)
     seat.tail = tailPart398
   } else {
     let livePart400 = seat.live
@@ -1083,6 +1083,11 @@ function turnFacts(id: string): seatLive.LiveTurnFactsV1 {
 function tailText(id: string): string | null {
   const seat = seatOf(id)
   return seat == null ? null : daemonTail.read(seat.tail)
+}
+
+function tailThoughts(id: string): string[] {
+  const seat = seatOf(id)
+  return seat == null ? [] : daemonTail.thoughts(seat.tail, seat.transcript.rows)
 }
 
 function tailPhase(id: string): string | null {

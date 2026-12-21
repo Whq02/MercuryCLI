@@ -231,7 +231,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
       }
       const current = crewFacts.hostedSeats(daemonConnector.workRoster(id).rows)
       chat.rostered(current.length == 0 ? saved : current)
-      chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", displayedLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), now)
+      chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", daemonConnector.tailThoughts(id), displayedLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), now)
       useAuthWallHold.observed(daemonConnector.records(id))
       if (displayedLive(id).inFlight) {
         prepared = ""
@@ -292,7 +292,7 @@ function send(input: operatorInput.Input, pastes: Map<int, configSchema.PastedCo
   const receipt = dispatched(id, input, pastes, landingId)
   focusedConnector.posted(id, receipt, clock.now())
   chat.mirrorDue()
-  chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", daemonConnector.sessionLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), clock.now())
+  chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", daemonConnector.tailThoughts(id), daemonConnector.sessionLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), clock.now())
   return receipt
 }
 

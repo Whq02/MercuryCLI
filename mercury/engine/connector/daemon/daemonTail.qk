@@ -21,7 +21,8 @@ type State = {
   tailSeq: int | null,
   tailSinceMs: int,
   textRows: CommittedTextRow[],
-  landings: Map<string, int>
+  landings: Map<string, int>,
+  thoughts: string[]
 }
 
 type Release = { publishedShown: bool, settledShown: bool }
@@ -29,7 +30,7 @@ type Release = { publishedShown: bool, settledShown: bool }
 const EMPTY_STORE: Store = { fresh: null, settled: null, settledAt: null, pendingId: null, currentId: null, settledId: null, pendingPhase: null, currentPhase: null }
 
 function fresh(): State {
-  return { store: EMPTY_STORE, tailAtMs: -1, tailMessageId: null, interruptedMessageId: null, withdrawnMessageId: null, arrivalSeq: 0, tailSeq: null, tailSinceMs: 0, textRows: [], landings: {} }
+  return { store: EMPTY_STORE, tailAtMs: -1, tailMessageId: null, interruptedMessageId: null, withdrawnMessageId: null, arrivalSeq: 0, tailSeq: null, tailSinceMs: 0, textRows: [], landings: {}, thoughts: [] }
 }
 
 function transition(mut s: State, next: string | null, now: int) {
@@ -58,6 +59,11 @@ function dropSettled(mut s: State) {
 
 function read(s: State): string | null {
   return s.store.fresh
+}
+
+function thoughts(s: State, rows: daemonTranscript.RowFacts): string[] {
+  const id = s.tailMessageId
+  return id == null || id == s.interruptedMessageId || rows.messages.has(id) ? [] : s.thoughts
 }
 
 function published(rows: daemonTranscript.RowFacts, id: string | null): bool {
@@ -92,6 +98,7 @@ function detached(mut s: State, now: int) {
   s.store.pendingPhase = null
   s.tailSeq = null
   s.tailAtMs = -1
+  s.thoughts = []
 }
 
 function arrivalSeqFor(mut s: State, seenAtMs: int | null): int {
@@ -143,6 +150,7 @@ function takeTail(mut s: State, tail: seatProjections.SessionTailV1, rows: daemo
   s.tailAtMs = tail.atMs
   const id: string | null = tail.messageId != null && tail.messageId != "" ? tail.messageId : null
   s.tailMessageId = id
+  s.thoughts = tail.thoughts ?? []
   if (id != null && id == s.interruptedMessageId) {
     return painted
   }
@@ -160,6 +168,11 @@ function takeTail(mut s: State, tail: seatProjections.SessionTailV1, rows: daemo
   }
   transition(s, text, tail.atMs)
   return true
+}
+
+function tailGone(mut s: State, rows: daemonTranscript.RowFacts, atMs: int) {
+  s.thoughts = []
+  clearTail(s, rows, atMs)
 }
 
 function clearTail(mut s: State, rows: daemonTranscript.RowFacts, atMs: int): bool {

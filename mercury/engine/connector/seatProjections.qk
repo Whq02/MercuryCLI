@@ -132,6 +132,7 @@ type SessionTailV1 = {
   turnOutputTokens?: int,
   turnThinkingChars?: int,
   turnThinkingBlocks?: int,
+  thoughts?: string[],
   firstByteAtMs?: int,
   messageId?: string,
   textBlock?: int,

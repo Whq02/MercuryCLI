@@ -6,7 +6,7 @@ const IDLE_TURN_STATE: LiveTurnState = { inFlight: false, phase: "idle", unresol
 
 type UserRow = { uuid: string, ids: string[], text: string, at: int | null, meta: bool, results: bool }
 
-type RowFacts = { users: UserRow[], texts: Map<string, string[]>, foldedTextIds?: Set<string>, issued: Map<string, int>, live: LiveTurnState }
+type RowFacts = { users: UserRow[], messages: Set<string>, texts: Map<string, string[]>, foldedTextIds?: Set<string>, issued: Map<string, int>, live: LiveTurnState }
 
 type Reading = { history: dialog.Turn[], rows: RowFacts, fold: foldResult.Fold | null }
 
@@ -30,7 +30,7 @@ type State = {
   unreadableFingerprint: string
 }
 
-type FactsState = { users: UserRow[], texts: Map<string, string[]>, issued: Map<string, int>, open: string[], lastPromptMs: int | null, lastAssistantMs: int | null, lastKind: string }
+type FactsState = { users: UserRow[], messages: Set<string>, texts: Map<string, string[]>, issued: Map<string, int>, open: string[], lastPromptMs: int | null, lastAssistantMs: int | null, lastKind: string }
 
 type Followed = { file: string, end: int, cursor: liveHistory.Cursor | null }
 
@@ -41,7 +41,7 @@ type Step = { reading: Reading, followed: Followed, facts: FactsState }
 let followed: Map<string, Followed> = new Map()
 let facts: Map<string, FactsState> = new Map()
 
-const NO_ROWS: RowFacts = { users: [], texts: {}, issued: {}, live: IDLE_TURN_STATE }
+const NO_ROWS: RowFacts = { users: [], messages: new Set(), texts: {}, issued: {}, live: IDLE_TURN_STATE }
 
 function fresh(path: string): State {
   return { path, lastFingerprint: "", read: false, history: [], rows: NO_ROWS, fold: null, displayRows: [], painted: [], shown: [], rowsAfterTail: 0, unreadableFingerprint: "" }
@@ -105,13 +105,14 @@ function rowIds(row: Map<string, json.Value>): string[] {
 }
 
 function freshFacts(): FactsState {
-  return { users: [], texts: new Map(), issued: new Map(), open: [], lastPromptMs: null, lastAssistantMs: null, lastKind: "" }
+  return { users: [], messages: new Set(), texts: new Map(), issued: new Map(), open: [], lastPromptMs: null, lastAssistantMs: null, lastKind: "" }
 }
 
 function factsStep(mut f: FactsState, row: Map<string, json.Value>) {
   const kind = rowGraph.typeOf(row)
   if (kind == "clear") {
     f.users = []
+    f.messages = new Set()
     f.texts = new Map()
     f.issued = new Map()
     f.open = []
@@ -155,6 +156,9 @@ function factsStep(mut f: FactsState, row: Map<string, json.Value>) {
     f.lastAssistantMs = at
   }
   const id = rowGraph.messageIdOf(row)
+  if (id != "") {
+    f.messages.add(id)
+  }
   const blocks = blocksOf(row)
   for (const block of blocks) {
     const kind = blockField(block, "type")
@@ -182,7 +186,7 @@ function rowFactsOf(f: FactsState): RowFacts {
   const promptOpen = f.lastPromptMs != null && (f.lastAssistantMs == null || f.lastAssistantMs < f.lastPromptMs - 1)
   const inFlight = f.open.length > 0 || f.lastKind == "thinking" || promptOpen
   const phase: LivePhase = !inFlight ? "idle" : f.open.length > 0 ? "tool" : "thinking"
-  return { users: f.users, texts: f.texts, issued: f.issued, live: { inFlight, phase, unresolvedToolUseIDs: f.open, turnStartedAtMs: inFlight ? f.lastPromptMs : null } }
+  return { users: f.users, messages: f.messages, texts: f.texts, issued: f.issued, live: { inFlight, phase, unresolvedToolUseIDs: f.open, turnStartedAtMs: inFlight ? f.lastPromptMs : null } }
 }
 
 door function forget(path: string) {
