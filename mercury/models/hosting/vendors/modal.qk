@@ -160,7 +160,6 @@ const TOKEN_SILENT = "Modal did not answer in 30 s. Nothing was saved. Check the
 let servers: Map<string, ModalServer> = new Map()
 cache(64) let errorsReadAt: Map<string, int> = new Map()
 cache(16) let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
-cache(32) let placements: Map<string, bool> = new Map()
 
 door function serverKnown(client: int, id: string): ModalServer | null {
   return servers.get(`${client}:${id}`)
@@ -186,17 +185,8 @@ door function shapes(client: ModalClient): runpod.HostOffer[] {
   return lastShapes.get(client.id) ?? []
 }
 
-door function placed(client: int, found: runpod.HostOffer[], keep: bool) {
-  for (const offer of found) {
-    placements.set(`${client}:${json.stringify(offer)}`, true)
-  }
-  if (keep) {
-    lastShapes.set(client, found)
-  }
-}
-
-door function placedBy(client: int, offer: runpod.HostOffer): bool {
-  return placements.has(`${client}:${json.stringify(offer)}`)
+door function keepShapes(client: int, found: runpod.HostOffer[]) {
+  lastShapes.set(client, found)
 }
 
 function rateLimitPolicy(_client: ModalClient): string {
@@ -291,7 +281,7 @@ function checkKey(client: ModalClient) uses files, shell, clock, network, random
   }
 }
 
-function search(client: ModalClient, listed: recipes.HostRecipe[], keep: bool): runpod.HostOffer[] {
+function search(listed: recipes.HostRecipe[]): runpod.HostOffer[] {
   let found: runpod.HostOffer[] = []
   for (const recipe of listed) {
     const gpu = GPUS.get(recipe.gpu)
@@ -301,16 +291,17 @@ function search(client: ModalClient, listed: recipes.HostRecipe[], keep: bool): 
     found.push({ recipe, gpuId: `NVIDIA ${recipe.gpu}`, price: gpu.perSecond * 3600.0 * recipe.count })
   }
   found.sort((a, b) => a.price != b.price ? (a.price < b.price ? -1 : 1) : a.recipe.id.localeCompare(b.recipe.id))
-  placed(client.id, found, keep)
   return found
 }
 
 function offers(client: ModalClient): runpod.HostOffer[] uses files, shell, clock, random, screen {
-  return search(client, recipesFile.currentHostRecipes(), true)
+  const found = search(recipesFile.currentHostRecipes())
+  keepShapes(client.id, found)
+  return found
 }
 
-function watchOffer(client: ModalClient, recipe: recipes.HostRecipe, maxPrice: float): runpod.HostOffer | null {
-  return search(client, [recipe], false).find(row => row.price <= maxPrice)
+function watchOffer(_client: ModalClient, recipe: recipes.HostRecipe, maxPrice: float): runpod.HostOffer | null {
+  return search([recipe]).find(row => row.price <= maxPrice)
 }
 
 function isoOf(text: string | null): string uses clock {
@@ -437,9 +428,6 @@ function uncertainDeployment(name: string, detail: string): hostHttp.HostCreateE
 }
 
 function create(client: ModalClient, offer: runpod.HostOffer, name: string, now: int): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure {
-  if (!placedBy(client.id, offer)) {
-    fail failed("Choose an unchanged offer returned by this Modal client before renting.")
-  }
   if (!regex.test(APP_NAME, name)) {
     fail failed("Modal rentals carry one of Mercury\u{2019}s app names; nothing was deployed.")
   }

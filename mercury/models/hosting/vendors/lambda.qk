@@ -47,7 +47,6 @@ type LambdaGpu = { id: string, memory: float }
 let clients = 0
 cache(16) let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
 cache(32) let notes: Map<int, string> = new Map()
-cache(32) let placements: Map<string, string> = new Map()
 
 door function nextClient(): int {
   clients += 1
@@ -65,14 +64,6 @@ door function shapes(client: LambdaClient): runpod.HostOffer[] {
 
 door function offersNote(client: LambdaClient): string {
   return notes.get(client.id) ?? ""
-}
-
-door function place(offer: runpod.HostOffer, type: string) {
-  placements.set(json.stringify(offer), type)
-}
-
-door function placementOf(offer: runpod.HostOffer): string | null {
-  return placements.get(json.stringify(offer))
 }
 
 function lambdaClient(key: string, base: string | null): LambdaClient fails hostStore.HostFailed {
@@ -160,9 +151,7 @@ function search(client: LambdaClient, listed: recipes.HostRecipe[]): LambdaSearc
       const shape: runpod.HostOffer = { recipe, gpuId: gpu.id, price: cents / 100.0, availability: entry.regions_with_capacity_available.length > 0 ? "HIGH" : "NONE" }
       found.push(shape)
       for (const region of entry.regions_with_capacity_available) {
-        const offer: runpod.HostOffer = { ...shape, dataCenter: region.name }
-        place(offer, name)
-        offers.push(offer)
+        offers.push({ ...shape, dataCenter: region.name, placement: { kind: "lambda", type: name } })
       }
     }
   }
@@ -309,10 +298,10 @@ function launched(text: string): LambdaLaunch | null fails json.BadJson | json.M
 }
 
 function create(client: LambdaClient, offer: runpod.HostOffer, publicKey: string, name: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
-  const type = placementOf(offer)
+  const placement = offer.placement
   const region = offer.dataCenter ?? ""
-  if (type == null || region == "") {
-    fail hostStore.HostFailed { message: "Choose an unchanged regional offer returned by this Lambda client before renting." }
+  if (placement == null || placement.kind != "lambda" || region == "") {
+    fail hostStore.HostFailed { message: "Choose a regional offer returned by Lambda before renting." }
   }
   if (name.length > 64) {
     fail hostStore.HostFailed { message: "Lambda instance names must be 64 characters or fewer; no launch was sent." }
@@ -324,7 +313,7 @@ function create(client: LambdaClient, offer: runpod.HostOffer, publicKey: string
   const key = registerKey(client, publicKey)
   let body: Map<string, json.Value> = new Map()
   body.set("region_name", region)
-  body.set("instance_type_name", type)
+  body.set("instance_type_name", placement.type)
   body.set("ssh_key_names", [key])
   body.set("name", name)
   body.set("user_data", LAMBDA_USER_DATA)

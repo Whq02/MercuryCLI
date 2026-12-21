@@ -103,7 +103,6 @@ type LogsAsked = { success: bool, result_url: string }
 let clients = 0
 cache(16) let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
 cache(32) let notes: Map<int, string> = new Map()
-cache(32) let placements: Map<string, int> = new Map()
 
 door function nextClient(): int {
   clients += 1
@@ -123,12 +122,9 @@ door function offersNote(client: VastClient): string {
   return notes.get(client.id) ?? ""
 }
 
-door function place(client: int, offer: string, ask: int) {
-  placements.set(`${client}:${offer}`, ask)
-}
-
-door function placementOf(client: int, offer: string): int | null {
-  return placements.get(`${client}:${offer}`)
+function askOf(offer: runpod.HostOffer): int | null {
+  const placement = offer.placement
+  return placement != null && placement.kind == "vast" ? placement.ask : null
 }
 
 function vastClient(key: string, base: string | null): VastClient fails hostStore.HostFailed {
@@ -283,8 +279,7 @@ function search(client: VastClient, listed: recipes.HostRecipe[]): VastSearch us
         if (!recipes.recipeFits(recipe, gpu, gigabytes(hardware.gpu_ram), hardware.num_gpus, 1)) {
           continue
         }
-        const offer: runpod.HostOffer = { recipe, gpuId: gpu, price: hardware.dph_total, availability: "HIGH", hostingType: hostingType(hardware.datacenter), machineId: hardware.machine_id }
-        place(client.id, json.stringify(offer), hardware.id)
+        const offer: runpod.HostOffer = { recipe, gpuId: gpu, price: hardware.dph_total, availability: "HIGH", hostingType: hostingType(hardware.datacenter), machineId: hardware.machine_id, placement: { kind: "vast", ask: hardware.id } }
         offers.push(offer)
       }
     }
@@ -305,8 +300,7 @@ function machineOffers(client: VastClient, recipe: recipes.HostRecipe, machineId
       continue
     }
     const plain = regex.replace(SPACES, regex.replace(LEADING_NVIDIA, regex.replace(CONTROLS, spaced(hardware.gpu_name), " "), ""), " ").trim().slice(0, 48)
-    const offer: runpod.HostOffer = { recipe: { ...recipe, gpu: plain, count: hardware.num_gpus, vramGb: Math.round(gigabytes(hardware.gpu_ram)), cuda: `${hardware.cuda_max_good}`, nodes: null, diskGb: containerGb }, gpuId: gpuId(hardware.gpu_name) ?? plain, price: hardware.dph_total, availability: "HIGH", hostingType: hostingType(hardware.datacenter), machineId }
-    place(client.id, json.stringify(offer), hardware.id)
+    const offer: runpod.HostOffer = { recipe: { ...recipe, gpu: plain, count: hardware.num_gpus, vramGb: Math.round(gigabytes(hardware.gpu_ram)), cuda: `${hardware.cuda_max_good}`, nodes: null, diskGb: containerGb }, gpuId: gpuId(hardware.gpu_name) ?? plain, price: hardware.dph_total, availability: "HIGH", hostingType: hostingType(hardware.datacenter), machineId, placement: { kind: "vast", ask: hardware.id } }
     offers.push(offer)
   }
   return offers.sort((a, b) => a.price < b.price ? -1 : a.price > b.price ? 1 : 0)
@@ -356,7 +350,6 @@ function computeOffers(client: VastClient, ask: VastComputeAsk): VastComputeOffe
       hostingType: hostingType(hardware.datacenter),
       geolocation: geolocation != null && geolocation != "" ? geolocation : null
     }
-    place(client.id, json.stringify(offer), hardware.id)
     offers.push(offer)
   }
   return offers.sort((a, b) => a.dphTotal != b.dphTotal ? (a.dphTotal < b.dphTotal ? -1 : 1) : a.networkFree != b.networkFree ? (a.networkFree ? -1 : 1) : a.id - b.id)
@@ -379,7 +372,6 @@ function launched(client: VastClient, contractId: int, now: int): runpod.HostPod
 }
 
 function createComputeInstance(client: VastClient, offer: VastComputeOffer, publicKey: string, name: string, deadlineEpochSec: int, options: VastComputeCreate): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure | computeTransport.ComputeFailed | computeTransport.ComputeStopped {
-  const ask = placementOf(client.id, json.stringify(offer)) ?? fail refused("Choose an unchanged offer returned by this Vast.ai client before renting.")
   if (!hostHttp.isOpenSshKey(publicKey)) {
     fail refused("Vast.ai needs one OpenSSH public key.")
   }
@@ -393,7 +385,7 @@ function createComputeInstance(client: VastClient, offer: VastComputeOffer, publ
     env.set("MERCURY_RENTAL_PROOF", proof)
   }
   const body: json.Value = { image: options.image ?? VAST_RUNNER_IMAGE, disk: number(offer.diskGb), label: name, runtype: "ssh_direct", cancel_unavail: true, onstart, env }
-  const made = hostHttp.request(client.api, `/api/v0/asks/${ask}/`, "PUT", body, true, contract) catch (e: hostHttp.HostCreateError) {
+  const made = hostHttp.request(client.api, `/api/v0/asks/${offer.id}/`, "PUT", body, true, contract) catch (e: hostHttp.HostCreateError) {
     if (e.outcome == "ambiguous") {
       hostHttp.remember(client.api, name, clock.now())
     }
@@ -786,7 +778,7 @@ function registerKey(client: VastClient, publicKey: string) uses clock, network 
 }
 
 function rented(client: VastClient, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
-  const ask = placementOf(client.id, json.stringify(offer)) ?? fail refused("Choose an unchanged offer returned by this Vast.ai client before renting.")
+  const ask = askOf(offer) ?? fail refused("Choose an offer returned by Vast.ai before renting.")
   if (!hostHttp.isOpenSshKey(publicKey)) {
     fail refused("Vast.ai needs one OpenSSH public key.")
   }
@@ -827,9 +819,9 @@ function offerGone(client: VastClient, offer: runpod.HostOffer, volume: runpod.H
   if (!again.ok) {
     return { message: words(null, "Replacement stock could not be read; refresh stock before trying again."), replacement: null }
   }
-  const ask = placementOf(client.id, json.stringify(offer))
+  const ask = askOf(offer)
   const kept = volume?.machineId
-  const replacement = again.value.offers.find(row => placementOf(client.id, json.stringify(row)) != ask && (kept == null || row.machineId == kept))
+  const replacement = again.value.offers.find(row => askOf(row) != ask && (kept == null || row.machineId == kept))
   return { message: words(replacement, kept != null && replacement == null ? `No other offer on Vast.ai machine ${kept}, where the kept volume lives, is available right now.` : ""), replacement }
 }
 
