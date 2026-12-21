@@ -37,7 +37,7 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
   const sources = args.slice(first + 1, args.length)
   const counting = flags.indexOf("--copies") >= 0
   const carrying = flags.indexOf("--carry") >= 0
-  const built = output == "--seat" ? build.query(sources, target, runtime, "", { path: "", at: 0, seat: true }) : build.program(sources, new Map(), target, runtime, true, carrying, check, counting, meter)
+  const built = output == "--seat" ? build.seats(sources, target, runtime) : build.program(sources, new Map(), target, runtime, true, carrying, check, counting, meter)
   meter = built.meter
   if (diagnostics) {
     screen.print(diagnosticDocument(built.error, sources))

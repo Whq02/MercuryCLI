@@ -656,10 +656,18 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
   }
   if (missing != "") {
     let all = missing.split(", ")
-    if (t.nodes[fn].tag == tag.FN) {
-      lacking(t, b, fn, t.nodes[fn].kids[3], allowed, all)
+    const held = b.owed.get(fn)
+    const known = held == null ? [] : held.split(", ")
+    let told = held != null
+    for (const door of all) {
+      told = told && known.indexOf(door) >= 0
     }
-    owe(b, fn, id, all)
+    if (!told) {
+      if (t.nodes[fn].tag == tag.FN) {
+        lacking(t, b, fn, t.nodes[fn].kids[3], allowed, all)
+      }
+      owe(b, fn, id, all)
+    }
   }
   if (!raises) { return }
   if (callee >= 0 && direct) {

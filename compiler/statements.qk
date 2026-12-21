@@ -985,7 +985,7 @@ function remaining(t: schema.Tree, b: schema.Table): int[] {
       continue
     }
     const file = t.files[syntax.unit(t, n.tok)]
-    if (file.supplied) {
+    if (file.supplied && file.path.endsWith(".qk")) {
       const dir = folder(file.path)
       if (root == null || (root == "" ? !dir.startsWith("../") && !dir.startsWith("/") && dir.indexOf(":/") < 0 : dir.startsWith(root))) {
         best = id

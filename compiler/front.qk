@@ -1,4 +1,4 @@
-type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], found?: probe.Found, links?: string[], receipt?: freshcheck.Receipt, origin?: relink.Origin, copyNotes?: string, seat?: string }
+type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], uses?: probe.Uses[], receipt?: freshcheck.Receipt, origin?: relink.Origin, copyNotes?: string, seat?: string }
 
 type Outcome = { pieces: schema.Piece[], whole: bool, claims: bool, notes: string[] }
 
@@ -15,8 +15,7 @@ function checked(base: Base, job: Range): Outcome uses clock {
 const UNIT = 65536
 
 function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter): Front uses clock {
-  const plain: probe.Ask = { path: "", at: 0, links: false, review: false }
-  return examine(t, check, counting, meter, plain)
+  return examine(t, check, counting, meter, { uses: [], review: false, seat: false })
 }
 
 function examine(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, ask: probe.Ask): Front uses clock {
@@ -103,7 +102,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     specialize.expand(tree, b)
   }
   if (b.error == "") {
-    entry.finish(tree, b, !check || ask.review == true)
+    entry.finish(tree, b, !check)
     constants.number(tree, b)
     times.mark(timing, "declare")
   }
@@ -230,7 +229,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   if (b.error == "" && b.locals.length > 0) {
     statements.finish(tree, b)
   }
-  if (b.error == "" && ask.seat == true) {
+  if (b.error == "" && ask.seat) {
     const rows = arena seatTable.report(tree, b)
     return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: [], seat: rows })
   }
@@ -240,16 +239,20 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     lowered = lower.program(tree, b, timing)
     times.mark(timing, "lower")
   }
-  if (check && ask.review == true && b.error == "") {
-    return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b), receipt: freshcheck.record(tree, parsed, t.files.length) })
+  if (check && ask.review) {
+    let checked: Front = { program: program, error: b.error != "" ? b.error : tree.error, lacks: b.error != "" ? b.lacks : "", claims: b.claims, meter: timing, doors: [], uses: [] }
+    let uses: probe.Uses[] = []
+    for (const path of ask.uses) {
+      uses.push(probe.uses(tree, b, path))
+    }
+    checked.uses = uses
+    if (b.error == "") {
+      checked.doors = doors(tree, b)
+      checked.receipt = freshcheck.record(tree, parsed, t.files.length)
+    }
+    return last(t, checked)
   }
   if (b.error != "" || check) {
-    if (ask.path != "") {
-      return last(t, { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [], found: probe.answer(tree, ask) })
-    }
-    if (ask.links == true && b.error == "") {
-      return last(t, { program: program, error: "", lacks: "", claims: b.claims, meter: timing, doors: [], links: probe.links(tree, parsed) })
-    }
     return last(t, { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [], copyNotes: copied.notes(tree, b).join("\n") })
   }
   program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
