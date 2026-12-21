@@ -2,9 +2,14 @@ function userConfigRoot(): string uses files, shell {
   const style = filesPath.style()
   const home = filesPath.homedir()
   if (files.system() == "windows") {
-    return paths.join(style, paths.join(style, home, "AppData"), "Roaming")
+    const roaming = shell.env("APPDATA") ?? ""
+    return roaming != "" ? roaming : paths.join(style, paths.join(style, home, "AppData"), "Roaming")
   }
-  return files.system() == "macos" ? paths.join(style, paths.join(style, home, "Library"), "Application Support") : paths.join(style, home, ".config")
+  if (files.system() == "macos") {
+    return paths.join(style, paths.join(style, home, "Library"), "Application Support")
+  }
+  const xdg = shell.env("XDG_CONFIG_HOME") ?? ""
+  return xdg != "" ? xdg : paths.join(style, home, ".config")
 }
 
 function xdgAndRoamingConfigRoots(): string[] uses files, shell {

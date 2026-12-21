@@ -1,6 +1,6 @@
 const NAME = "keysetup"
 
-const NATIVE_TERMINALS: [string, string][] = [["ghostty", "Ghostty"], ["kitty", "Kitty"], ["iTerm.app", "iTerm2"], ["WezTerm", "WezTerm"], ["WarpTerminal", "Warp"]]
+const NATIVE_TERMINALS: [string, string][] = [["ghostty", "Ghostty"], ["kitty", "Kitty"], ["iTerm.app", "iTerm2"], ["WezTerm", "WezTerm"], ["WarpTerminal", "Warp"], ["windows-terminal", "Windows Terminal"]]
 
 const VSCODE_FAMILY: [string, string][] = [["vscode", "Code"], ["cursor", "Cursor"], ["windsurf", "Windsurf"]]
 
@@ -21,13 +21,27 @@ function isSetupCapable(terminal: string): bool uses files {
   return ["vscode", "cursor", "windsurf", "alacritty", "zed"].includes(terminal)
 }
 
+function nativeName(): string | null uses shell, screen {
+  const terminal = environmentEnv.terminalName()
+  const named = NATIVE_TERMINALS.find(pair => pair[0] == terminal)
+  return named != null ? named[1] : capabilities.extendedKeysProvedNow() ? "This terminal" : null
+}
+
+function shownHere(command: commands.Command): commands.Command uses shell, screen {
+  if (command.name != NAME) {
+    return command
+  }
+  const apple = environmentEnv.terminalName() == "Apple_Terminal"
+  return { ...command, isHidden: nativeName() != null, description: apple ? "Make Option+Enter add a new line and silence Terminal's bell" : command.description }
+}
+
 function paintFor(): Paint {
   const t = useMercuryTokens.tokens()
   return { ok: t.success, warn: t.warning, fail: t.failure }
 }
 
 function linkedPath(path: string): string uses shell, files {
-  return capabilities.supportsHyperlinks() ? style.link(path, `file://${path}`) : path
+  return capabilities.supportsHyperlinks() ? style.link(path, hostPaths.pathToFileURL(path)) : path
 }
 
 function backupSuffix(): string uses random {
@@ -87,14 +101,14 @@ function setupVscodeFamily(terminal: string, paint: Paint): SetupResult uses fil
   if (parsed == null || parsed.kind != "list") {
     fail SetupFailed { message: failed }
   }
+  if (parsed.list.some(isVscodeShiftEnterEntry)) {
+    return { installed: false, message: color.paint(`A Shift+Enter terminal binding already exists in ${linkedPath(filePath)} \u{2014} remove it first if you want it reinstalled.`, paint.warn) }
+  }
   if (raw != null) {
     const backupError = backupExistingFile(filePath, paint)
     if (backupError != null) {
       return { installed: false, message: backupError }
     }
-  }
-  if (parsed.list.some(isVscodeShiftEnterEntry)) {
-    return { installed: false, message: color.paint(`A Shift+Enter terminal binding already exists in ${linkedPath(filePath)} \u{2014} remove it first if you want it reinstalled.`, paint.warn) }
   }
   const entry: Map<string, json.Value> = { key: "shift+enter", command: "workbench.action.terminal.sendSequence", args: { text: ESC_CR }, when: "terminalFocus" }
   files.write(filePath, jsonc.addItemToJSONCArray(content, entry)) catch {
@@ -214,7 +228,8 @@ function setupAlacritty(paint: Paint): SetupResult uses files, shell, random fai
 function setupZed(paint: Paint): SetupResult uses files, shell, random fails SetupFailed {
   const failed = "Failed to install the Zed shift-enter binding"
   const style = filesPath.style()
-  const filePath = paths.join(style, paths.join(style, paths.join(style, filesPath.homedir(), ".config"), "zed"), "keymap.json")
+  const folder = files.system() == "windows" ? paths.join(style, hostFiles.userConfigRoot(), "Zed") : paths.join(style, files.system() == "macos" ? paths.join(style, filesPath.homedir(), ".config") : hostFiles.userConfigRoot(), "zed")
+  const filePath = paths.join(style, folder, "keymap.json")
   folders.make(paths.dirname(style, filePath)) catch {
     fail SetupFailed { message: failed }
   }
@@ -225,15 +240,15 @@ function setupZed(paint: Paint): SetupResult uses files, shell, random fails Set
   if (raw != null && content.includes("shift-enter")) {
     return { installed: false, message: color.paint(`A shift-enter binding already exists in ${linkedPath(filePath)} \u{2014} remove it first if you want it reinstalled.`, paint.warn) }
   }
+  const parsed = jsonc.safeParseJSONC(content)
+  if (parsed == null || parsed.kind != "list") {
+    fail SetupFailed { message: failed }
+  }
   if (raw != null) {
     const backupError = backupExistingFile(filePath, paint)
     if (backupError != null) {
       return { installed: false, message: backupError }
     }
-  }
-  const parsed = jsonc.safeParseJSONC(content)
-  if (parsed == null || parsed.kind != "list") {
-    fail SetupFailed { message: failed }
   }
   let updated = parsed.list
   updated.push({ context: "Terminal", bindings: { "shift-enter": ["terminal::SendText", ESC_CR] } })
@@ -267,9 +282,15 @@ function setupTerminal(): string uses files, shell, screen, clock, random fails 
 }
 
 function unsupportedTerminalMessage(terminal: string | null): string uses files {
-  const name = terminal ?? "your current terminal"
-  const platformLine = files.system() == "macos" ? " - Apple Terminal\n" : ""
-  return [`/keysetup cannot run from ${name}. It installs a Shift+Enter newline binding into your terminal's configuration.`, ThemedText.dimColor("Backslash-then-return (\\ then Enter) already inserts a newline today."), "Using tmux or screen?", " 1. Leave the multiplexer.", " 2. Run /keysetup directly in a supported terminal.", " 3. Return \u{2014} the settings persist.", "Supported terminals:", `${platformLine} - VSCode, Cursor, Windsurf, Zed\n - Alacritty`, ThemedText.dimColor("Ghostty, Kitty, iTerm2, WezTerm and Warp support Shift+Enter natively \u{2014} no setup needed there.")].join("\n")
+  const apple = files.system() == "macos" ? ", Apple Terminal" : ""
+  return [
+    `/keysetup cannot run from ${terminal ?? "your current terminal"}. It installs a Shift+Enter newline binding into your terminal's configuration.`,
+    "Backslash-then-return (\\ then Enter) already inserts a newline today.",
+    "",
+    `Supported terminals: VSCode, Cursor, Windsurf, Zed, Alacritty${apple}`,
+    "No setup needed: Ghostty, Kitty, iTerm2, WezTerm, Warp, Windows Terminal",
+    "Using tmux or screen? Leave the multiplexer, run /keysetup in a supported terminal, and return: the settings persist."
+  ].join("\n")
 }
 
 function shouldOfferTerminalSetup(): bool uses files, shell, screen {
@@ -282,16 +303,16 @@ function shouldOfferTerminalSetup(): bool uses files, shell, screen {
 }
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
-  const terminal = environmentEnv.terminalName()
-  const native = terminal == null ? null : NATIVE_TERMINALS.find(pair => pair[0] == terminal)
+  const native = nativeName()
   if (native != null) {
-    return processSlashCommand.said(NAME, args, `${native[1]} supports the chord natively \u{2014} no configuration is needed; Shift+Enter inserts newlines.`, false, chatting)
+    return processSlashCommand.said(NAME, args, `${native} supports the chord natively \u{2014} no configuration is needed; Shift+Enter inserts newlines.`, false, chatting)
   }
+  const terminal = environmentEnv.terminalName()
   if (terminal == null || !isSetupCapable(terminal)) {
-    return processSlashCommand.said(NAME, args, unsupportedTerminalMessage(terminal), true, chatting)
+    return processSlashCommand.painted(NAME, args, unsupportedTerminalMessage(terminal), chatting)
   }
   const message = setupTerminal() catch (e: SetupFailed) {
-    return processSlashCommand.said(NAME, args, color.paint(e.message, paintFor().fail), false, chatting)
+    return processSlashCommand.painted(NAME, args, color.paint(e.message, paintFor().fail), chatting)
   }
-  return processSlashCommand.said(NAME, args, message, true, chatting)
+  return processSlashCommand.painted(NAME, args, message, chatting)
 }
