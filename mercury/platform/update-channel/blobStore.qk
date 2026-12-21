@@ -35,6 +35,7 @@ function shared(source: string, target: string, digest: string, ticket: string):
       try {
         files.copy(source, fresh)
         files.chmod(fresh, 0o555)
+        files.sync(fresh)
         files.rename(fresh, blob)
       } finally {
         files.remove(fresh) catch {}
