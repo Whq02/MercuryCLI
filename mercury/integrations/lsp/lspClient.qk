@@ -80,7 +80,7 @@ function fromInbox(mut c: rpcChild.Channel, limitMs: int): rpcChild.Pumped uses 
   }
   const box = takeInbox(c.child)
   if (box != null) {
-    c.buffer += box.out
+    rpcChild.feed(c, box.out)
     rpcChild.keep(c, box.err)
     out.stderr = box.err
     if (box.code >= 0) {
@@ -236,7 +236,7 @@ function pump(mut w: lspServerManager.World, i: int, limitMs: int): bool uses fi
   if (k >= 0 && w.servers[k].channel.ended && !w.servers[k].stopping) {
     exited(w, k)
   }
-  return got.frames.length > 0 || got.stderr != "" || c.buffer != "" || c.ended
+  return got.frames.length > 0 || got.stderr != "" || c.held > 0 || c.ended
 }
 
 function exited(mut w: lspServerManager.World, i: int) uses shell, network {
