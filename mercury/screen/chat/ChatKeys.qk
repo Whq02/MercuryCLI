@@ -82,7 +82,9 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
     if (forward.trim() == "/llmhost" && s.state.composer.popup == null && selectors.composerTargetTaskId(s.state) == null) {
       s.state.composer = composer.popped(s.state.composer, llmhostCommand.opening())
     }
-    s.lines.push({ input, pastedContents, landingId })
+    const typed: chat.TypedLine = { input, pastedContents, landingId }
+    if (forward.startsWith("/") && useExtensions.holdCommand(s, typed)) return
+    s.lines.push(typed)
     if (forward.startsWith("/")) {
       s.commanding = s.state.now
     }
@@ -281,6 +283,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
         continue
       }
     }
+    if (!covered && key.name == "escape" && useExtensions.cancelHeld(s, now)) continue
     const viewing = !covered && s.state.viewingCrewmateTaskId != null
     if (viewing && key.name == "escape") {
       const listed = composer.suggested(s.state.composer, useComposerState.facts(s.state))
