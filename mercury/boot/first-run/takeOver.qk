@@ -20,6 +20,10 @@ function takeOver() uses files, shell, clock, random, screen, secrets {
   if (folders.exists(globalConfig.getGlobalMercuryFile()) || !folders.exists(theirs)) {
     return
   }
+  const config = managedConfig(theirs)
+  if (config == null) {
+    return
+  }
   savedKeys(paths.join(style, theirs, ".provider-secrets.json"))
   const claude = claudeSubscription(theirs)
   chatgptSubscription(paths.join(style, theirs, ".openai-auth.json"))
@@ -36,7 +40,13 @@ function takeOver() uses files, shell, clock, random, screen, secrets {
     if (folders.exists(to)) {
       continue
     }
-    const text = files.read(paths.join(style, theirs, name)) catch {
+    let text = config
+    if (name != ".mercury.json") {
+      text = files.read(paths.join(style, theirs, name)) catch {
+        continue
+      }
+    }
+    if (text == "") {
       continue
     }
     try {
@@ -168,6 +178,23 @@ function refusals(from: string, to: string) uses files {
       return
     }
   }
+}
+
+function managedConfig(theirs: string): string | null uses files, shell, secrets {
+  const text = files.read(globalConfig.globalConfigFileIn(theirs)) catch { "" }
+  const config = wirecore.parse(text)
+  const service = macOsKeychainHelpers.serviceName("", unicodeNormalize.normalize(theirs, "NFC"))
+  const chained = macOsKeychainStorage.readKeychainServiceSync(service)
+  const key = (chained ?? wirecore.text(config, "primaryApiKey")).trim()
+  if (key != "" && signin.keptInStore("anthropic", key) != "") {
+    return null
+  }
+  if (config == null || config.kind != "map" || !config.map.has("primaryApiKey")) {
+    return text
+  }
+  let fields = config.map
+  fields.delete("primaryApiKey")
+  return json.stringify({ kind: "map", map: fields })
 }
 
 function savedKeys(path: string) uses files, shell, clock, random, screen, secrets {
