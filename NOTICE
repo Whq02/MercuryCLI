@@ -1,2 +1,35 @@
 Quicksilver and Mercury CLI
 Copyright 2026 Waleed Al Qusous, trading as Mercury CLI
+
+Others' work in this tree, and where its licence text lies:
+
+GNU Bash 5.3.20 (vendor/bash/<target>/bash.zst): GPL-3.0-or-later, COPYING and SOURCE beside it;
+  musl 1.2.6 in the Linux builds: MIT, LICENSE.musl beside them.
+MSYS2's bash 5.3.20 and 18 more packages (vendor/bash/windows/msys2.zip): licenses/ in the zip.
+tree-sitter and 16 grammars, @vscode/tree-sitter-wasm 0.3.1 (vendor/treesitter/): MIT,
+  vendor/treesitter/LICENSE.
+41 grammars, tree-sitter-wasms 0.1.13 (vendor/treesitter/): vendor/treesitter/GRAMMAR-NOTICES.json
+  and grammar-licences/; the pack's own scripts: Unlicense, vendor/treesitter/LICENSE.grammar-pack.
+PDF.js 6.4.299 (vendor/documents/pdfjs-6.4.299.tar.gz): Apache-2.0 and more, the texts in the archive.
+50 npm packages (vendor/documents/document-libs.tar.gz, named in its versions.json):
+  vendor/documents/licences/<name>@<version>/.
+jq 1.8.2 with Oniguruma, jq-wasm 3.0.0 (vendor/json-query/): vendor/json-query/LICENSE, LICENSE.jq
+  and LICENSE.oniguruma.
+Brotli's dictionary, context table and transforms (vendor/brotli/): MIT, vendor/brotli/LICENSE.
+The WHATWG Encoding Standard's indexes (mercury/tools/web-fetch/encodingIndexes.qk): BSD-3-Clause,
+  mercury/tools/web-fetch/ENCODING-LICENSE.
+Unicode 17 data (library/grapheme.qk, regexunicode.qk, unicodeBidi.qk, unicodeLower.qk and
+  unicodeNormalize.qk): Unicode License v3, library/UNICODE-LICENSE.
+React, React DOM, Scheduler, QR Code Generator, Marked and two fonts in the phone app's built files
+  (mercury/daemon/phone-door/phoneApp.json): the texts in that file.
+19 npm packages in Mercury Media's server (mercury/integrations/extensions/bundled/mercury-media/
+  server/): THIRD_PARTY_NOTICES in that folder.
+The Rust crates in the voice addon (vendor/native/<target>/addons.tgz): vendor/native/licences/.
+The Rust crates in the OCR helper (vendor/ocr/<target>/ocr): vendor/ocr/licences/.
+ripgrep 15.0.0's list of file types (mercury/platform/shell/ripgrepTypes.qk): MIT or Unlicense,
+  mercury/platform/shell/RIPGREP-LICENSE.
+
+Thanks to Mario Zechner for Pi.
+Thanks to Sun Microsystems for fdlibm.
+Thanks to Dom Christie for turndown.
+Thanks to Jason Johnston for bidi-js.
