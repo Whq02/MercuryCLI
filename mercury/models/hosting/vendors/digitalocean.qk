@@ -1,5 +1,5 @@
 const DIGITALOCEAN_API = "https://api.digitalocean.com/v2"
-const DIGITALOCEAN_STORAGE_NOTICE = "Local disk included; Terminate deletes it. Compute bills per second, five-minute minimum, even while powered off."
+const DIGITALOCEAN_STORAGE_NOTICE = "Local disk included; Terminate deletes it. Compute bills per second, at least 60 seconds or $0.01, even while powered off."
 const DIGITALOCEAN_KEY_NOTICE = "Adds an SSH key to your DigitalOcean account for new rentals. Remove it in the console when finished."
 const GPU_SIZE = regex.compile("^gpu-h(?:100|200)x(?:1|8)-\\d+gb$", "")
 const GIB_BYTES = 1073741824.0
@@ -63,7 +63,7 @@ function rateLimitPolicy(client: DoClient): string {
 }
 
 function offersNote(_client: DoClient): string {
-  return "On-demand H100/H200 only. No B200 stock; B300 is spot or contract-only. Prices include local disk. Per-second billing, five-minute minimum."
+  return "On-demand H100/H200 only. No B200 stock; B300 is spot or contract-only. Prices include local disk. Per-second billing, at least 60 seconds or $0.01."
 }
 
 function gb(value: DoUnits): float {
@@ -356,6 +356,19 @@ function missing(failed: () => void fails hostVendors.VendorFailure): bool {
   return false
 }
 
+function standing(client: DoClient, id: string): runpod.HostPod[] uses clock, network fails hostVendors.VendorFailure {
+  const read = catch get(client, id)
+  if (read.ok) {
+    return [read.value]
+  }
+  if (missing(() => {
+    fail read.failure
+  })) {
+    return []
+  }
+  fail read.failure
+}
+
 function terminate(client: DoClient, id: string, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
   if (!numericId(id)) {
     fail hostStore.HostFailed { message: "DigitalOcean requires a numeric Droplet ID." }
@@ -366,7 +379,7 @@ function terminate(client: DoClient, id: string, readOnly: hostRetry.HostReadOnl
   })) {
     fail deleted.failure
   }
-  vm.verifyVmAbsent("DigitalOcean", id, () => pods(client), readOnly, null)
+  vm.verifyVmAbsent("DigitalOcean", id, () => standing(client, id), readOnly, null)
 }
 
 function logs(_client: DoClient, _id: string): string {

@@ -14,13 +14,13 @@ const KEY_NAMES: Record<HostVendorId, string> = { runpod: "runpodApiKey", vast: 
 
 const STORAGE_NOTICES: Record<HostVendorId, string> = {
   runpod: "Stop keeps the volume disk and its storage bill; terminate deletes the pod\u{2019}s volume disk. Attached weights disks bill separately.",
-  vast: "Stop keeps the disk and storage bill; restart waits for free GPUs. Terminate deletes the disk and its data.",
-  lambda: "Root disk survives restart; Terminate deletes it. No Stop: compute bills until Terminate.",
-  huggingface: `One replica${itemGap.GAP}billed by the minute during setup and use. Pause ends compute billing. No SSH or weights disk.`,
-  hyperstack: "Local disk included; Terminate deletes it. Hibernation loses ephemeral data. Compute bills per minute even while shut down; price includes the $0.00672043/hr public IP.",
-  verda: "Root disk: $0.20/GiB-month; Terminate deletes it. Other volumes keep billing. Compute prepays ten-minute increments; unused time is refunded. Shutdown keeps compute billing. Egress price unavailable.",
-  digitalocean: "Local disk included; Terminate deletes it. Compute bills per second, five-minute minimum, even while powered off.",
-  modal: "Billed by the second while a container runs. It sleeps after 15 min idle and costs $0 asleep. The weights stay on a Modal Volume named for the model, $0.09 a GiB a month with 1 TiB a month free, until you delete it."
+  vast: vast.VAST_STORAGE_NOTICE,
+  lambda: lambda.LAMBDA_STORAGE_NOTICE,
+  huggingface: huggingface.HF_ENDPOINTS_STORAGE_NOTICE,
+  hyperstack: hyperstack.HYPERSTACK_STORAGE_NOTICE,
+  verda: verda.VERDA_STORAGE_NOTICE,
+  digitalocean: digitalocean.DIGITALOCEAN_STORAGE_NOTICE,
+  modal: modal.MODAL_STORAGE_NOTICE
 }
 
 const KEY_NOTICES: Map<string, string> = {
