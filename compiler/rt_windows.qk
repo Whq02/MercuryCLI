@@ -1762,12 +1762,26 @@ function permission(h: block, path: block): int {
   if (name == 0) {
     return -2
   }
-  const fd = moved(syscall(CREATE_WIDE_FILE, name, 2, 7, 0, 3, 0x80))
+  const fd = moved(syscall(CREATE_WIDE_FILE, name, 0x20002, 7, 0, 3, 0x80))
   if (fd < 0) {
     return fd == -2 ? fresh(h) : fd
   }
+  const bits = rt_ospath.listless(h, fd) || rt_winstore.private(h, fd) < 0 ? fresh(h) : 0x180
   close(fd)
-  return fresh(h)
+  return bits
+}
+
+function alone(h: block, name: int) {
+  const fd = moved(syscall(CREATE_WIDE_FILE, name, 0x40000, 7, 0, 3, 0x80))
+  if (fd < 0) {
+    return
+  }
+  const guard = rt_ospath.listless(h, fd) ? 0 : owned(h)
+  if (guard != 0) {
+    syscall(rt_ospath.WRITE_ACL, fd, 4, guard + 24, 0, 0, 0)
+    rt_heap.free(h, guard)
+  }
+  close(fd)
 }
 
 function stat(h: block, path: block): int {
@@ -1850,6 +1864,9 @@ function chmod(h: block, path: block, bits: number): int {
   const marks = name == 0 ? 0xffffffff : syscall(GET_FILE_ATTRIBUTES, name, 0, 0, 0, 0, 0) & 0xffffffff
   if (marks == 0xffffffff) {
     return name == 0 ? -2 : linux(syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff)
+  }
+  if ((bits & 0x3f) == 0 && (marks & 0x10) == 0) {
+    alone(h, name)
   }
   return answered(syscall(SET_FILE_ATTRIBUTES, name, (bits & 0x80) != 0 ? marks & 0xfffffffe : marks | 1, 0, 0, 0, 0))
 }
