@@ -1,6 +1,6 @@
 type OpenFlow = { kind: "pick" | "key" | "receipt" | "run" | "signin", pick: string, leg: string, note: string | null, storing: bool, page: string, receipt: string, ok: bool, whole: bool, family: string, way: string, plan?: string, typed: string, sel: int }
 
-type Part = { text: string, kind: "line" | "para" | "url" | "note" }
+type Part = { text: string, kind: "line" | "para" | "clauses" | "url" | "note" }
 
 function blank(kind: "pick" | "key" | "receipt" | "run" | "signin"): OpenFlow {
   return { kind, pick: "", leg: "", note: null, storing: false, page: "", receipt: "", ok: false, whole: false, family: "", way: "", typed: "", sel: 0 }
@@ -139,6 +139,7 @@ function paneOf(parts: Part[]): string[] {
   for (const part of parts) {
     const laid = match (part.kind) {
       "para" => BootHealthScreen.wrapPlain(part.text, loginsFacts.DETAIL_W),
+      "clauses" => loginsAnthropicLines.wrapClauses(part.text, loginsFacts.DETAIL_W),
       "url" => loginsAnthropicLines.wrapHard(part.text, loginsFacts.DETAIL_W),
       "note" => clippedNote(part.text, loginsFacts.DETAIL_W),
       _ => [part.text]
@@ -213,7 +214,7 @@ function runParts(flow: OpenFlow, draftLen: int, copied: bool, now: int): Part[]
 function loginsFlowPaneLines(flow: OpenFlow, draftLen: int, copied: bool, now: int): string[] uses shell {
   return match (flow.kind) {
     "pick" => loginsPickLines.loginsPickPaneLines(flow.pick),
-    "key" => loginsPickLines.keyPromptPaneLines(flow.leg, flow.note, draftLen, flow.storing, flow.page),
+    "key" => paneOf(loginsPickLines.keyPromptParts(flow.leg, flow.note, draftLen, flow.storing, flow.page)),
     "run" => paneOf(runParts(flow, draftLen, copied, now)),
     "signin" => signInPaneLines(flow, copied),
     _ => loginsAnthropicLines.receiptPaneLines(flow.receipt, flow.ok, false, flow.whole, retryable(flow))
@@ -300,7 +301,10 @@ function loginsFlowNoticeOf(flow: OpenFlow, draftLen: int, copied: bool, now: in
   if (flow.kind == "run") {
     return wholeOf(runParts(flow, draftLen, copied, now))
   }
-  return loginsFlowPaneLines(flow, draftLen, copied, now).filter(line => line != "").join(" ")
+  if (flow.kind == "key") {
+    return wholeOf(loginsPickLines.keyPromptParts(flow.leg, flow.note, draftLen, flow.storing, flow.page))
+  }
+  return wholeOf([{ text: flow.receipt, kind: "para" }, said(loginsAnthropicLines.receiptWayOut(flow.ok, false, retryable(flow)))])
 }
 
 function pickGroupTitle(pick: string): string {

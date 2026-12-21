@@ -208,19 +208,19 @@ function keyPageIdOfLeg(leg: string): string | null {
   }
 }
 
-function keyPromptPaneLines(leg: string, note: string | null, draftLen: int, storing: bool, page: string): string[] uses shell {
-  let lines: string[] = [keyLegTitle(leg)]
+function keyPromptParts(leg: string, note: string | null, draftLen: int, storing: bool, page: string): loginsFlowLines.Part[] uses shell {
+  let parts: loginsFlowLines.Part[] = [{ text: keyLegTitle(leg), kind: "line" }]
   const pageId = keyPageIdOfLeg(leg)
   if (pageId != null && page != "" && note == null) {
     const kp = keyPage.keyPageOf(pageId)
-    lines = [...lines, ...loginsAnthropicLines.wrapClauses(page == "opened" ? kp.opened : kp.asked, loginsFacts.DETAIL_W)]
+    parts.push({ text: page == "opened" ? kp.opened : kp.asked, kind: "clauses" })
   }
-  lines = [...lines, ...BootHealthScreen.wrapPlain(keyLegStoreLine(leg), loginsFacts.DETAIL_W)]
-  lines.push(loginsAnthropicLines.maskedDraftLine(draftLen).split("code:").join(leg == "anthropic-workspace" ? "workspace:" : "key:"))
+  parts.push({ text: keyLegStoreLine(leg), kind: "para" })
+  parts.push({ text: loginsAnthropicLines.maskedDraftLine(draftLen).split("code:").join(leg == "anthropic-workspace" ? "workspace:" : "key:"), kind: "line" })
   if (note != null) {
-    lines.push("")
-    lines = [...lines, ...BootHealthScreen.wrapPlain(note, loginsFacts.DETAIL_W)]
+    parts.push({ text: "", kind: "line" })
+    parts.push({ text: note, kind: "para" })
   }
-  lines.push(storing ? "checking the key\u{2026}" : leg == "xai-management" || leg == "mistral-admin" ? `\u{21b5} stores${itemGap.GAP}empty/esc skips; API key stays` : leg == "xai" ? `\u{21b5} stores${itemGap.GAP}empty keeps existing${itemGap.GAP}esc back` : `\u{21b5} stores it${itemGap.GAP}esc back`)
-  return lines
+  parts.push({ text: storing ? "checking the key\u{2026}" : leg == "xai-management" || leg == "mistral-admin" ? `\u{21b5} stores${itemGap.GAP}empty/esc skips; API key stays` : leg == "xai" ? `\u{21b5} stores${itemGap.GAP}empty keeps existing${itemGap.GAP}esc back` : `\u{21b5} stores it${itemGap.GAP}esc back`, kind: "line" })
+  return parts
 }

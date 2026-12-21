@@ -56,7 +56,11 @@ function wrapClauses(text: string, width: int): string[] {
 function receiptPaneLines(receipt: string, ok: bool, backToPicker: bool, whole: bool, retry: bool): string[] {
   const wrapped = BootHealthScreen.wrapPlain(receipt, loginsFacts.DETAIL_W)
   const body = !whole && wrapped.length > RECEIPT_PANE_MAX ? [...wrapped.slice(0, RECEIPT_PANE_MAX - 1), "\u{2026}"] : wrapped
-  return [...body, retry ? `\u{21b5} retries${itemGap.GAP}esc closes` : signedInWayOut(ok && backToPicker)]
+  return [...body, receiptWayOut(ok, backToPicker, retry)]
+}
+
+function receiptWayOut(ok: bool, backToPicker: bool, retry: bool): string {
+  return retry ? `\u{21b5} retries${itemGap.GAP}esc closes` : signedInWayOut(ok && backToPicker)
 }
 
 function signedInWayOut(backToPicker: bool): string {
