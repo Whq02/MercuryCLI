@@ -135,7 +135,10 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
   const parsed = frontmatterParser.parseFrontmatter(AUDIT_DOCUMENT)
   const allowedTools = markdownConfigLoader.parseSlashCommandToolsFromFrontmatter(parsed.frontmatter.get("allowed-tools") ?? null)
   const base = permissionDoor.toolPermissionContext()
-  permissionDoor.setToolPermissionContext(permissionUpdate.applyPermissionUpdate(base, { type: "addRules", behavior: "allow", destination: "session", rules: allowedTools.map(rule => permissionRuleParser.permissionRuleValueFromString(rule)) }, "unnamed"))
+  const had = permissionUpdate.ruleMapOf(base, "allow").get("session") ?? []
+  const rules = allowedTools.map(rule => permissionRuleParser.permissionRuleValueFromString(rule))
+  const added = rules.filter(rule => !had.includes(permissionUpdate.ruleString(rule)))
+  permissionDoor.setToolPermissionContext(permissionUpdate.applyPermissionUpdate(base, { type: "addRules", behavior: "allow", destination: "session", rules }, "unnamed"))
   const use: tool.Use = { id: "audit", seat: "", allowed: chatting.allowed, target: chatting.target, model: chatting.selector, offered: [], history: [] }
   try {
     const text = promptShellExecution.executeShellCommandsInPrompt(parsed.content, use, [], null) catch (e: promptShellExecution.MalformedCommand) {
@@ -144,6 +147,6 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     }
     return processSlashCommand.prompted(command, args, text, chatting)
   } finally {
-    permissionDoor.setToolPermissionContext(base)
+    permissionDoor.setToolPermissionContext(permissionUpdate.applyPermissionUpdate(permissionDoor.toolPermissionContext(), { type: "removeRules", behavior: "allow", destination: "session", rules: added }, "unnamed"))
   }
 }
