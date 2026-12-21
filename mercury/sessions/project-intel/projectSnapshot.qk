@@ -11,6 +11,16 @@ door function held(owner: string): projectIntelContracts.ProjectIntelSnapshot | 
   return cache.get(owner)
 }
 
+door function validatedAt(owner: string, digest: string, at: int): projectIntelContracts.ProjectIntelSnapshot | null {
+  let snapshot = cache.get(owner)
+  if (snapshot == null || snapshot.generation.treeDigest != digest) {
+    return null
+  }
+  snapshot.generation.validatedAtMs = at
+  cache.set(owner, snapshot)
+  return snapshot
+}
+
 door function keep(owner: string, snapshot: projectIntelContracts.ProjectIntelSnapshot) {
   cache.delete(owner)
   if (cache.size >= SNAPSHOTS_KEPT) {
@@ -93,9 +103,10 @@ function getProjectSnapshot(workspace: string, maxStaleMs: int | null): projectI
     if (gen.treeDigest != null) {
       const current = verificationState.computeWorkingTreeDigest(workspace, false)
       if (current != null && current == gen.treeDigest) {
-        kept.generation.validatedAtMs = clock.now()
-        keep(owner, kept)
-        return { snapshot: kept, from: "cache-validated" }
+        const validated = validatedAt(owner, current, clock.now())
+        if (validated != null) {
+          return { snapshot: validated, from: "cache-validated" }
+        }
       }
     } else if (clock.now() - currentAsOf < NO_DIGEST_TTL_MS) {
       return { snapshot: kept, from: "cache-ttl" }
