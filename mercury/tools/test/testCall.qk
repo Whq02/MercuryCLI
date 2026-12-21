@@ -78,7 +78,7 @@ function summarize(record: pythonTests.TestRunRecord, here: string): resultText.
     }
     const where = x.file != null && x.file != "" ? ` (${x.file}${x.line != null && x.line != 0 ? `:${x.line}` : ""})` : ""
     const said = (x.message ?? "").split("\n").filter(l => l.trim() != "")
-    failures.push(`  ${x.id}${where}\n    ${said.slice(max(0, said.length - 2), said.length).join(" \u{b7} ").slice(0, 200)}`)
+    failures.push(`  ${x.id}${where}\n    ${said.slice(max(0, said.length - 2), said.length).join(pythonTests.JOINER).slice(0, 200)}`)
   }
   let lines: resultText.Pair[] = [resultText.format(testResultWords.RAN, [["command", record.command.join(" ")], ["where", ranIn(record, here)]]), head]
   if (noMatch) lines.push(resultText.append(testResultWords.COUNT_LINE, counts))
@@ -93,6 +93,10 @@ function summarize(record: pythonTests.TestRunRecord, here: string): resultText.
   const ref = resultText.format(testResultWords.RECORD, [["id", record.id]])
   lines.push(artifact != null && artifact != "" ? resultText.append(ref, resultText.format(testResultWords.OUTPUT, [["ref", artifact]])) : ref)
   return resultText.join(lines, "\n")
+}
+
+function shown(result: string): string {
+  return itemGap.join(result.split(pythonTests.JOINER))
 }
 
 function outcomeOf(record: pythonTests.TestRunRecord, ran: dialog.ToolEffectOutcome): dialog.ToolEffectOutcome {
@@ -860,7 +864,7 @@ function unwritten(words: resultText.Words, use: tool.Use, startedAt: int): dial
   const result = answer.today
   let fields: Map<string, json.Value> = new Map()
   fields.set("op", "reproduce")
-  fields.set("result", result)
+  fields.set("result", shown(result))
   fields.set("outcome", "failed")
   return { ...dialog.result(use.id, result, false, resultText.changed(result, answer.text)), toolUseResult: { kind: "map", map: fields }, effect: { outcome: "failed", operation: "test.reproduce", changedPaths: [], evidence: result.slice(0, 160), startedAt, completedAt: clock.now() } }
 }
@@ -981,7 +985,7 @@ function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int
   const result = answer.today
   let fields: Map<string, json.Value> = new Map()
   fields.set("op", "reproduce")
-  fields.set("result", result)
+  fields.set("result", shown(result))
   fields.set("outcome", "succeeded")
   fields.set("written", filePath)
   return { ...dialog.result(use.id, result, false, resultText.changed(result, answer.text)), toolUseResult: { kind: "map", map: fields }, effect: written.kind == "result" ? written.effect ?? null : null }
@@ -1259,7 +1263,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   const record = op.record
   let fields: Map<string, json.Value> = new Map()
   fields.set("op", input.op)
-  fields.set("result", op.result)
+  fields.set("result", shown(op.result))
   fields.set("outcome", op.outcome)
   if (record != null) {
     fields.set("record", wirecore.parse(json.stringify(record)))

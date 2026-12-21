@@ -34,7 +34,7 @@ function firstLines(text: string): string {
   const clean = regex.replace(ANSI, text, "")
   const stack = regex.find(STACK_AT, clean, 0)
   const head = stack == null ? clean : clean.slice(0, stack.start)
-  return head.trim().split("\n").map(l => l.trim()).filter(l => l != "").join(" \u{b7} ").slice(0, MESSAGE_CAP)
+  return head.trim().split("\n").map(l => l.trim()).filter(l => l != "").join(pythonTests.JOINER).slice(0, MESSAGE_CAP)
 }
 
 function lineOf(messages: string[], file: string): int | null uses files {
@@ -247,7 +247,7 @@ function parseGoTestJson(text: string): ReporterRead | null {
           }
         }
       }
-      const message = parts.join(" \u{b7} ")
+      const message = parts.join(pythonTests.JOINER)
       rows.push({ id: row.id, outcome: "failed", file, line: at, message: message != "" ? message.slice(0, MESSAGE_CAP) : null })
     }
   }
@@ -268,7 +268,7 @@ function parseGoTestJson(text: string): ReporterRead | null {
         break
       }
     }
-    const message = row.output.map(l => l.trim()).filter(l => l != "" && !regex.test(GO_PACKAGE_LINE, l)).join(" \u{b7} ")
+    const message = row.output.map(l => l.trim()).filter(l => l != "" && !regex.test(GO_PACKAGE_LINE, l)).join(pythonTests.JOINER)
     rows.push({ id, outcome: "errored", file, line: at, message: message != "" ? message.slice(0, MESSAGE_CAP) : null })
   }
   const kept = bounded(rows)

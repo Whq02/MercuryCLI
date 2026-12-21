@@ -1,4 +1,4 @@
-const COUNTS: resultText.Pair = { today: "{passed} passed · {failed} failed · {skipped} skipped · {errored} errored ({ms}ms, exit {exit})", text: "Passed: {passed} · failed: {failed} · skipped: {skipped} · errors: {errored} ({ms}ms, exit {exit})" }
+const COUNTS: resultText.Pair = { today: "{passed} passed   {failed} failed   {skipped} skipped   {errored} errored ({ms}ms, exit {exit})", text: "Passed: {passed} · failed: {failed} · skipped: {skipped} · errors: {errored} ({ms}ms, exit {exit})" }
 
 const ZERO: resultText.Pair = { today: "test files found, the {framework} lane ran 0", text: "Found test files. {framework} ran 0 tests." }
 
@@ -14,7 +14,7 @@ const DIAGNOSTICS: resultText.Pair = { today: "diagnostics: {note}", text: "Diag
 
 const RECORD: resultText.Pair = { today: "record: mercury://test/run/{id}", text: "Record: mercury://test/run/{id}" }
 
-const OUTPUT: resultText.Pair = { today: " · full output: {ref}", text: " · full output: {ref}" }
+const OUTPUT: resultText.Pair = { today: "   full output: {ref}", text: " · full output: {ref}" }
 
 const NOTE: resultText.Pair = { today: "NOTE: {note}", text: "NOTE: {note}" }
 

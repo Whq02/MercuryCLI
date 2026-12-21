@@ -1,4 +1,5 @@
 const CASE_CAP = 200
+const JOINER = " \u{b7} "
 const OUTPUT_TAIL_LINES = 40
 const RUN_TIMEOUT_MS = 300000
 const OUTPUT_LINE_CAP = 5000
@@ -373,7 +374,7 @@ function discoverPythonTests(from: string, framework: TestFramework | null, seat
     }
   }
   if (tests.length == 0 && collectErrors.length == 0 && collected.exitCode != 0) {
-    const tail = collected.output.slice(collected.output.length > 3 ? collected.output.length - 3 : 0).join(" \u{b7} ").slice(0, 240)
+    const tail = collected.output.slice(collected.output.length > 3 ? collected.output.length - 3 : 0).join(JOINER).slice(0, 240)
     return {
       state: "unavailable",
       reason: `discovery produced no structured records (exit ${collected.exitCode == null ? "null" : String(collected.exitCode)}): ${tail}`,
@@ -400,7 +401,7 @@ function pythonNoMatchWords(framework: TestFramework, exitCode: int | null, outp
   if (words.length == 0 && exitCode == 5) {
     words.push(`exit 5 (${framework == "pytest" ? "no tests collected" : "no tests ran"})`)
   }
-  return words.length == 0 ? null : words.slice(0, 2).join(" \u{b7} ")
+  return words.length == 0 ? null : words.slice(0, 2).join(JOINER)
 }
 
 function caseOutcome(e: NdjsonEvent): TestOutcome {
@@ -453,7 +454,7 @@ function runPythonTests(opts: RunOptions): TestRunOutcome uses files, shell, clo
   const counts: TestCounts = { passed: cases.filter(c => c.outcome == "passed").length, failed: cases.filter(c => c.outcome == "failed").length, skipped: cases.filter(c => c.outcome == "skipped").length, errored: cases.filter(c => c.outcome == "errored").length }
   const failures = cases.filter(c => c.outcome == "failed" || c.outcome == "errored").map(c => c.id)
   const selectionLabel = opts.selectionLabel ?? (sel.length > 0 ? `nodes:${sel.join(",")}`.slice(0, 200) : "all")
-  const missWords = misses.slice(0, 2).map(m => m.message ?? `${m.id ?? "undefined"} not found`).join(" \u{b7} ")
+  const missWords = misses.slice(0, 2).map(m => m.message ?? `${m.id ?? "undefined"} not found`).join(JOINER)
   const noMatchWords = cases.length == 0 ? (misses.length > 0 ? missWords : pythonNoMatchWords(framework, exitCode, output)) : null
   const testFiles = selectionLabel == "all" && (noMatchWords != null || framework == "unittest") ? pythonProject.buildPythonProjectProfile(from).testFrameworks.testFiles : []
   const uncollected = framework == "unittest" && noMatchWords == null && cases.length > 0 && selectionLabel == "all" ? uncollectedUnittestFiles(root, testFiles, [], cases.map(c => c.file ?? "").filter(f => f != "")) : []
@@ -466,7 +467,7 @@ function runPythonTests(opts: RunOptions): TestRunOutcome uses files, shell, clo
   } else if (noMatchWords != null) {
     verdictNote = `${selectionLabel == "all" ? "no test ran" : `no test matched ${selectionLabel}`} \u{2014} ${noMatchWords}`
   } else if (misses.length > 0) {
-    verdictNote = `${misses.length} of the selection matched no test \u{2014} ${misses.slice(0, 3).map(m => `${m.id ?? "undefined"}: ${m.message ?? "not found"}`).join(" \u{b7} ")}`
+    verdictNote = `${misses.length} of the selection matched no test \u{2014} ${misses.slice(0, 3).map(m => `${m.id ?? "undefined"}: ${m.message ?? "not found"}`).join(JOINER)}`
   } else if (cases.length == 0) {
     verdictNote = `no structured case records arrived (exit ${exitCode == null ? "null" : String(exitCode)}) \u{2014} the run is EVIDENCE-FREE, treat as errored`
   } else if (exitCode == 0 && failures.length > 0) {
@@ -512,7 +513,7 @@ function runPythonTests(opts: RunOptions): TestRunOutcome uses files, shell, clo
   } catch (e: durablePublish.DurablePublishError) {
     debugLog.logForDebugging(`pythonTests: run record persistence failed: ${e.message}`, "debug")
     const note = `this test run could not be saved (${e.message}) \u{2014} rerunFailed and report will not see it`
-    record.verdictNote = record.verdictNote != null ? `${record.verdictNote} \u{b7} ${note}` : note
+    record.verdictNote = record.verdictNote != null ? `${record.verdictNote}${JOINER}${note}` : note
   }
   return { state: "ok", record }
 }
