@@ -16,7 +16,7 @@ done
 echo $$ > "$lock/pid"
 trap 'rm -rf "$lock"' EXIT
 
-gate=/tmp/quicksilver-builds
+gate=/tmp/quicksilver-builds-$(id -u)
 builds=${QUICKSILVER_BUILDS:-$(( ($(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4) + 1) / 2 ))}
 mkdir -p "$gate"
 ticket=$gate/$(date +%s)$(printf '%07d' $$).$$
