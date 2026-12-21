@@ -335,7 +335,7 @@ door function turn(shape: slotRoad.Shape, target: route.Target, request: dialog.
     prior.live.discard()
   }
   const prompt = duowire.transcript(request)
-  const bytes = prompt.goal.bytes().length
+  const bytes = prompt.goal.length
   if (bytes > 2000000) {
     stream.fault = duowire.overflow(bytes)
     stream.done = true

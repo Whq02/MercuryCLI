@@ -139,7 +139,7 @@ door function fixedPart(system: dialog.TextBlockParam[], r: dialog.Request): Fix
     head: `{"system":${json.stringify(blocks.map(b => b.digest))},"tools":${json.stringify(entries.map(t => t.definition))},"messages":[`,
     blocks,
     entries,
-    wire: { digest: hash.sha256Hex(text), bytes: text.bytes().length }
+    wire: { digest: hash.sha256Hex(text), bytes: text.length }
   }
   fixedHeld = [fixed, ...fixedHeld.slice(0, FIXED_HELD - 1)]
   return fixed

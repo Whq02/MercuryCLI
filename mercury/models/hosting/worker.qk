@@ -302,7 +302,7 @@ function remoteLogTail(ctx: JobCtx, cluster: bool, recipe: recipes.HostRecipe, p
       }
       if (text != null) {
         if (!checking) {
-          offset += text.bytes().length
+          offset += text.length
         }
         log(ctx, text)
       }

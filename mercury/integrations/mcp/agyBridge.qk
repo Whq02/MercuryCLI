@@ -147,7 +147,7 @@ function lentTools(): json.Value[] uses files, shell, clock, random, screen, sec
       continue
     }
     const described = obj([["name", jsonvalue.text(t.name)], ["description", jsonvalue.text(description)], ["inputSchema", wirecore.parse(tool.shape(t)) ?? obj([])]])
-    const size = json.stringify(described).bytes().length + (listing.length > 0 ? 1 : 0)
+    const size = json.stringify(described).length + (listing.length > 0 ? 1 : 0)
     if (bytes + size > AGY_LENT_BYTES) {
       continue
     }
@@ -307,7 +307,7 @@ function rejected(fd: int, status: int, text: string) uses network, clock {
   if (status == 401) {
     headers.push(["www-authenticate", "Bearer"])
   }
-  headers.push(["Content-Length", `${text.bytes().length}`])
+  headers.push(["Content-Length", `${text.length}`])
   listener.written(fd, { status, headers, body: text, close: true }, "POST", clock.now())
 }
 
@@ -345,7 +345,7 @@ function served(id: int, state: BridgeState, fd: int, r: listener.Request) uses 
   }
   const answer = handled(id, r)
   let headers: [string, string][] = answer.sse ? [["content-type", "text/event-stream"], ["cache-control", "no-cache"]] : [["content-type", "application/json"]]
-  headers.push(["Content-Length", `${answer.body.bytes().length}`])
+  headers.push(["Content-Length", `${answer.body.length}`])
   listener.written(fd, { status: answer.status, headers, body: answer.body, close: true }, r.method, clock.now())
 }
 

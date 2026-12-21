@@ -248,7 +248,7 @@ function sendLarge(args: string[], remoteRoot: string, item: LargeEntry, deadlin
     if (chunk == "") {
       break
     }
-    const length = chunk.bytes().length
+    const length = chunk.length
     open = hostSsh.hostWrite(child, chunk)
     at += length
     sent += length

@@ -125,7 +125,7 @@ function plain(status: int): listener.Answer {
 }
 
 function typed(status: int, contentType: string, body: string): listener.Answer {
-  return { status, headers: [["Cache-Control", "no-store"], ["Referrer-Policy", "no-referrer"], ["Content-Type", contentType], ["Content-Length", `${body.bytes().length}`]], body, close: false }
+  return { status, headers: [["Cache-Control", "no-store"], ["Referrer-Policy", "no-referrer"], ["Content-Type", contentType], ["Content-Length", `${body.length}`]], body, close: false }
 }
 
 function queryValue(target: string, name: string): string | null {
