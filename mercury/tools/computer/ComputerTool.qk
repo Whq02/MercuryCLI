@@ -59,6 +59,10 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
     return { behavior: "allow", message: "", updatedInput: given }
   }
   if (input.action == "read" && input.clipboard == true) {
+    const reader = resolveDriver.resolveDesktopDriver()
+    if (reader.state == "ok" && reader.driver.readClipboard == null) {
+      return denied(computerResultWords.CLIPBOARD_MISSING, "clipboard reading unavailable")
+    }
     const rule = computerShot.ruleFor(context, "clipboard")
     if (rule != null && rule.ruleBehavior == "deny") {
       return denied(ruleReason.ruleSentence("Reading the clipboard", "deny", rule), "clipboard carries a deny rule")
