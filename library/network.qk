@@ -483,6 +483,17 @@ function release(h: Held) uses network {
   }
 }
 
+function uncoded(headers: Map<string, string>): Map<string, string> {
+  for (const key of headers.keys()) {
+    if (key.toLowerCase() == "accept-encoding") {
+      return headers
+    }
+  }
+  let asked = headers
+  asked.set("Accept-Encoding", "identity")
+  return asked
+}
+
 function dial(at: Target, r: Request, whole: bool, addresses?: string[]): Held uses network fails Unreachable | TimedOut | Untrusted | Closed {
   const limit = timeout(r)
   const connect = httpagent.budget(limit)
@@ -490,6 +501,9 @@ function dial(at: Target, r: Request, whole: bool, addresses?: string[]): Held u
   const given = r.headers
   if (given != null) {
     headers = given
+  }
+  if (!whole) {
+    headers = uncoded(headers)
   }
   let body = ""
   const sent = r.body

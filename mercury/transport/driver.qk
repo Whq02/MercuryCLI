@@ -383,10 +383,11 @@ function post(mut http: Http, at: route.Origin, headers: Map<string, string>, pa
 }
 
 function sendAs(mut s: Http, at: route.Origin, method: string, headers: Map<string, string>, payload: string, limitMs: int) uses clock, network {
+  const asked = network.uncoded(headers)
   if (at.plain) {
-    s.loop = loophttp.reach(at.host, at.port, method, at.path, headers, payload, limitMs, s.localRoad == true && loophttp.localDirect(at.host, at.port))
+    s.loop = loophttp.reach(at.host, at.port, method, at.path, asked, payload, limitMs, s.localRoad == true && loophttp.localDirect(at.host, at.port))
   } else {
-    s.tls = secureio.requestAt(at.host, at.port, method, at.path, headers, payload, limitMs, s.localRoad == true && loophttp.localDirect(at.host, at.port))
+    s.tls = secureio.requestAt(at.host, at.port, method, at.path, asked, payload, limitMs, s.localRoad == true && loophttp.localDirect(at.host, at.port))
   }
 }
 
