@@ -137,7 +137,7 @@ function imageBlockFromFile(file: string): dialog.Block | null uses files {
     const bytes = files.read(candidate) catch {
       continue
     }
-    return { kind: "image", media: imageResizer.detectImageFormatFromBuffer(bytes), data: wirebase64.encode(httpwire.bytes(bytes)) }
+    return { kind: "image", media: imageResizer.detectImageFormatFromBuffer(bytes), data: wirebase64.encodeText(bytes) }
   }
   return null
 }

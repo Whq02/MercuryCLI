@@ -58,7 +58,7 @@ function resizeShellImageOutput(stdout: string, outputFilePath: string, outputFi
   }
   const buffer = readImage.textOf(wirebase64.fromUrl(image.data) ?? [])
   const resized = imageResizer.maybeResizeAndDownsampleImageBuffer(buffer, buffer.length, mediaSubtype(image.media), { model: model == "" ? null : model, imagesInRequest: 0, role: "tool-result" })
-  return `data:image/${mediaSubtype(resized.mediaType)};base64,${wirebase64.encode(resized.buffer.bytes())}`
+  return `data:image/${mediaSubtype(resized.mediaType)};base64,${wirebase64.encodeText(resized.buffer)}`
 }
 
 function mediaSubtype(mediaType: string): string {

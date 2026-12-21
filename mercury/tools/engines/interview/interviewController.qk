@@ -169,7 +169,7 @@ function buildContextBlocks(state: interviewContracts.InterviewSessionState, pas
       const fitted = imageResizer.maybeResizeAndDownsampleImageBuffer(bytes, bytes.length, media.slice(6), { model: null, imagesInRequest: 0, role: "input" }) catch {
         continue
       }
-      blocks.push({ kind: "image", media: `image/${fitted.mediaType}`, data: wirebase64.encode(fitted.buffer.bytes()) })
+      blocks.push({ kind: "image", media: `image/${fitted.mediaType}`, data: wirebase64.encodeText(fitted.buffer) })
     } else if (ref.kind == "large-paste") {
       const hashed = ref.refId.startsWith("paste:") ? ref.refId.slice(6) : ref.refId
       const body = pasteStore.retrievePastedText(pasteHome, hashed)

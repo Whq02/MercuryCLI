@@ -90,7 +90,7 @@ function readPdfLane(resolvedPath: string, keyPath: string, input: readSchema.In
       if (words != "") {
         parts.push({ kind: "caption", text: `${resolvedPath}: ${name}\n${words}` })
       }
-      parts.push({ kind: "image", media: `image/${resized.mediaType}`, data: wirebase64.encode(httpwire.bytes(resized.buffer)) })
+      parts.push({ kind: "image", media: `image/${resized.mediaType}`, data: wirebase64.encodeText(resized.buffer) })
     }
     pdf.removePDFPages(outputDir)
     if (!target.isRemotePath(keyPath)) {

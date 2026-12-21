@@ -816,7 +816,7 @@ function captureReply(ask: HostAsk): string uses files, shell, network fails Hos
   if (listening()) {
     return replied(`${json.stringify(read)}\n${encoded}`)
   }
-  const single: CaptureRead = { ...read, png: wirebase64.encode(encoded.bytes()) }
+  const single: CaptureRead = { ...read, png: wirebase64.encodeText(encoded) }
   return replied(json.stringify(single))
 }
 

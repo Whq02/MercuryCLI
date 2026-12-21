@@ -72,7 +72,7 @@ function takeStagedImage(home: string, line: string, block: StagedImageBlock): j
   if (hash.sha256Hex(bytes) != block.source.sha256) {
     return null
   }
-  const source: Map<string, json.Value> = { type: "base64", media_type: block.source.media_type, data: wirebase64.encode(bytes.bytes()) }
+  const source: Map<string, json.Value> = { type: "base64", media_type: block.source.media_type, data: wirebase64.encodeText(bytes) }
   const taken: Map<string, json.Value> = { type: "image", source }
   return taken
 }

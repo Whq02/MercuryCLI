@@ -1,3 +1,12 @@
+function encodeText(data: string): string {
+  const piece = 3 * 16384
+  let encoded = ""
+  for (let at = 0; at < data.length; at += piece) {
+    encoded += encode(data.slice(at, at + piece).bytes())
+  }
+  return encoded
+}
+
 function encode(data: int[]): string {
   let parts: string[] = []
   let out: int[] = []

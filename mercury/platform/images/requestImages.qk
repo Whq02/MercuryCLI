@@ -135,7 +135,7 @@ function sizeImage(ctx: Context, image: dialog.Picture, tool: bool): Edit | null
       const raw = fromCharCode(...bytes)
       try {
         const output = nativeImage.fitted(raw, image.media.split("/").at(1) ?? "png", options)
-        const picture: dialog.Picture = { media: `image/${output.mediaType}`, data: wirebase64.encode(output.buffer.bytes()) }
+        const picture: dialog.Picture = { media: `image/${output.mediaType}`, data: wirebase64.encodeText(output.buffer) }
         rememberSized(key, picture)
         remember(ctx.owner, digest, data.length, edge)
         return { block: { kind: "image", media: picture.media, data: picture.data }, side: edge }

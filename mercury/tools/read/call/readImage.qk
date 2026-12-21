@@ -85,7 +85,7 @@ function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[],
   } catch (e: imageResizer.ImageResizeError) {
     fail textLane.Failed { message: e.message }
   }
-  const base64 = wirebase64.encode(resized.buffer.bytes())
+  const base64 = wirebase64.encodeText(resized.buffer)
   const resizedMime = toImageMime(resized.mediaType)
   const estimatedTokens = (base64.length + 7) / 8
   if (estimatedTokens <= maxTokens) {
@@ -98,7 +98,7 @@ function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[],
   }
   try {
     const fallback = imageProcessor.encodeJpeg(imageProcessor.resizeInside(imageProcessor.decodeImage(buffer), 400, 400), 20)
-    return { output: { type: "image", base64: wirebase64.encode(fallback.bytes()), media: imageResizer.detectImageFormatFromBuffer(fallback), originalSize, caption: "", dimensions: null }, bytes: fallback, dimensions: null, cropped }
+    return { output: { type: "image", base64: wirebase64.encodeText(fallback), media: imageResizer.detectImageFormatFromBuffer(fallback), originalSize, caption: "", dimensions: null }, bytes: fallback, dimensions: null, cropped }
   } catch (e: imageProcessor.ProcessorFault) {
   }
   return { output: { type: "image", base64, media: resizedMime, originalSize, caption: "", dimensions: null }, bytes: resized.buffer, dimensions: null, cropped }

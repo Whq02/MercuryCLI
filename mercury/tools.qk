@@ -421,7 +421,7 @@ door function attach(path: string): dialog.Part uses files fails Refused {
   if (mime == "") {
     fail Refused { why: "Choose a PNG, JPEG, GIF or WebP file in the project." }
   }
-  return { kind: "image", media: mime, data: wirebase64.encode(httpwire.bytes(data)) }
+  return { kind: "image", media: mime, data: wirebase64.encodeText(data) }
 }
 
 function errorWords(why: string): string {

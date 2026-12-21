@@ -68,7 +68,7 @@ function answered(data: videoShapes.VideoOutput, id: string, model: string): dia
   if (inlinePath != null && factsCapabilities.modelReceivesImageBlocks(model)) {
     try {
       const bytes = files.read(inlinePath)
-      return { kind: "result", id, text: result, failed: false, images: [{ media: data.inlineMediaType ?? "image/png", data: wirebase64.encode(httpwire.bytes(bytes)) }] }
+      return { kind: "result", id, text: result, failed: false, images: [{ media: data.inlineMediaType ?? "image/png", data: wirebase64.encodeText(bytes) }] }
     } catch (e: files.NotFound | files.Denied) {
       if (!result.includes(prompts.VIDEO_PREVIEW_UNPREPARED)) {
         result = `${result}\n${prompts.VIDEO_PREVIEW_UNPREPARED}`
