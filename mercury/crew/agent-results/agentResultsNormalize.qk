@@ -202,7 +202,7 @@ function envelopeBlock(agentId: string, outcome: crew.Outcome, observed: Observe
   const base = `mercury://agent/${agentId}`
   const summary = declared == null ? "" : said(declared.summary, ENVELOPE_SUMMARY_CAP_CHARS, "summary", inspectRoad(`${base}/summary`))
   const prose = said(outcome.report, ENVELOPE_PROSE_SUMMARY_CAP_CHARS, "report", inspectRoad(`${base}?child=report`))
-  let lines = [`<envelope v="${ENVELOPE_VERSION}" status="${outcome.status}">`]
+  let lines = [`<envelope v="${ENVELOPE_VERSION}" status="${outcome.statusWord == "paused" ? "paused" : outcome.status}">`]
   const findings = saidList(declared == null ? [] : declared.findings, ENVELOPE_ITEM_CAP_CHARS, "findings", inspectRoad(`${base}/findings`))
   if (!resultWhole) {
     lines.push(crewFrames.proseForCaller(`summary: ${summary != "" ? summary : prose != "" ? prose : "(no output)"}`))
