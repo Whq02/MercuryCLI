@@ -243,7 +243,7 @@ function hostJobSweep(key: string) uses files, shell, network, clock, random, sc
     const idle = records.some(record => record.jobState == "paused" || record.jobState == "ready")
     if (records.length > 0 && controlSocket.ownsControlPlaneSync()) {
       sweepHostJobs(records)
-      watched = hostIdle.sweepHostIdle(records, watched).watched
+      watched = hostIdle.sweepHostIdle(records, watched)
     }
     const wait = live ? 1000 : !watcher.ok ? 15000 : idle ? hostIdle.HOST_IDLE_POLL_MS : 3600000
     if (watcher.ok && !live) {
