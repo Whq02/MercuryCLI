@@ -81,7 +81,7 @@ function signInNotice(flow: OpenFlow, copied: bool): string {
   if (copied) {
     parts.push("copied to clipboard")
   }
-  return parts.join(" ")
+  return parts.join("\n")
 }
 
 function retryable(flow: OpenFlow): bool {
