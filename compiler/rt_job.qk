@@ -1201,7 +1201,7 @@ function work(data: block): int {
   } else if (path == PARTS_INPUT) {
     rt_files.share(data)
   } else if (path == 0 && load(data + SINK) != 0) {
-    store(data + OUTCOME, rt_stream.send(load(data + SINK), data + WRITE_BYTES, load(data + WRITE_LENGTH)))
+    sent(data)
   } else if (path == 0) {
     flush(data)
   } else {
@@ -1211,6 +1211,10 @@ function work(data: block): int {
     store(data + OUTCOME, text)
   }
   return 0
+}
+
+function sent(data: block) {
+  store(data + OUTCOME, rt_stream.send(load(data + SINK), data + WRITE_BYTES, load(data + WRITE_LENGTH)))
 }
 
 function flushWorker(data: block): int {
@@ -1228,7 +1232,12 @@ function flushWorker(data: block): int {
 
 function startWorker(h: block, state: block, data: block, workerHeap: int): int {
   store(data + PRIVATE_HEAP, workerHeap)
-  return rt_os.startSync(h, data, load(state + SYNC_ENTRY))
+  const handle = rt_os.startSync(h, data, load(state + SYNC_ENTRY))
+  if (handle < 0) {
+    store(data + WAKE, -1)
+    flushWorker(data)
+  }
+  return handle
 }
 
 function finishWorker(h: block, data: block, handle: int): int {
@@ -1273,10 +1282,7 @@ function startDisk(h: block, state: block, record: block): int {
   const reading = (load(record + CALL) & layout.OPERATION) == 1
   const handle = startWorker(h, state, data, reading ? load(data + PRIVATE_HEAP) : rt_arena.begin())
   if (reading) {
-    if (handle < 0) { store(data + OUTCOME, -11) }
     store(data + READ_HANDLE, handle)
-  } else if (handle < 0) {
-    flush(data)
   }
   store(record + HANDLE, handle < 0 ? -1 : handle)
   return 0
@@ -1370,8 +1376,11 @@ function finishPublish(h: block, record: block, deliver: bool): int {
 }
 
 function startWrite(h: block, state: block, data: block): int {
-  const handle = startWorker(h, state, data, rt_arena.begin())
-  if (handle < 0) { store(data + OUTCOME, -1) }
+  store(data + PRIVATE_HEAP, rt_arena.begin())
+  const handle = rt_os.startSync(h, data, load(state + SYNC_ENTRY))
+  if (handle < 0) {
+    sent(data)
+  }
   store(data + WRITE_HANDLE, handle)
   store(load(data + WRITE_RECORD) + HANDLE, handle)
   return 0
@@ -1458,10 +1467,6 @@ function startNetwork(h: block, state: block, operation: int, host: text, pair: 
   const slot = lookup ? 0 : rt_network.moveDial(h, heap, host, port)
   store(data + CONNECT_SLOT, slot)
   const handle = startWorker(h, state, data, heap)
-  if (handle < 0) {
-    if (slot != 0) rt_network.drop(heap, slot)
-    store(data + OUTCOME, -11)
-  }
   store(data + READ_HANDLE, handle)
   park(h, state, WORK, handle < 0 ? -1 : handle, layout.NO_DEADLINE, operation, host, pair)
   const record = load(load(state + CURRENT) + PARK)
@@ -1476,7 +1481,6 @@ function syncFile(h: block, state: block, operation: int, path: text): bool {
   store(data + FILE_INPUT, SYNC_INPUT)
   store(data + NOTE_PATH, rt_text.from(heap, path + layout.TEXT, load(path + layout.LENGTH)))
   const handle = startWorker(h, state, data, heap)
-  if (handle < 0) store(data + OUTCOME, -11)
   store(data + READ_HANDLE, handle)
   park(h, state, WORK, handle < 0 ? -1 : handle, layout.NO_DEADLINE, operation, path, 0)
   store(load(load(state + CURRENT) + PARK) + FENCE, data)
