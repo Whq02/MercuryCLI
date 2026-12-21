@@ -190,6 +190,9 @@ door function settle(now: int): bool uses files {
     } catch {
     }
     try {
+      files.writeNew(path, "", 0o600) catch {
+        files.Exists => {}
+      }
       files.append(path, text)
       pendingEntries = []
       flushFailureStreak = 0
