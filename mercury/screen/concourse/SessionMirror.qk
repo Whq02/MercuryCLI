@@ -128,7 +128,7 @@ function readFold(sessionId: string, workspaceId: string, held: Fold | null): Fo
     return held.started == started && held.board == board ? held : { ...held, started, board }
   }
   const followed = daemonConnector.followedRecord(sessionId, record)
-  if (followed != null) {
+  if (followed != null && (sessionId == focusedConnector.focusedSessionId() || followed.size == st.value.size && followed.modified == st.value.modified)) {
     const shed = max(0, followed.history.length - RECORD_CAP)
     return { record, size: followed.size, modified: followed.modified, history: followed.history.slice(shed), shed, error: null, started, board }
   }
