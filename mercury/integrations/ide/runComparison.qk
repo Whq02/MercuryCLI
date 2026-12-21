@@ -159,8 +159,9 @@ function compareRuns(one: pythonTests.TestRunRecord, other: pythonTests.TestRunR
   if (one.id == other.id) {
     return { state: "incomparable", reason: `${one.id} is one run: a run is not compared with itself` }
   }
-  const earlier = one.startedAt <= other.startedAt ? one : other
-  const later = one.startedAt <= other.startedAt ? other : one
+  const inOrder = pythonTests.runOrder(one, other) <= 0
+  const earlier = inOrder ? one : other
+  const later = inOrder ? other : one
   if (earlier.framework != later.framework) {
     return { state: "incomparable", reason: `${earlier.id} ran ${earlier.framework} and ${later.id} ran ${later.framework}` }
   }
@@ -218,7 +219,7 @@ function pickBaseline(later: pythonTests.TestRunRecord, recorded: pythonTests.Te
   if (cases == null) {
     return { baseline: null, none: unnamedWhy(later) }
   }
-  const earlier = recorded.filter(record => record.id != later.id && record.startedAt <= later.startedAt && record.framework == later.framework && resolved(record.cwd) == resolved(later.cwd)).filter(record => (caseOutcomes(record)?.keys() ?? []).some(id => cases.has(id))).sorted((a, b) => b.startedAt - a.startedAt)
+  const earlier = recorded.filter(record => record.id != later.id && pythonTests.runOrder(record, later) <= 0 && record.framework == later.framework && resolved(record.cwd) == resolved(later.cwd)).filter(record => (caseOutcomes(record)?.keys() ?? []).some(id => cases.has(id))).sorted((a, b) => pythonTests.runOrder(b, a))
   for (const record of earlier) {
     if (known(record.tree) && known(later.tree) && record.tree != later.tree) {
       return { baseline: record, none: "" }

@@ -32,7 +32,7 @@ type RunOwner = { sessionId: string, agentId: string }
 
 type CaseIdentities = { passed: string[], failed: string[] }
 
-type TestRunRecord = { schema: int, id: string, framework: RecordFramework, selection: string, command: string[], cwd: string, interpreter: string, startedAt: int, durationMs: int, counts: TestCounts, cases: TestCaseResult[], casesTruncated?: int, failures: string[], outputArtifactRef?: string, outputTail: string[], exitCode: int | null, verdict?: TestVerdict, verdictNote?: string, diagnosticsNote?: string, owner?: RunOwner, tree?: string, sources?: Map<string, string>, identities?: CaseIdentities }
+type TestRunRecord = { schema: int, id: string, framework: RecordFramework, selection: string, command: string[], cwd: string, interpreter: string, startedAt: int, order?: int, durationMs: int, counts: TestCounts, cases: TestCaseResult[], casesTruncated?: int, failures: string[], outputArtifactRef?: string, outputTail: string[], exitCode: int | null, verdict?: TestVerdict, verdictNote?: string, diagnosticsNote?: string, owner?: RunOwner, tree?: string, sources?: Map<string, string>, identities?: CaseIdentities }
 
 type TestRunProvenance = {
   owner: RunOwner,
@@ -41,13 +41,13 @@ type TestRunProvenance = {
   cases: (passed: string[], failed: string[]) => void uses files, shell, clock, random, screen
 }
 
-type RunStamp = { owner: RunOwner | null, tree: string | null, sources: Map<string, string> | null }
+type RunStamp = { order: int, owner: RunOwner | null, tree: string | null, sources: Map<string, string> | null }
 
 type TestRunOutcome = { state: "ok", record: TestRunRecord } | { state: "unavailable", reason: string, remedy: string }
 
 type PytestProbe = { available: bool, version?: string, detail: string }
 
-type RunRow = { id: string, startedAt: int, counts: TestCounts }
+type RunRow = { id: string, startedAt: int, order: int, counts: TestCounts }
 
 type NdjsonEvent = { t: string, id?: string, outcome?: string, message?: string, file?: string, line?: int, durationMs?: int }
 
@@ -85,11 +85,12 @@ function pythonTestsEnabled(): bool uses shell {
 }
 
 function testRunStamp(provenance: TestRunProvenance | null, root: string): RunStamp uses files, shell, clock, random, screen {
+  const order = nextOrder(root)
   if (provenance == null) {
-    return { owner: null, tree: null, sources: null }
+    return { order, owner: null, tree: null, sources: null }
   }
   const sources = provenance.sources(root)
-  return { owner: provenance.owner, tree: provenance.tree(root), sources: sources.size > 0 ? sources : null }
+  return { order, owner: provenance.owner, tree: provenance.tree(root), sources: sources.size > 0 ? sources : null }
 }
 
 function namedCases(passed: string[], failed: string[]): CaseIdentities | null {
@@ -274,7 +275,7 @@ function listRuns(from: string): RunRow[] uses files, shell, clock, random, scre
     try {
       const r = readRecord(paths.join(filesPath.style(), dir, f.name))
       if (r != null) {
-        rows.push({ id: r.id, startedAt: r.startedAt, counts: r.counts })
+        rows.push({ id: r.id, startedAt: r.startedAt, order: r.order ?? 0, counts: r.counts })
       }
     } catch (e: TestRecordFault) {
       debugLog.logForDebugging(`pythonTests: skipping unreadable run record ${f.name}: ${e.message}`, "debug")
@@ -282,7 +283,20 @@ function listRuns(from: string): RunRow[] uses files, shell, clock, random, scre
       debugLog.logForDebugging(`pythonTests: skipping unreadable run record ${f.name}: EACCES: permission denied`, "debug")
     }
   }
-  return rows.sort((a, b) => b.startedAt - a.startedAt).slice(0, 50)
+  return rows.sort((a, b) => a.order != b.order ? b.order - a.order : b.startedAt - a.startedAt).slice(0, 50)
+}
+
+function nextOrder(root: string): int uses files, shell, clock, random, screen {
+  const latest = latestRunAtRoot(root) catch {
+    return 1
+  }
+  return (latest?.order ?? 0) + 1
+}
+
+function runOrder(a: TestRunRecord, b: TestRunRecord): int {
+  const first = a.order ?? 0
+  const second = b.order ?? 0
+  return first != second ? first - second : a.startedAt - b.startedAt
 }
 
 function readNdjson(reportPath: string): NdjsonEvent[] uses files {
@@ -494,6 +508,7 @@ function runPythonTests(opts: RunOptions): TestRunOutcome uses files, shell, clo
     cwd: root,
     interpreter: selection.command,
     startedAt,
+    order: stamp.order,
     durationMs: clock.now() - startedAt,
     counts,
     cases: cases.slice(0, CASE_CAP),

@@ -934,6 +934,7 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
     cwd: profile.root,
     interpreter: resolveRunnerBinary(bin) ?? bin,
     startedAt,
+    order: stamp.order,
     durationMs: clock.now() - startedAt,
     counts,
     cases,
