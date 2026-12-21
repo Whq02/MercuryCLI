@@ -57,7 +57,7 @@ function waitForAuthorization(mut slot: signInResultSlot.Slot, listener: int, st
         continue
       }
       if (pasted.state != "" && pasted.state != state) {
-        SignInFlow.say("This code is not for the sign-in Quicksilver is waiting for. Paste the code this sign-in's page shows.")
+        SignInFlow.say("This code is not for the sign-in Mercury is waiting for. Paste the code this sign-in's page shows.")
         continue
       }
       return pasted
