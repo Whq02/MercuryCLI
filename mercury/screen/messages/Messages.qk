@@ -174,8 +174,23 @@ function actionsBar(state: AppStateStore.AppState, width: int): string[] {
   return row == null ? [] : messageActions.MessageActionsBar(useMercuryTokens.theme(), row, pointer.open(state.pointer, state.messages.cursor), width)
 }
 
+function wholeLines(live: streamToScreen.Live): streamToScreen.Block[] {
+  let blocks: streamToScreen.Block[] = []
+  for (const block of live.blocks) {
+    if (block.kind != "text" || block.round < live.round) {
+      blocks.push(block)
+      continue
+    }
+    const text = block.text.slice(0, block.text.lastIndexOf("\n") + 1)
+    if (text != "") {
+      blocks.push({ ...block, text })
+    }
+  }
+  return blocks
+}
+
 function rows(state: AppStateStore.AppState, mirror: bool = false): Row[] {
-  const live = state.motion.reducedMotion ? { ...state.live, blocks: state.live.blocks.filter(block => block.kind != "text" || block.round < state.live.round) } : state.live
+  const live = state.motion.reducedMotion ? { ...state.live, blocks: wholeLines(state.live) } : state.live
   const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history
   const hosted = focusedConnector.hasFocusedSession()
   const launchedAt = hosted || mirror ? state.swarmLaunchedAt : boardStore.launchedAt()
