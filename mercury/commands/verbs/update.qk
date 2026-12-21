@@ -67,7 +67,7 @@ function ok(text: string): int uses screen {
 }
 
 function bad(reinstall: string, text: string): int uses screen {
-  screen.error(`${text}\n${reinstall}`)
+  screen.error(reinstall == "" ? text : `${text}\n${reinstall}`)
   return 1
 }
 
@@ -323,7 +323,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
     }
     if (sourceCheckout) {
       const remedy = `a checkout has no earlier version to return to \u{2014} ${sourceCheckoutRemedy}, or check out an earlier commit`
-      return asJson ? refusedJson("rollback", "", sourceCheckoutReason, remedy, provenance, reinstall) : bad(reinstall, `rollback refused: ${sourceCheckoutReason}\n  ${remedy}`)
+      return asJson ? refusedJson("rollback", "", sourceCheckoutReason, remedy, provenance, reinstall) : bad("", `rollback refused: ${sourceCheckoutReason}\n  ${remedy}`)
     }
     const rolled = updateService.performRollback(roots, progress)
     if (rolled.state == "rolled-back") {
@@ -377,7 +377,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
     }
   }
   if (sourceCheckout) {
-    return asJson ? refusedJson("update", "provenance", sourceCheckoutReason, sourceCheckoutRemedy, provenance, reinstall) : bad(reinstall, `update refused: ${sourceCheckoutReason}\n  ${sourceCheckoutRemedy}\nthe active installation was not changed`)
+    return asJson ? refusedJson("update", "provenance", sourceCheckoutReason, sourceCheckoutRemedy, provenance, reinstall) : bad("", `update refused: ${sourceCheckoutReason}\n  ${sourceCheckoutRemedy}\nthe active installation was not changed`)
   }
   const result = updateService.performUpdate(roots, progress, allowUnsigned)
   const installCurrent = result.state == "updated" || (result.state == "no-update" && result.check != null && result.check.state == "current")
