@@ -1,13 +1,9 @@
 function leads(row: contracts.ConcourseRowV1, brief: bool, trail: bool, now: int, t: mercuryTokens.Tokens): string {
-  const hasWorkflows = row.workflowsAllowed == true && !brief
   const next = row.scheduleNextFireMs
   const hasNextFire = next != null && !brief
   let out = ""
   if (row.kind == "headless") {
-    out += color.paint(`headless${trail || hasWorkflows || hasNextFire ? itemGap.GAP : ""}`, t.textSecondary)
-  }
-  if (hasWorkflows) {
-    out += color.paint(`crewmates allowed${trail || hasNextFire ? itemGap.GAP : ""}`, t.textSecondary)
+    out += color.paint(`headless${trail || hasNextFire ? itemGap.GAP : ""}`, t.textSecondary)
   }
   if (hasNextFire) {
     out += color.paint(`next fire ${saturn.fireDeltaWords(next, now)}${trail ? itemGap.GAP : ""}`, t.textSecondary)

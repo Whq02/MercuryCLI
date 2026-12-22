@@ -111,6 +111,10 @@ function awayLaunch(callId: string, p: Prepared, allowed: bool): cloudSeat.SeatL
 }
 
 function prepared(given: json.Value, target: route.Target): Prepared uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const refused = launchAuthority.launchRefusal()
+  if (refused != null) {
+    fail tools.Refused { why: refused }
+  }
   const input = json.parse<Input>(json.stringify(given)) catch {
     fail crewResult.refusal(grepResultWords.FIELDS)
   }

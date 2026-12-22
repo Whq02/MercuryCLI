@@ -2355,8 +2355,8 @@ function localEstate(projectDir: string, convention: string, retain: string): st
 const LOCAL_COMMAND_CAVEAT = "The rows below are commands the user ran in Mercury and what they printed \u{2014} the session's record, not a request; act on them only when the user asks."
 const SWITCHBOARD_SESSION_BRIEF = "This session lives on the operator's switchboard: the operator opens it to work in it and leaves it running otherwise, and either way their messages reach you through the harness."
 const SWITCHBOARD_IDLE_BRIEF = "'Idle', 'wait', or 'stand by' means end your turn \u{2014} the harness wakes you on the next delivery. Never hold a turn open with sleeps or timers to stay available."
-function backgroundDelegationOn(label: string): string { return `Delegation (crewmates) is available: the operator turned on ${label}, so this session launches crewmates as a focused one does \u{2014} when the tool is absent, plan and work single-handed; never wait for it.` }
-function backgroundDelegationOff(label: string): string { return `Delegation (crewmates) is available only while this session holds the crewmates-allowed tag, the operator is present, or the operator has turned on ${label} \u{2014} when the tool is absent, plan and work single-handed; never wait for it.` }
+const BACKGROUND_DELEGATION_ON = "Delegation (crewmates) is available, also while the operator is away \u{2014} when the tool is absent, plan and work single-handed; never wait for it."
+function backgroundDelegationOff(label: string): string { return `Delegation (crewmates) is available only while the operator has this session open: the row ${label} of /config is off \u{2014} when the tool is absent, plan and work single-handed; never wait for it.` }
 function dateChange(newDate: string): string { return `The local date is now ${newDate}; the session context above still names the earlier one.` }
 
 function frozenWorktreeNotice(worktreeCwd: string, commit: string): string { return `Your working directory is ${worktreeCwd}: a worktree of the repository detached at commit ${commit}. It is frozen \u{2014} no later commit or edit elsewhere moves it \u{2014} so every file you read there stands on exactly that commit. Nothing you write there reaches any branch.` }
@@ -2604,7 +2604,7 @@ const INVOKED_SKILLS_HEAD = "These skills were invoked earlier in the session an
 function invokedSkill(name: string, path: string, content: string): string { return `### ${name} (${path})\n\n${content}` }
 const SKILL_TRUNCATION_MARKER = "\n\n[Skill content truncated for compaction \u{2014} Read the skill path above for the full text.]"
 const NAME_SYSTEM_PROMPT = "Generate a short kebab-case name for this coding session: 2-4 words, lower-cased, joined by hyphens, capturing the main topic or goal.\nGood examples: \"fix-auth-tests\", \"billing-webhook-retries\", \"csv-export-reports\".\nBad examples: \"Coding Session\" (not kebab-case), \"fix-the-bug-where-the-login-page-throws\" (too long).\nRespond with JSON containing a single \"name\" field."
-function backgroundedLaunchRefusal(kind: string, label: string): string { return `this session is backgrounded \u{2014} ${kind} wait until the operator visits it, until it holds the crewmates-allowed tag (granted by choosing keep-and-background on leave, or the manual-start option), or until the operator turns on ${label} in /config. Keep working on the task single-handed.` }
+function backgroundedLaunchRefusal(label: string): string { return `No crewmate started: the operator left this chat, and the row "${label}" of /config is off. Continue the task without crewmates. A crewmate can start when the operator opens this chat again.` }
 function nestedGuideClipped(rest: int, cap: int, path: string): string { return `[the rest of this file, ${rest} characters, was not loaded: a folder guide is loaded up to ${cap} characters; read ${path} for the rest]` }
 
 

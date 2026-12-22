@@ -1,9 +1,9 @@
-function completeHandback(kind: "detach" | "valve-resume" | "grant-workflows", sessionId: string, mintedAtMs: int | null): bool uses files, shell, screen, network, clock, random, secrets {
+function completeHandback(kind: "detach" | "valve-resume", sessionId: string, mintedAtMs: int | null): bool uses files, shell, screen, network, clock, random, secrets {
   const minted = mintedAtMs ?? clock.now()
   concourseSnapshot.writeConcoursePendingHandback({ kind, sessionId, mintedAtMs: minted }, clock.now())
   ensureDaemon.ensureOwnedDaemon()
   let ask = controlSocket.request("sessionControl")
-  ask.set("action", { kind: "string", string: kind == "detach" ? "detach" : kind == "grant-workflows" ? "grant-workflows" : "resume" })
+  ask.set("action", { kind: "string", string: kind == "detach" ? "detach" : "resume" })
   ask.set("sessionId", { kind: "string", string: sessionId })
   ask.set("by", { kind: "string", string: "operator" })
   ask.set("mintedAtMs", { kind: "int", int: minted })

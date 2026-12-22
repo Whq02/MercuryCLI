@@ -12,8 +12,8 @@ function configCrewRows(kit: configItems.ConfigRowKit): configItems.SettingsItem
   items.push({ ...configItems.item("agentsDefaultModel", "Crewmate default model", "crewmate default model inherit parent", "managed-enum", defaults.model == null ? "Inherit" : pickerRows.modelChoiceLabel(defaults.model)), setByYou: defaults.model != null, warning: "Used when a crewmate call names no model. Inherit uses the parent\u{2019}s model.", open: "agent-model" })
   const cap = kit.facts.fanoutCap
   items.push({ ...configItems.item("agentsMaxConcurrent", "Crewmates at once", "crewmate crewmates at once concurrent cap fan-out maximum", "enum", `${defaults.maxConcurrent}` + (defaults.maxConcurrentSource == "convention" ? color.paint(" (default)", tokens.textSecondary) : "") + (cap != null ? color.paint(`${itemGap.GAP}${FANOUT_FLAG}=${cap} outranks it this boot`, tokens.textSecondary) : "")), setByYou: defaults.maxConcurrentSource == "setting", warning: "Maximum simultaneous crewmates." })
-  const launches = configItems.isTrue(kit.config, [backgroundLaunch.BACKGROUND_LAUNCH_KEY])
-  items.push({ ...configItems.item(backgroundLaunch.BACKGROUND_LAUNCH_KEY, backgroundLaunch.BACKGROUND_LAUNCH_LABEL, "crewmate backgrounded background session launch delegate crewmates-allowed tag visit", "boolean", color.paint(backgroundLaunch.backgroundLaunchValueWords(launches), launches ? tokens.success : tokens.textSecondary)), setByYou: launches, warning: `${backgroundLaunch.BACKGROUND_LAUNCH_SUMMARY}${itemGap.GAP}${backgroundLaunch.BACKGROUND_LAUNCH_NOTE}` })
+  const launches = !configItems.isFalse(kit.config, [backgroundLaunch.BACKGROUND_LAUNCH_KEY])
+  items.push({ ...configItems.item(backgroundLaunch.BACKGROUND_LAUNCH_KEY, backgroundLaunch.BACKGROUND_LAUNCH_LABEL, "crewmate backgrounded background session chat left launch start delegate", "boolean", color.paint(backgroundLaunch.backgroundLaunchValueWords(launches), launches ? tokens.success : tokens.textSecondary)), setByYou: !launches, warning: backgroundLaunch.BACKGROUND_LAUNCH_SUMMARY })
   return items
 }
 
@@ -59,8 +59,8 @@ function changeCrew(id: string, direction: int, mut s: Config.ConfigState): bool
       useConfigWrites.recordSet(s, "agentsMaxConcurrent", `set crewmates at once to ${most}`)
       return true
     case backgroundLaunch.BACKGROUND_LAUNCH_KEY:
-      const launches = !configItems.isTrue(s.config, [backgroundLaunch.BACKGROUND_LAUNCH_KEY])
-      useConfigWrites.writeGlobal(s, backgroundLaunch.BACKGROUND_LAUNCH_KEY, launches ? true : null)
+      const launches = configItems.isFalse(s.config, [backgroundLaunch.BACKGROUND_LAUNCH_KEY])
+      useConfigWrites.writeGlobal(s, backgroundLaunch.BACKGROUND_LAUNCH_KEY, launches ? null : false)
       useConfigWrites.recordToggle(s, backgroundLaunch.BACKGROUND_LAUNCH_KEY, `set ${backgroundLaunch.BACKGROUND_LAUNCH_LABEL.toLowerCase()} to ${backgroundLaunch.backgroundLaunchValueWords(launches)}`)
       return true
   }

@@ -3,7 +3,7 @@ failure NotYet { asked: string }
 type ControlResult = { outcome: "applied" | "noop" | "refused" | "queued" | "draining", detail: string, more?: Map<string, json.Value> }
 
 const BASE_ADVERTISED = [
-  "pause", "resume", "interrupt", "attach", "detach", "grantWorkflows", "revokeWorkflows", "answerAsk", "answerCloudSeatAsk", "stop", "setModel", "setPermissionMode", "sessionFacts", "setTitle",
+  "pause", "resume", "interrupt", "attach", "detach", "answerAsk", "answerCloudSeatAsk", "stop", "setModel", "setPermissionMode", "sessionFacts", "setTitle",
   "focus", "blur", "park", "windowLeaves", "setEffort", "setKit", "setSchedule", "stopAgent", "resumeAgent", "compactAgent", "setAgentModel", "setAgentEffort", "withdrawSend", "backgroundShell", "pauseGate", "screenCompanion",
   "sendNow", "postBoard"
 ]
@@ -269,13 +269,6 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
       return { outcome: "noop", detail: out.reason }
     }
     return { outcome: "refused", detail: out.reason }
-  }
-  if (action == sessionVerbs.daemonAction("grantWorkflows") || action == sessionVerbs.daemonAction("revokeWorkflows")) {
-    const out = action == sessionVerbs.daemonAction("grantWorkflows") ? concourseFocus.grantConcourseWorkflows(sessionId, by) : concourseFocus.revokeConcourseWorkflows(sessionId)
-    if (out.outcome == "applied") {
-      return { outcome: "applied", detail: `${action} ${rec.runnerId}` }
-    }
-    return { outcome: out.outcome, detail: out.reason == "cap-one" && out.detail != "" ? out.detail : out.reason }
   }
   if (action == sessionVerbs.daemonAction("pause")) {
     const out = settle.pauseConcourseWorker(rec.runnerId, by)

@@ -1,32 +1,12 @@
-type LaunchPosture = "attached-or-plain" | "focused" | "tagged-background" | "background-by-setting"
+function onAScreen(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell {
+  return concourseWindowHold.heldByThePhone(rec) || concourseFocus.terminalsFocusing(rec).some(by => concurrentSessions.hasOnScreen(concourseRecord.stampedTerminalPid(by) ?? 0, rec.sessionId))
+}
 
-type LaunchAuthority =
-  | { kind: "allowed", posture: LaunchPosture }
-  | { kind: "refused", reason: string, cause: "backgrounded" }
-
-function evaluateLaunchAuthority(): LaunchAuthority uses files, shell, random, clock, screen {
-  if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1") {
-    return { kind: "allowed", posture: "attached-or-plain" }
+function launchRefusal(): string | null uses files, shell, random {
+  if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" || backgroundLaunch.backgroundSessionsLaunchCrewmates()) {
+    return null
   }
   const sessionId = processState.getSessionId()
-  try {
-    for (const [_, rec] of concourseStore.readSessionWorkers()) {
-      if (rec.sessionId != sessionId || rec.endedAt != null) {
-        continue
-      }
-      if (concourseFocus.terminalsFocusing(rec).length > 0) {
-        return { kind: "allowed", posture: "focused" }
-      }
-      if (rec.workflowsAllowed == true) {
-        return { kind: "allowed", posture: "tagged-background" }
-      }
-      break
-    }
-  } catch (e: concourseStore.RecordsUnread) {
-    debugLog.logForDebugging(`[launch-authority] the session records could not be read: ${e.words}`, "debug")
-  }
-  if (backgroundLaunch.backgroundSessionsLaunchCrewmates()) {
-    return { kind: "allowed", posture: "background-by-setting" }
-  }
-  return { kind: "refused", reason: prompts.backgroundedLaunchRefusal("subagents", backgroundLaunch.BACKGROUND_LAUNCH_LABEL), cause: "backgrounded" }
+  const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  return rec != null && onAScreen(rec) ? null : prompts.backgroundedLaunchRefusal(backgroundLaunch.BACKGROUND_LAUNCH_LABEL)
 }

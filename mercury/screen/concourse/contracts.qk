@@ -17,7 +17,6 @@ type ConcourseRowV1 = {
   nowLabel?: string,
   nowLive?: bool,
   finishedUnseen?: bool,
-  workflowsAllowed?: bool,
   kind?: sessionKind.SessionKind,
   scheduleNextFireMs?: int,
   workspaceDir?: string,

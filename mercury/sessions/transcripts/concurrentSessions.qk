@@ -1,6 +1,6 @@
 type SessionKind = "interactive" | "headless"
 
-type Recorded = { pid?: int, sessionId?: string, cwd?: string, startedAt?: int, kind?: string }
+type Recorded = { pid?: int, sessionId?: string, onScreen?: string, cwd?: string, startedAt?: int, kind?: string }
 
 type SessionStart = { startedAt: int, sessionId: string }
 
@@ -124,6 +124,14 @@ function recordOwnSession(sessionId: string) uses files, shell {
 
 function recordOwnFolder(folder: string) uses files, shell {
   patchOwnRecord("cwd", folder)
+}
+
+function recordOwnScreen(sessionId: string) uses files, shell {
+  patchOwnRecord("onScreen", sessionId)
+}
+
+function hasOnScreen(pid: int, sessionId: string): bool uses files, shell {
+  return (recordAt(recordPathOf(pid))?.onScreen ?? sessionId) == sessionId
 }
 
 function updateSessionName(name: string) uses files, shell {

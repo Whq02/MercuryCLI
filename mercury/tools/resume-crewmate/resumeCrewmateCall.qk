@@ -228,6 +228,10 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     }
     return answer(use, true, crewResult.join(parts, ""))
   }
+  const refused = running ? null : launchAuthority.launchRefusal()
+  if (refused != null) {
+    return answer(use, false, unresumed(named, endedWords(agent.id), crewResult.words(refused), false))
+  }
   const cloudRecord = cloudSeat.cloudSeatRecordOf(agent.id)
   if (cloudSeat.isCloudSeatRunning(agent.id) || (!running && cloudRecord != null)) {
     const was = running ? "stopped" : endedWords(agent.id)

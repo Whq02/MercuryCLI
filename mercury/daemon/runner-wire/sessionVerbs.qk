@@ -83,8 +83,6 @@ const SESSION_VERBS: SessionVerbRow[] = [
   { key: "resume", daemon: { op: "sessionControl", action: "resume", caller: "operator" } },
   { key: "attach", daemon: { op: "sessionControl", action: "attach", caller: "operator" } },
   { key: "detach", daemon: { op: "sessionControl", action: "detach", caller: "operator" } },
-  { key: "grantWorkflows", daemon: { op: "sessionControl", action: "grant-workflows", caller: "operator" } },
-  { key: "revokeWorkflows", daemon: { op: "sessionControl", action: "revoke-workflows", caller: "operator" } },
   { key: "stop", daemon: { op: "sessionControl", action: "stop", caller: "operator" } },
   { key: "setTitle", daemon: { op: "sessionControl", action: "set-title", caller: "operator-or-own-runner" }, runner: { name: "session/set_title", from: "host", kind: "notification", scope: "session" } },
   { key: "focus", daemon: { op: "sessionControl", action: "focus", caller: "operator" } },

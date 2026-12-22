@@ -1,57 +1,11 @@
 type Stamped = { pid: int, at: int }
 
-type ConcourseTagOutcome = { outcome: "applied" | "noop" | "refused", reason: "" | "already-granted" | "not-granted" | "unknown-session" | "cap-one", detail: string }
-
 type ConcourseFocusOutcome = { outcome: "applied" | "noop" | "refused", runnerId: string, cleared: string[], reason: "" | "already-focused" | "not-focused" | "unknown-session" }
 
 type TitleOutcome = { outcome: "applied" | "noop" | "refused", title: string, detail: string }
 
 function liveRecordOf(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>, sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null {
   return workers.values().find(r => r.sessionId == sessionId && r.endedAt == null)
-}
-
-function grantConcourseWorkflows(sessionId: string, by: string): ConcourseTagOutcome uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
-  let out: ConcourseTagOutcome = { outcome: "refused", reason: "unknown-session", detail: "" }
-  const now = clock.now()
-  concourseStore.updateConcourseWorkers(held => {
-    let workers = held
-    const rec = liveRecordOf(workers, sessionId)
-    if (rec == null) {
-      return workers
-    }
-    if (rec.workflowsAllowed == true) {
-      out = { outcome: "noop", reason: "already-granted", detail: "" }
-      return workers
-    }
-    const holder = workers.values().find(r => r.endedAt == null && r.workflowsAllowed == true)
-    if (holder != null) {
-      out = { outcome: "refused", reason: "cap-one", detail: `"${holder.title ?? holder.runnerId}" already holds crewmates-allowed \u{2014} one tagged session at a time; revoke it first` }
-      return workers
-    }
-    workers.set(rec.runnerId, { ...rec, workflowsAllowed: true, workflowsGrantedBy: by, workflowsGrantedAt: now })
-    out = { outcome: "applied", reason: "", detail: "" }
-    return workers
-  })
-  return out
-}
-
-function revokeConcourseWorkflows(sessionId: string): ConcourseTagOutcome uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
-  let out: ConcourseTagOutcome = { outcome: "refused", reason: "unknown-session", detail: "" }
-  concourseStore.updateConcourseWorkers(held => {
-    let workers = held
-    const rec = liveRecordOf(workers, sessionId)
-    if (rec == null) {
-      return workers
-    }
-    if (rec.workflowsAllowed != true) {
-      out = { outcome: "noop", reason: "not-granted", detail: "" }
-      return workers
-    }
-    workers.set(rec.runnerId, { ...rec, workflowsAllowed: null, workflowsGrantedBy: null, workflowsGrantedAt: null })
-    out = { outcome: "applied", reason: "", detail: "" }
-    return workers
-  })
-  return out
 }
 
 function nextLiveCockpitOwner(exceptPid: int | null): int | null uses files, shell {

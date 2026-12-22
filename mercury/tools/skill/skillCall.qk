@@ -58,9 +58,9 @@ function unknownSkillMessage(name: string, skills: loadSkillsDir.Skill[]): strin
 type ForkResult = { said: string, agentId: string }
 
 function executeFork(command: loadSkillsDir.Skill, name: string, commandName: string, args: string, use: tool.Use): ForkResult uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  const authority = launchAuthority.evaluateLaunchAuthority()
-  if (authority.kind == "refused") {
-    fail tools.Refused { why: authority.reason }
+  const refused = launchAuthority.launchRefusal()
+  if (refused != null) {
+    fail tools.Refused { why: refused }
   }
   let skillContent = ""
   try {

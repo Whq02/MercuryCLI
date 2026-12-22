@@ -13,6 +13,7 @@ door function marked(onScreen: string, now: int) uses files, shell, clock {
   }
   started = true
   shown = onScreen
+  concurrentSessions.recordOwnScreen(onScreen)
 }
 
 door function left(now: int) uses files, shell, clock {

@@ -292,7 +292,6 @@ function recordRowOf(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int, s
     nowLive: nowWordsAreLive(activity, nowLabel),
     newborn: rec.bornBlankAt != null && rec.lastDeliveryAt == null,
     finishedUnseen: state == "ready-to-review" && settledAt != null && settledAt > (seenAt.get(rec.sessionId) ?? 0),
-    workflowsAllowed: rec.workflowsAllowed == true,
     kind: rec.kind,
     scheduleNextFireMs: next,
     workspaceDir: rec.workspaceId,
@@ -656,7 +655,7 @@ function writeDraftRaw(raw: Map<string, json.Value>) uses files, shell {
   files.write(path, json.stringify(entryCodec.value(raw)))
 }
 
-type PendingHandback = { kind: "detach" | "valve-resume" | "grant-workflows", sessionId: string, mintedAtMs: int }
+type PendingHandback = { kind: "detach" | "valve-resume", sessionId: string, mintedAtMs: int }
 
 function writeConcoursePendingHandback(h: PendingHandback | null, now: int) uses files, shell {
   let raw = draftRaw()
@@ -680,7 +679,7 @@ function readConcoursePendingHandback(): PendingHandback | null uses files, shel
   }
   const kind = wirecore.text(held, "kind")
   const sessionId = wirecore.text(held, "sessionId")
-  if ((kind != "detach" && kind != "valve-resume" && kind != "grant-workflows") || sessionId == "") {
+  if ((kind != "detach" && kind != "valve-resume") || sessionId == "") {
     return null
   }
   const minted = wirecore.at(held, "mintedAtMs")
