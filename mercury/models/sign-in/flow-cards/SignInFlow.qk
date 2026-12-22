@@ -739,6 +739,10 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
       }
       return { position: 0 }
     }
+    if (typed == "/" && !flow.searching) {
+      flow.searching = true
+      return { position: 0 }
+    }
     if (erase || typed != "") {
       flow = { ...flow, filter: erase ? flow.filter.slice(0, grapheme.previous(flow.filter, flow.filter.length)) : flow.filter + typed, searching: true, cursor: 0, offset: 0 }
       return { position: 0 }
