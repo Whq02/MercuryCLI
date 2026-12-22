@@ -194,6 +194,8 @@ function connectFailedConn(name: string, config: mcpServerRecords.ServerConfig, 
   return conn
 }
 
+const STARTS_ITSELF = regex.compile("\\.(exe|com)$", "i")
+
 function shellQuote(word: string): string {
   return `'${word.split("'").join("'\\''")}'`
 }
@@ -203,17 +205,11 @@ function stdioLine(config: mcpServerRecords.ServerConfig): string uses files, sh
   const wrapped = prefix != null && prefix != ""
   const argv = wrapped ? [[config.command, ...config.args].join(" ")] : [config.command, ...config.args]
   const lead = wrapped ? `${prefix} ` : ""
-  const env = config.env
   if (files.system() == "windows") {
-    let line = ""
-    if (env != null) {
-      for (const [key, value] of env) {
-        line += `set "${key}=${value}" && `
-      }
-    }
-    return line + lead + spawnPlan.commandLineOf(argv)
+    return lead + spawnPlan.commandLineOf(argv)
   }
   const words = lead + argv.map(word => shellQuote(word)).join(" ")
+  const env = config.env
   let assigned: string[] = []
   if (env != null) {
     for (const [key, value] of env) {
@@ -417,6 +413,11 @@ function settled(answer: Answer): json.Value fails Failed {
   return wirecore.at(answer.frame, "result")
 }
 
+function childPath(config: mcpServerRecords.ServerConfig): string uses shell {
+  const env = config.env
+  return env?.get("PATH") ?? env?.get("Path") ?? shell.env("PATH") ?? shell.env("Path") ?? ""
+}
+
 function spawnable(config: mcpServerRecords.ServerConfig): string uses files, shell {
   const prefix = flagRegistry.flagEnv("MERCURY_SHELL_PREFIX")
   if (prefix != null && prefix != "") {
@@ -429,9 +430,32 @@ function spawnable(config: mcpServerRecords.ServerConfig): string uses files, sh
     }
     return seen.kind == "folder" ? "EACCES" : ""
   }
-  const env = config.env
-  const pathValue = env?.get("PATH") ?? env?.get("Path") ?? shell.env("PATH") ?? shell.env("Path") ?? ""
-  return programs.resolveProgramInPath(config.command, pathValue, platform) == null ? "ENOENT" : ""
+  return programs.resolveProgramInPath(config.command, childPath(config), platform) == null ? "ENOENT" : ""
+}
+
+function plainWindowsStart(): bool uses files, shell {
+  const prefix = flagRegistry.flagEnv("MERCURY_SHELL_PREFIX")
+  return files.system() == "windows" && (prefix == null || prefix == "")
+}
+
+function ownProgram(config: mcpServerRecords.ServerConfig): string | null uses files, shell {
+  if (!plainWindowsStart()) {
+    return null
+  }
+  const program = programs.resolveProgramInPath(config.command, childPath(config), "windows")
+  return program != null && regex.test(STARTS_ITSELF, program) ? program : null
+}
+
+function uncarried(config: mcpServerRecords.ServerConfig): string | null uses files, shell {
+  if (!plainWindowsStart()) {
+    return null
+  }
+  for (const word of [config.command, ...config.args]) {
+    if (windowsBatchLine.cmdLineOf([word]) == null) {
+      return word
+    }
+  }
+  return null
 }
 
 function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadline: clock.Awake) uses files, network, shell, clock, random, screen fails Failed {
@@ -442,7 +466,25 @@ function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadlin
   let fields: Map<string, json.Value> = new Map()
   fields.set("op", jsonvalue.text("start"))
   fields.set("server", jsonvalue.text(name))
-  fields.set("line", jsonvalue.text(stdioLine(config)))
+  const env = config.env
+  if (env != null && files.system() == "windows") {
+    let vars: Map<string, json.Value> = new Map()
+    for (const [key, value] of env) {
+      vars.set(key, jsonvalue.text(value))
+    }
+    fields.set("env", { kind: "map", map: vars })
+  }
+  const program = ownProgram(config)
+  if (program != null) {
+    fields.set("argv", { kind: "list", list: [program, ...config.args].map(word => jsonvalue.text(word)) })
+    fields.set("cwd", jsonvalue.text(filesCwd.getOriginalCwd()))
+  } else {
+    const word = uncarried(config)
+    if (word != null) {
+      fail Failed { message: mcpUtils.wordNotCarried(config.command, word) }
+    }
+    fields.set("line", jsonvalue.text(stdioLine(config)))
+  }
   fields.set("max", { kind: "int", int: mcpLimits.mcpStdioMaxMessageBytes() })
   const reply = actorCall(fields, name, deadline, null)
   const error = wirecore.text(wirecore.parse(reply ?? "{}"), "error")
