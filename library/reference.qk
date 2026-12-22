@@ -14,6 +14,10 @@ type Answer = { namers: string[], given: int[] }
 
 type Dot = { left: string, right: string, end: int }
 
+type Form = { name: string, line: int, names: string[], texts: string[] }
+
+type Made = { stops: string, code: int, out: string }
+
 const PAGES = ["LANGUAGE.md", "LIBRARY.md", "MEMORY.md"]
 const WINDOW = 8
 const PROGRAMS = ["quick", "quickls", "quicksilver", "mercury"]
@@ -27,13 +31,33 @@ const ANSWER_MS = 60000
 const MARK = "@"
 const STOP = 70
 const STOPS = 16
+const FORMS = "library/seedforms.txt"
+const BENCH = ".mercury/seed/forms"
+const PATIENCE = 30000
 
 function report(host: schema.Target): int uses files, screen, clock, shell fails NotFound | Denied {
+  for (const line of paged(host)) {
+    screen.print(line)
+  }
+  let found: string[] = []
+  try {
+    seeded(host, found)
+  } catch (e) {
+    found.push(`the report leaves the seed's rows out: ${e}`)
+  }
+  for (const line of found) {
+    screen.print(line)
+  }
+  return 0
+}
+
+function paged(host: schema.Target): string[] uses files, screen, clock, shell fails NotFound | Denied {
   let left: string[] = []
   let stops: string[] = []
   for (let turn = 0; turn <= STOPS; turn += 1) {
     const done = shell.run([shell.program(), "reference", "once"].concat(left.length > 0 ? [left.join(",")] : []), { env: shell.environ() }) catch {
-      return once(host, [], false)
+      once(host, [], false)
+      return []
     }
     let lines: string[] = []
     let last: string[] = []
@@ -46,18 +70,12 @@ function report(host: schema.Target): int uses files, screen, clock, shell fails
     }
     const span = done.code == STOP && last.length == 3 && !left.includes(last[0]) && turn < STOPS
     if (!span) {
-      for (const line of stops.concat(lines)) {
-        screen.print(line)
-      }
-      if (done.code != 0) {
-        screen.print(`./build reference stopped before its end: ${done.stderr.trim()}`)
-      }
-      return 0
+      return stops.concat(lines).concat(done.code != 0 ? [`./build reference stopped before its end: ${done.stderr.trim()}`] : [])
     }
     left.push(last[0])
     stops.push(`${last[1]}: the compiler stops on this span, and the report leaves it out: ${done.stderr.trim()}: ${last[2]}`)
   }
-  return 0
+  return stops
 }
 
 function once(host: schema.Target, left: string[], watched: bool): int uses files, screen, clock, shell fails NotFound | Denied {
@@ -125,11 +143,116 @@ function absent(path: string, part: string): string {
 function edited(host: schema.Target): string[] uses files, shell, clock {
   try {
     return editor(host)
-  } catch (e: NotFound) {
-    return [absent(e.path, "the editor's rows")]
-  } catch (e: Denied) {
-    return [absent(e.path, "the editor's rows")]
+  } catch (e) {
+    return [`the report leaves the editor's rows out: ${e}`]
   }
+}
+
+function seeded(host: schema.Target, mut found: string[]) uses files, shell fails NotFound | Denied {
+  const end = host.system == "windows" ? ".exe" : ""
+  const climbed = shell.run(host.system == "windows" ? "seed\\build.cmd" : "sh seed/build", { env: shell.environ() })
+  if (climbed.code != 0) {
+    found.push(`seed/build: the seed does not build the compiler: ${last(climbed.stderr)}`)
+    return
+  }
+  builder.folders(BENCH)
+  const tools = mercurySources.compiler()
+  const stage = shell.run([builder.local(host, `.mercury/seed/compiler${end}`), "--one-system", `${BENCH}/seed${end}`].concat(tools), { env: shell.environ() })
+  const whole = shell.run([builder.local(host, `.mercury/seed/quick${end}`), "--fresh", "--one-system", `${BENCH}/full${end}`].concat(tools), { env: shell.environ() })
+  if (stage.code != whole.code || stage.stdout != whole.stdout || stage.stderr != whole.stderr) {
+    found.push(`compiler/: the compiler that the seed makes ends with code ${stage.code} and says ${json.stringify(last(stage.stderr))}, and the full compiler ends with code ${whole.code} and says ${json.stringify(last(whole.stderr))}`)
+  } else if (stage.code == 0) {
+    const at = apart(files.read(`${BENCH}/seed${end}`), files.read(`${BENCH}/full${end}`))
+    if (at >= 0) {
+      found.push(`compiler/: the compiler that the seed makes and the full compiler make different programs from compiler/: the first different byte is byte ${at}`)
+    }
+  }
+  const core = builder.local(host, `../core${end}`)
+  const quick = builder.local(host, `../quick${end}`)
+  for (const form of forms(files.read(FORMS))) {
+    for (let i = 0; i < form.names.length; i += 1) {
+      files.write(`${BENCH}/${form.names[i]}`, form.texts[i])
+    }
+    const small = shell.run([core].concat(form.names), { cwd: BENCH, env: shell.environ() })
+    if (small.code == 0) {
+      files.write(`${BENCH}/seed${end}`, small.stdout)
+      files.chmod(`${BENCH}/seed${end}`, 0o755)
+    }
+    const full = shell.run([quick, `full${end}`].concat(form.names), { cwd: BENCH, env: shell.environ() })
+    const line = differs(made(host, small, `seed${end}`), made(host, full, `full${end}`))
+    if (line != "") {
+      found.push(`${FORMS}:${form.line}: ${form.name}: ${line}`)
+    }
+  }
+}
+
+function forms(text: string): Form[] {
+  let out: Form[] = []
+  const lines = text.split("\n")
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i].startsWith("== ")) {
+      out.push({ name: lines[i].slice(3), line: i + 1, names: ["main.qk"], texts: [""] })
+    } else if (lines[i].startsWith("-- ") && out.length > 0) {
+      out[out.length - 1].names.push(lines[i].slice(3))
+      out[out.length - 1].texts.push("")
+    } else if (out.length > 0) {
+      const at = out[out.length - 1].texts.length - 1
+      out[out.length - 1].texts[at] += lines[i] + "\n"
+    }
+  }
+  return out
+}
+
+function made(host: schema.Target, built: shell.Output, program: string): Made uses shell {
+  if (built.code != 0) {
+    return { stops: built.stderr.split("\n")[0], code: 0, out: "" }
+  }
+  const ran = shell.run([builder.local(host, `./${program}`), "one", "two"], { cwd: BENCH, timeout: PATIENCE, env: shell.environ() })
+  return { stops: "", code: ran.timedOut ? -1 : ran.code, out: ran.stdout }
+}
+
+function differs(small: Made, full: Made): string {
+  if (small.stops != "" && full.stops != "") {
+    return ""
+  }
+  if (small.stops != "") {
+    return `the seed does not read this program (${small.stops}), and the program of the full compiler ${gives(full, 0)}`
+  }
+  if (full.stops != "") {
+    return `the full compiler refuses this program (${full.stops}), and the program that the seed makes ${gives(small, 0)}`
+  }
+  if (small.code == full.code && small.out == full.out) {
+    return ""
+  }
+  const at = apart(small.out, full.out)
+  const from = at > 40 ? at - 40 : 0
+  return `the program that the seed makes ${gives(small, from)}, and the program of the full compiler ${gives(full, from)}`
+}
+
+function apart(a: string, b: string): int {
+  if (a == b) {
+    return -1
+  }
+  const least = a.length < b.length ? a.length : b.length
+  for (let i = 0; i < least; i += 1) {
+    if (a.charCodeAt(i) != b.charCodeAt(i)) {
+      return i
+    }
+  }
+  return least
+}
+
+function gives(ran: Made, from: int): string {
+  const printed = ran.out == "" ? "prints nothing" : `prints ${json.stringify(ran.out.slice(from, from + 80))}`
+  if (ran.code == -1) {
+    return `${printed} and does not end`
+  }
+  return ran.code == 0 ? printed : `${printed} and ends with code ${ran.code}`
+}
+
+function last(text: string): string {
+  const rows = text.trim().split("\n")
+  return rows[rows.length - 1]
 }
 
 function marked(span: Span, at: int, left: string[] | null): bool uses screen {
