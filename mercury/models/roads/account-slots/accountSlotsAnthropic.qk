@@ -6,9 +6,9 @@ door function managedKey(): string | null uses secrets, files, shell {
   }
 }
 
-door function environmentKey(): string | null uses secrets {
+door function environmentKey(): string | null uses files, shell, secrets {
   try {
-    return secrets.env("ANTHROPIC_API_KEY")
+    return credentialsAuth.environmentApiKey()
   } catch {
     return null
   }

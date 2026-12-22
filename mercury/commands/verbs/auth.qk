@@ -298,7 +298,7 @@ function statusAction(operands: string[], given: Map<string, string[]>): int use
   }
   const asJson = commandLine.on(given, "json") || !screen.isTerminal()
   const providers = modelRegistry.buildProviderSnapshot()
-  const envApiKey = (shell.env("ANTHROPIC_API_KEY") ?? "") != ""
+  const envApiKey = credentialsAuth.environmentApiKey() != null
   const anthropicSlot = accountSlots.activeSlot("anthropic")
   const loggedIn = anthropicSlot != null || envApiKey
   const model = engineModel.getEngineModel()

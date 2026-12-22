@@ -23,14 +23,14 @@ door function held(): Held uses secrets, files, shell {
   let found: Held = { claude: false, anthropicKey: "", chatgpt: false, openaiKey: "", openrouterKey: "", geminiKey: "", moonshotKey: "", huggingfaceKey: "", tails: new Map() }
   try {
     found.claude = secureStorage.get(oauthLifecycle.REFRESH) != null
-    found.anthropicKey = secrets.env("ANTHROPIC_API_KEY") != null ? "ANTHROPIC_API_KEY" : secureStorage.get("anthropic") != null ? "/login managed key" : ""
+    found.anthropicKey = credentialsAuth.environmentApiKey() != null ? "ANTHROPIC_API_KEY" : secureStorage.get("anthropic") != null ? "/login managed key" : ""
     found.chatgpt = secureStorage.get(openaiAccounts.REFRESH) != null
     found.openaiKey = secrets.env("OPENAI_API_KEY") != null ? "env" : secureStorage.get("openai") != null ? "stored" : ""
     found.openrouterKey = secrets.env("OPENROUTER_API_KEY") != null ? "env" : secureStorage.get("openrouter") != null ? "stored" : ""
     found.geminiKey = secrets.env("GOOGLE_API_KEY") != null ? "env-google" : secrets.env("GEMINI_API_KEY") != null ? "env-gemini" : secureStorage.get("gemini") != null ? "stored" : ""
     found.moonshotKey = secrets.env("MOONSHOT_API_KEY") != null ? "env" : secureStorage.get("moonshot-global") != null || secureStorage.get("moonshot-kimi-ai") != null || secureStorage.get("moonshot-kimi-com") != null ? "stored" : ""
     found.huggingfaceKey = secrets.env("HF_TOKEN") != null ? "env" : secureStorage.get("huggingface") != null ? "stored" : ""
-    found.tails.set("anthropic", credentialIdentity.maskedKeyTail(secrets.env("ANTHROPIC_API_KEY") ?? secureStorage.get("anthropic")))
+    found.tails.set("anthropic", credentialIdentity.maskedKeyTail(credentialsAuth.environmentApiKey() ?? secureStorage.get("anthropic")))
     found.tails.set("openai", credentialIdentity.maskedKeyTail(secrets.env("OPENAI_API_KEY") ?? secureStorage.get("openai")))
     found.tails.set("openrouter", credentialIdentity.maskedKeyTail(secrets.env("OPENROUTER_API_KEY") ?? secureStorage.get("openrouter")))
     found.tails.set("gemini", credentialIdentity.maskedKeyTail(secrets.env("GOOGLE_API_KEY") ?? secrets.env("GEMINI_API_KEY") ?? secureStorage.get("gemini")))

@@ -203,7 +203,7 @@ function requestIdOf(fault: dialog.Fault): string {
 }
 
 door function wireCredentialSource(): string uses secrets, files, shell {
-  return secrets.env("ANTHROPIC_API_KEY") != null ? "ANTHROPIC_API_KEY" : oauthLifecycle.subscribed() ? "managed" : providerUsability.anthropicKeyPresent() ? "managed" : "none"
+  return credentialsAuth.environmentApiKey() != null ? "ANTHROPIC_API_KEY" : oauthLifecycle.subscribed() ? "managed" : providerUsability.anthropicKeyPresent() ? "managed" : "none"
 }
 
 function invalidCredentialWords(source: string): string {

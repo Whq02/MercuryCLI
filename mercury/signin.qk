@@ -31,9 +31,9 @@ door function preferred(id: string): bool {
   return selected == id
 }
 
-door function environmentKeyed(id: string): bool uses secrets {
+door function environmentKeyed(id: string): bool uses files, shell, secrets {
   try {
-    return modelaccess.variables(id).some(name => (secrets.env(name) ?? "").trim() != "")
+    return id == "anthropic" ? credentialsAuth.environmentApiKey() != null : modelaccess.variables(id).some(name => (secrets.env(name) ?? "").trim() != "")
   } catch {
     return false
   }

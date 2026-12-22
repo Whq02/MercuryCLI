@@ -39,8 +39,8 @@ door function anthropicManagedKeyPresent(): bool uses secrets, files, shell {
   }
 }
 
-door function anthropicEnvCredential(): string | null uses secrets {
-  return secrets.env("ANTHROPIC_API_KEY") != null ? "ANTHROPIC_API_KEY" : null
+door function anthropicEnvCredential(): string | null uses files, shell, secrets {
+  return credentialsAuth.environmentApiKey() != null ? "ANTHROPIC_API_KEY" : null
 }
 
 door function openaiKeySource(): string | null uses secrets, files, shell {

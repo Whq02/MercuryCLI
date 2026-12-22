@@ -61,7 +61,7 @@ function slotCredential(family: string): Credential {
 
 door function anthropicKeyPresent(): bool uses secrets, files, shell {
   try {
-    return secrets.env("ANTHROPIC_API_KEY") != null || secureStorage.get("anthropic") != null
+    return credentialsAuth.environmentApiKey() != null || secureStorage.get("anthropic") != null
   } catch {
     return false
   }

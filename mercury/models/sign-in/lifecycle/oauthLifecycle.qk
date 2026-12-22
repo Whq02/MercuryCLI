@@ -68,7 +68,7 @@ door function envToken(): string | null uses secrets {
 
 door function subscribed(): bool uses files, shell, secrets {
   try {
-    return (secrets.env("ANTHROPIC_API_KEY") == null || !credentialsAuth.environmentApiKeyHonoured()) && (envToken() != null || secureStorage.get(ACCESS) != null) && !(preferred() && secureStorage.get("anthropic") != null)
+    return !credentialsAuth.environmentApiKeyHonoured() && (envToken() != null || secureStorage.get(ACCESS) != null) && !(preferred() && secureStorage.get("anthropic") != null)
   } catch {
     return false
   }
