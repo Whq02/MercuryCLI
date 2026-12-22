@@ -20,7 +20,7 @@ const UTF16_LITTLE = "\xff\xfe"
 const UTF16_BIG = "\xfe\xff"
 const EVERY = 1152921504606846976
 
-type RipgrepAnswer = { lines: string[], complete: bool, reason: string | null, modelReason?: string, documents?: string[] }
+type RipgrepAnswer = { lines: string[], complete: bool, reason: string | null, modelReason?: string, documents?: string[], refused?: bool }
 
 function timeoutSeconds(): int uses files {
   return platform.getPlatform() == "wsl" ? WSL_TIMEOUT_S : DEFAULT_TIMEOUT_S
@@ -56,7 +56,8 @@ type Sieve = { opts: Options, kinds: glob.Pattern[], global: ignore.Rules | null
 type Run = {
   opts: Options, out: string[], bytes: int, cap: int, deadline: clock.Awake | null, stopped: string, seat: string, sep: string,
   global: ignore.Rules | null, kinds: glob.Pattern[], seen: int, searched: int, most: int,
-  groups: string[][], counts: Map<string, int[]>, documentKinds: string[], documents: string[], prior: bool
+  groups: string[][], counts: Map<string, int[]>, documentKinds: string[], documents: string[], prior: bool,
+  refusals: int, refused: string
 }
 
 type Stream = { line: int, at: int, last: int, next: int, until: int, found: int, done: bool }
@@ -67,14 +68,14 @@ type Share = { paths: string[], warm: bool, alone: bool }
 
 type Row = { at: int, end: int, large: bool }
 
-type Found = { lines: string[], rows: Row[], counts: Map<string, int[]>, searched: int, stopped: string, re: regexscan.Scanner | null }
+type Found = { lines: string[], rows: Row[], counts: Map<string, int[]>, searched: int, stopped: string, re: regexscan.Scanner | null, refusals: int, refused: string }
 
 type Page = { most: int, perFile: int, readable: (lines: string[]) => string[] uses files, shell, still: (path: string) => bool }
 
 type Tally = { told: int, lines: int, files: Map<string, int> }
 
 function start(seat: string, deadline: clock.Awake, cap: int): Run uses files {
-  return { opts: blank(), out: [], bytes: 0, cap, deadline, stopped: "", seat, sep: files.system() == "windows" ? "\\" : "/", global: null, kinds: [], seen: 0, searched: 0, most: EVERY, groups: [], counts: new Map(), documentKinds: [], documents: [], prior: false }
+  return { opts: blank(), out: [], bytes: 0, cap, deadline, stopped: "", seat, sep: files.system() == "windows" ? "\\" : "/", global: null, kinds: [], seen: 0, searched: 0, most: EVERY, groups: [], counts: new Map(), documentKinds: [], documents: [], prior: false, refusals: 0, refused: "" }
 }
 
 type GroupScan = { counts: Map<string, int[]>, searched: int, lines: string[], stopped: string }
@@ -142,7 +143,7 @@ function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: str
   }
   const lines = splitOutput(run.out)
   if (run.stopped == "") {
-    return { lines, complete: true, reason: null, documents: run.documents }
+    return run.refusals == 0 ? { lines, complete: true, reason: null, documents: run.documents } : { lines, complete: false, reason: searchResultText.filesNotRead(run.refusals, run.refused), modelReason: searchResultText.filesNotRead(run.refusals, run.refused, true), documents: run.documents, refused: true }
   }
   if (run.stopped == "abort" && lines.length == 0) {
     fail RipgrepAbortError { message: grepResultWords.SEARCH_INTERRUPTED.today, modelMessage: grepResultWords.SEARCH_INTERRUPTED.text }
@@ -632,7 +633,7 @@ function enter(mut run: Run, mut stack: Frame[], mut ahead: Ahead, path: string)
   stack.push({ folder, at: 0 })
 }
 
-function fill(run: Run, mut ahead: Ahead) uses files {
+function fill(mut run: Run, mut ahead: Ahead) uses files {
   const most = ahead.ready.size < AHEAD ? LISTED : FEW
   let part: Folder[] = []
   while (part.length < most) {
@@ -644,7 +645,7 @@ function fill(run: Run, mut ahead: Ahead) uses files {
   }
   const listings = files.lists(part.map(folder => folder.path).join("\0"))
   for (let i = 0; i < part.length; i += 1) {
-    part[i].entries = listings[i].read ? listings[i].entries : alone(part[i].path)
+    part[i].entries = listings[i].read ? listings[i].entries : alone(run, part[i].path)
     if (run.opts.follow) {
       part[i].above.push(part[i].path)
       follow(run.sep, part[i])
@@ -672,11 +673,20 @@ function fill(run: Run, mut ahead: Ahead) uses files {
   }
 }
 
-function alone(path: string): files.Entry[] uses files {
+function alone(mut run: Run, path: string): files.Entry[] uses files {
   try {
     return files.listUnsorted(path)
-  } catch (e: NotFound | Denied) {
-    return []
+  } catch (e: NotFound) {
+  } catch (e: Denied) {
+    refuse(run, 1, path)
+  }
+  return []
+}
+
+function refuse(mut run: Run, count: int, path: string) {
+  run.refusals += count
+  if (run.refused == "") {
+    run.refused = path
   }
 }
 
@@ -1020,6 +1030,7 @@ function spread(mut run: Run, mut re: regexscan.Scanner, needs: string, pending:
         const end = rest[taken].lines.length
         told(run, rest[taken], shares[s].paths[row.at], 0, end)
         run.searched += rest[taken].searched
+        refuse(run, rest[taken].refusals, rest[taken].refused)
         halted(run, rest[taken].stopped)
         taken += 1
       } else {
@@ -1028,6 +1039,7 @@ function spread(mut run: Run, mut re: regexscan.Scanner, needs: string, pending:
       from = row.end
     }
     run.searched += found[s].searched
+    refuse(run, found[s].refusals, found[s].refused)
     halted(run, found[s].stopped)
   }
 }
@@ -1052,7 +1064,7 @@ function halted(mut run: Run, why: string) {
 }
 
 function sweep(scan: Scan, part: Share): Found uses files, clock {
-  let run: Run = { opts: scan.opts, out: [], bytes: 0, cap: scan.room, deadline: scan.deadline, stopped: "", seat: "", sep: "", global: null, kinds: [], seen: 0, searched: 0, most: scan.most, groups: scan.groups, counts: new Map(), documentKinds: [], documents: [], prior: true }
+  let run: Run = { opts: scan.opts, out: [], bytes: 0, cap: scan.room, deadline: scan.deadline, stopped: "", seat: "", sep: "", global: null, kinds: [], seen: 0, searched: 0, most: scan.most, groups: scan.groups, counts: new Map(), documentKinds: [], documents: [], prior: true, refusals: 0, refused: "" }
   let re = scan.re
   let rows: Row[] = []
   let parts: files.Part[] = []
@@ -1068,7 +1080,7 @@ function sweep(scan: Scan, part: Share): Found uses files, clock {
     } else if (read && parts[k].text.length < SMALL) {
       settled(run, re, part.paths[k], parts[k].text, false)
     } else {
-      const head = headed(part.paths[k])
+      const head = headed(run, part.paths[k])
       if (head != null && head.length >= PIECE && !part.alone) {
         rows.push({ at: k, end: run.out.length, large: true })
       } else if (head != null) {
@@ -1079,19 +1091,21 @@ function sweep(scan: Scan, part: Share): Found uses files, clock {
       rows.push({ at: k, end: run.out.length, large: false })
     }
   }
-  return { lines: run.out, rows, counts: run.counts, searched: run.searched, stopped: run.stopped, re: part.warm ? re : null }
+  return { lines: run.out, rows, counts: run.counts, searched: run.searched, stopped: run.stopped, re: part.warm ? re : null, refusals: run.refusals, refused: run.refused }
 }
 
-function headed(path: string): string | null uses files {
+function headed(mut run: Run, path: string): string | null uses files {
   try {
     return files.part(path, 0, PIECE)
-  } catch (e: NotFound | Denied) {
-    return null
+  } catch (e: NotFound) {
+  } catch (e: Denied) {
+    refuse(run, 1, path)
   }
+  return null
 }
 
 function file(mut run: Run, mut re: regexscan.Scanner, path: string, explicit: bool) uses files, clock {
-  const head = headed(path)
+  const head = headed(run, path)
   if (head == null) {
     return
   }

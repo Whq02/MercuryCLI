@@ -23,6 +23,8 @@ function documentsSkipped(skipped: int, model?: bool): string { return resultTex
 
 function envWithheld(named: string[], model?: bool): string { return resultText.render(grepResultWords.ENV_WITHHELD, [["names", named.join(", ")]], model) }
 
+function filesNotRead(count: int, path: string, model?: bool): string { return resultText.render(grepResultWords.FILES_NOT_READ, [["count", `${count}`], ["unit", prompts.plural(count, "file or folder", "files or folders")], ["path", path]], model) }
+
 function incompleteSearch(reason: string, model?: bool): string { return resultText.render(grepResultWords.INCOMPLETE_SEARCH, [["reason", reason]], model) }
 
 function matchedWithPcre2(construct: string, model?: bool): string { return resultText.render(grepResultWords.MATCHED_WITH_PCRE2, [["construct", construct]], model) }

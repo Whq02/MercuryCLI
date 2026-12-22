@@ -44,6 +44,8 @@ const ENV_WITHHELD: resultText.Pair = { today: "Withheld: {names} — Mercury as
 
 const INCOMPLETE_SEARCH: resultText.Pair = { today: "(INCOMPLETE SEARCH — {reason})", text: "(INCOMPLETE SEARCH — {reason})" }
 
+const FILES_NOT_READ: resultText.Pair = { today: "{count} {unit} could not be read, the first: {path}", text: "{count} {unit} not read. First: {path}" }
+
 const MATCHED_WITH_PCRE2: resultText.Pair = { today: "matched with PCRE2: the pattern uses {construct}", text: "PCRE2 matched because the pattern uses {construct}" }
 
 const NO_PCRE2: resultText.Pair = { today: "{diagnostic} — this ripgrep build has no PCRE2, so {construct} cannot run: ", text: "{diagnostic}. This ripgrep build has no PCRE2. It cannot run {construct}: " }

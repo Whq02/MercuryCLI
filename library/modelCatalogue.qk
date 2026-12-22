@@ -269,6 +269,7 @@ const RESULTS: [string, int][] = [
   ["grepResult.DOCUMENTS_COVERED", 96],
   ["grepResult.DOCUMENTS_SKIPPED", 57],
   ["grepResult.ENV_WITHHELD", 114],
+  ["grepResult.FILES_NOT_READ", 38],
   ["grepResult.INCOMPLETE_SEARCH", 32],
   ["grepResult.MATCHED_WITH_PCRE2", 50],
   ["grepResult.NO_PCRE2", 74],

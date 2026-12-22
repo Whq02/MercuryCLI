@@ -124,7 +124,7 @@ function searchDocuments(walked: ripgrep.RipgrepAnswer, root: string, args: stri
     return { lines: [], paths: [], note: "", engine: "" }
   }
   const listed = directory ? walked.documents ?? [] : [root]
-  const complete = !directory || walked.complete
+  const complete = !directory || walked.complete || walked.refused == true
   const candidates = discover(listed, root, directory, rules).filter(path => documentText.isSearchableDocument(path)).sorted()
   const search = textArgs(args, pattern)
   let lines: string[] = []

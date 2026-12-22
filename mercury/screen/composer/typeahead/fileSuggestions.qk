@@ -338,7 +338,7 @@ function walkFiles(windows: bool): string[] uses files, shell, clock {
   const found = ripgrep.ripGrepAnswer(args, ".", WALK_TIMEOUT_MS, "", [], null, null, WALK_MAX_BUFFER) catch {
     return []
   }
-  return found.complete ? found.lines.map(line => canonicalizeSuggestionPath(line.slice(2), windows)) : []
+  return found.complete || found.refused == true ? found.lines.map(line => canonicalizeSuggestionPath(line.slice(2), windows)) : []
 }
 
 function repositoryTop(): string | null uses files, shell {
