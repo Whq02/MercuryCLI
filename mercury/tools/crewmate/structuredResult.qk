@@ -25,10 +25,6 @@ type Facts = { data: json.Value, error: string, mode: string, source: string, re
 
 type Outcome = { outcome: string, summary: string, findings: string[], unresolved: string[], checks: string[], recommendedNextAction: string }
 
-function repairText(text: string): bool {
-  return text.startsWith(`${TOOL} repair`)
-}
-
 function wordsOf(turn: dialog.Turn): string {
   let out: string[] = []
   for (const part of turn.parts) {
@@ -40,20 +36,15 @@ function wordsOf(turn: dialog.Turn): string {
 }
 
 function isRepairRow(turn: dialog.Turn): bool {
-  return turn.role == "user" && repairText(wordsOf(turn))
+  return turn.role == "user" && wordsOf(turn).startsWith(`${TOOL} repair`)
+}
+
+function mercuryRow(turn: dialog.Turn): bool {
+  return turn.role == "user" && turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && part.meta == true && part.attachment != "queued_command")
 }
 
 function sendsOn(turn: dialog.Turn): bool {
-  if (turn.role != "user") {
-    return false
-  }
-  for (const part of turn.parts) {
-    if (part.kind == "result") {
-      return false
-    }
-  }
-  const words = wordsOf(turn).trim()
-  return words != "" && !repairText(words)
+  return turn.role == "user" && !mercuryRow(turn) && !turn.parts.some(part => part.kind == "result") && wordsOf(turn).trim() != ""
 }
 
 function stretchOf(history: dialog.Turn[]): dialog.Turn[] {
@@ -158,7 +149,7 @@ function endedOnAReply(history: dialog.Turn[]): bool {
     if (history[i].role == "assistant") {
       return !calls(history[i])
     }
-    if (history[i].role == "user" && !recordOnly(history[i])) {
+    if (history[i].role == "user" && !mercuryRow(history[i])) {
       return false
     }
   }
@@ -204,10 +195,6 @@ function yieldAsk(history: dialog.Turn[]): "forced" | "given up" | "over" {
     }
   }
   return refused < FORCED_REFUSALS ? "forced" : "given up"
-}
-
-function recordOnly(turn: dialog.Turn): bool {
-  return turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && part.attachment != null)
 }
 
 function repairOwed(history: dialog.Turn[], contract: structuredOutputContract.StructuredContract, parked: bool): Yield | null {
@@ -284,16 +271,36 @@ function outcomeOf(data: json.Value): Outcome | null {
   return parsed
 }
 
+function asksToGoOn(turn: dialog.Turn): bool {
+  return turn.parts.some(part => part.kind == "text" && (part.text == providerResultWords.OUTPUT_LIMIT_RECOVERY_TEXT.today || apiErrorRows.isStreamFaultRecoveryNudgeText(part.text)))
+}
+
+function lastReply(turns: dialog.Turn[]): string[] {
+  let said: string[] = []
+  let begun = false
+  let goesOn = false
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    if (turns[i].role == "assistant") {
+      if (begun && !goesOn) {
+        break
+      }
+      said = texts(turns[i]).concat(said)
+      begun = true
+      goesOn = false
+    } else if (begun) {
+      if (!mercuryRow(turns[i])) {
+        break
+      }
+      goesOn = goesOn || asksToGoOn(turns[i])
+    }
+  }
+  return said
+}
+
 function reportOf(history: dialog.Turn[], completed: bool): string {
   const turns = stretchOf(history)
   const own = withoutRepairTurns(turns)
-  let last: string[] = []
-  for (let i = own.length - 1; i >= 0; i -= 1) {
-    if (own[i].role == "assistant") {
-      last = texts(own[i])
-      break
-    }
-  }
+  const last = lastReply(own)
   if (last.length > 0) {
     return last.join("\n")
   }
