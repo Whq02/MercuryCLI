@@ -195,6 +195,9 @@ function fetchGeminiLiveModels(kind: "api-key" | "oauth", secret: string): Fetch
       break
     }
   }
+  if (models.length == 0) {
+    return { models: [], error: "gemini models endpoint listed no model", status: 0, said: "" }
+  }
   return { models, error: "", status: 0, said: "" }
 }
 

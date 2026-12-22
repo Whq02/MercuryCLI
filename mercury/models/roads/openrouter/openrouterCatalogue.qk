@@ -150,7 +150,10 @@ function fetchOpenrouterLiveModels(baseUrl: string, key: string): Fetched uses s
   if (url != "") {
     incomplete = `catalogue pagination stopped at the ${OPENROUTER_MAX_PAGES}-page bound with pages remaining`
   }
-  if (models.length > 0 && !models.some(model => clean(model.id))) {
+  if (models.length == 0) {
+    return { models: [], incomplete: "", error: "OpenRouter models endpoint listed no model" }
+  }
+  if (!models.some(model => clean(model.id))) {
     return { models: [], incomplete: "", error: `the models endpoint answered a non-catalogue view (0/${models.length} listed ids are dispatchable) \u{2014} a compatibility surface, not the live catalogue` }
   }
   return { models, incomplete, error: "" }
