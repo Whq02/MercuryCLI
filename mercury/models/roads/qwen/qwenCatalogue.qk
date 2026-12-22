@@ -189,6 +189,9 @@ function credentialed(): bool uses files, shell, secrets {
 function refreshQwenCatalogue(force: bool, now: int): Snapshot | null uses files, shell, network, clock, random, screen, secrets {
   const key = qwenAccounts.resolveQwenApiKey()
   const identity = identityOf()
+  if (getCachedQwenCatalogue() == null) {
+    taken()
+  }
   const cached = getCachedQwenCatalogue()
   if (key == null || !catalogueGate.catalogueTrafficVerdict("qwen").allowed) {
     return cached
@@ -230,6 +233,9 @@ function refreshQwenCatalogue(force: bool, now: int): Snapshot | null uses files
   }
   if (refused) {
     snapshot.refused = true
+  }
+  if (snapshot.lastError == null && snapshot.models.length == 0 && cached != null && cached.models.length > 0) {
+    snapshot = { ...snapshot, models: cached.models, otherLines: cached.otherLines, fetchedAtMs: cached.fetchedAtMs, lastAttemptAtMs: now, lastError: `${snapshot.endpointLabel ?? "Qwen"} models endpoint listed no model` }
   }
   keep(snapshot)
   if (snapshot.lastError == null) {
