@@ -4,6 +4,7 @@ const ACCEPT_BEAT_MS = 100
 const REST_BEAT_MS = 1000
 const HOME_BEAT_MS = 1000
 const ANSWERS_OUT_MS = 250
+const STOP_WAIT_MS = 12000
 
 type LiveWorkers = { live: int, liveSessions: int }
 
@@ -63,7 +64,7 @@ function daemonStopCmd(): int uses files, shell, screen, network, clock, random 
     screen.error(hostedCaller.hostedCallerRefusalLine("stop"))
     return 1
   }
-  const stopped = stopDaemons.stopEveryDaemon(12000)
+  const stopped = stopDaemons.stopEveryDaemon(STOP_WAIT_MS)
   const reply = stopped.reply
   let code = 0
   for (const line of stopped.stayed) {
@@ -78,7 +79,14 @@ function daemonStopCmd(): int uses files, shell, screen, network, clock, random 
     screen.error(`[daemon] stop failed: ${reply.code} ${reply.error}`)
     return code
   }
-  const stale = controlSocket.readDaemonState()
+  let stale = controlSocket.readDaemonState()
+  if (stale != null && stale.state == "stopping") {
+    const until = clock.mark() + STOP_WAIT_MS
+    while (shell.alive(stale.pid) && clock.mark() < until) {
+      clock.sleep(50)
+    }
+    stale = controlSocket.readDaemonState()
+  }
   if (stale != null && !shell.alive(stale.pid)) {
     controlSocket.clearDeadDaemonRecords()
     screen.error(`[daemon] no running daemon to stop \u{2014} swept the stale record of pid ${stale.pid} (control socket unreachable, process gone)`)
