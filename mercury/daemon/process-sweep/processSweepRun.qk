@@ -1,4 +1,5 @@
 const COCKPIT_HEARTBEAT_MS = 20000
+const COCKPIT_CENSUS_WAIT_MS = 60000
 const COCKPIT_HEARTBEAT_ALLOWANCE_MS = 90000
 const REGISTRATION_SCHEMA = 1
 const REGISTRATION_NAME = regex.compile("^cockpit-\\d+-[0-9a-f-]+\\.json$", "")
@@ -596,16 +597,24 @@ function cockpitBeats(registers: bool): int uses files, shell, screen, network, 
   if (registers) {
     holdCockpit(registerCockpit(null))
   }
-  const census = recordProcessCensusAtBoot(true)
-  debugLog.logForDebugging(`process census at boot: ${census.entries.length} Mercury process(es) read, ${census.entries.filter(entry => entry.classification == "stale").length} stale \u{2014} nothing ended at boot`, "debug")
-  while (registers) {
+  let waited = 0
+  while (registers || waited < COCKPIT_CENSUS_WAIT_MS) {
     clock.sleep(COCKPIT_HEARTBEAT_MS)
-    const next = beatCockpitRegistration(heldCockpit())
-    if (!holdCockpit(next)) {
-      if (next != null) {
-        clearCockpit(next)
+    if (registers) {
+      const next = beatCockpitRegistration(heldCockpit())
+      if (!holdCockpit(next)) {
+        if (next != null) {
+          clearCockpit(next)
+        }
+        return 0
       }
-      return 0
+    }
+    if (waited < COCKPIT_CENSUS_WAIT_MS) {
+      waited += COCKPIT_HEARTBEAT_MS
+      if (waited >= COCKPIT_CENSUS_WAIT_MS) {
+        const census = recordProcessCensusAtBoot(true)
+        debugLog.logForDebugging(`process census one minute after the start of the window: ${census.entries.length} Mercury process(es) read, ${census.entries.filter(entry => entry.classification == "stale").length} stale \u{2014} nothing ended`, "debug")
+      }
     }
   }
   return 0
