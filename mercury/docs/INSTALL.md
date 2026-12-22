@@ -92,6 +92,8 @@ A window that is open during an update continues with its old version. To move o
 
 This is the same if you installed 1.1 with the install script, the PowerShell script, npm or Homebrew.
 
+If you installed 1.1 with Homebrew, `brew upgrade` installs Mercury 2.0. It does not ask first.
+
 The first start of 2.0 copies from 1.1 your settings, sign-ins, chats, memory, skills, `MERCURY.md`, key bindings and phone connections. It does not change the folder of 1.1, `~/.mercury`. [Compatibility](COMPATIBILITY.md) lists what moves to 2.0.
 
 To open a chat of 1.1, go to its project folder and type `mercury -r`. [Sessions](SESSIONS.md#open-an-earlier-chat) tells more.
@@ -113,6 +115,15 @@ The folder of 1.1 stays on your computer. To use 1.1 again:
 3. Start `mercury`. When it asks `Move to the new Mercury?`, select `No`.
 
 Your 1.1 sign-ins, settings and chats are still there. Chats that you made in 2.0 stay in 2.0. `mercury update` moves you to 2.0 again. `mercury update --rollback` in 2.0 does not go back to 1.1.
+
+If `brew upgrade` installed Mercury 2.0, version 1.1.11 is not on your computer, and the Homebrew line in the table does not go back to 1.1. To see the version that Homebrew installed, run `brew list --versions mercury`. If it shows 2.0 or later, use these two lines in step 2:
+
+```sh
+mkdir -p ~/mercury-1.1.11 && curl -fsSL https://github.com/Whq02/MercuryCLI/releases/download/v1.1.11/mercury-v1.1.11-macos-arm64.tar.gz | tar -xz -C ~/mercury-1.1.11
+~/mercury-1.1.11/mercury/mercury install --force
+```
+
+For an Intel Mac, write `macos-x64` in the address. For Linux, write `linux-x64` or `linux-arm64`.
 
 ## Remove Mercury
 
