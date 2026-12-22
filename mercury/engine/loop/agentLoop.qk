@@ -282,6 +282,9 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         if (state.stopHookActive && session.crew.name == crew.LEAD && schemaGivenUp(reply.parts)) {
           return 1
         }
+        if (settled.countsAsTurn) {
+          turnCount += 1
+        }
         continue
       }
       const board = boardSeam.boundaryParts(seat, boardSeam.seenIds([...request.history, { role: "user", parts: results }]))

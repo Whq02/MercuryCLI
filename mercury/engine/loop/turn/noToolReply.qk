@@ -6,11 +6,12 @@ const ANNOUNCED_STEP_NUDGE_LIMIT = 1
 const ANNOUNCED_STEP_NOTICE = "The reply announced a next step and ended the turn with no tool call \u{2014} asked the model once to take it or to give its final answer"
 const ANNOUNCED_STEP_AGAIN_NOTICE = "The reply announced a next step again and ended the turn with no tool call \u{2014} the model was already asked once; the turn ends here"
 
-type Settled = { kind: "end" | "again", status: int, failure?: string, detail?: string[] }
+type Settled = { kind: "end", status: int, failure?: string, detail?: string[] } | { kind: "again", countsAsTurn: bool }
 
 type ReasoningOnlyTurn = { maxTokens: bool }
 
-const AGAIN: Settled = { kind: "again", status: 0 }
+const AGAIN: Settled = { kind: "again", countsAsTurn: false }
+const ANOTHER_TURN: Settled = { kind: "again", countsAsTurn: true }
 const STANDS: Settled = { kind: "end", status: 0 }
 
 function runLeftAlone(seat: string): bool {
@@ -148,7 +149,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       noted(request, session, "suggestion", `the provider paused the turn mid-work \u{2014} sending it back to continue (${paused.attempt} of ${judgements.PAUSE_TURN_CONTINUATION_LIMIT}); it counts as a turn`)
       state.pauseTurnContinuations += 1
       state.stopHookActive = false
-      return AGAIN
+      return ANOTHER_TURN
     }
     noted(request, session, "warning", `the provider paused the turn ${state.pauseTurnContinuations} times in a row; the reply stands as it is and the turn ends here`)
   }
@@ -302,7 +303,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
   }
   if (settled.blocking) {
     state.stopHookActive = true
-    return AGAIN
+    return ANOTHER_TURN
   }
 
   if (!state.checkpointSettleWarned) {
