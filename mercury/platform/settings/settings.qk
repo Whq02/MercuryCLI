@@ -20,9 +20,11 @@ cache(16) let heldSources: Map<string, json.Value> = new Map()
 let heldMerged: Parsed | null = null
 cache(32) let lastGoodFiles: Map<string, json.Value> = new Map()
 
-function homePin(): string | null uses shell {
-  const pin = shell.env("QUICKSILVER_CONFIG_DIR") ?? ""
-  return pin == "" ? null : pin
+function homePin(): string | null uses files, shell {
+  const native = shell.env("QUICKSILVER_CONFIG_DIR")
+  const previous = shell.env("MERCURY_CONFIG_DIR")
+  if (native == null && previous == null) return null
+  return homeOf(primaryHome(), native, profileCarry.legacyBase(), previous, files.system() == "windows")
 }
 
 function home(): string | null uses files, shell {
@@ -30,7 +32,7 @@ function home(): string | null uses files, shell {
 }
 
 function namedHome(): string | null uses files, shell {
-  return runnerHome() ?? homeOf(primaryHome(), homePin())
+  return runnerHome() ?? homePin() ?? primaryHome()
 }
 
 function runnerHome(): string | null uses shell {
@@ -43,12 +45,10 @@ function writesHome(): string | null uses shell {
   return held == "" ? null : held
 }
 
-function homeOf(first: string | null, pin: string | null): string | null {
-  if (first == null || pin == null || pin == first) return first
-  if (!pin.startsWith(first)) return first
-  const suffix = pin.slice(first.length)
-  const id = int(suffix)
-  return id != null && id >= 2 && String(id) == suffix ? pin : first
+function homeOf(first: string | null, native: string | null, old: string | null, previous: string | null, windows: bool): string | null {
+  if (first == null) return null
+  const suffix = profileCarry.suffix(first, native, windows) ?? profileCarry.suffix(old, previous, windows)
+  return suffix == null ? null : first + suffix
 }
 
 function primaryHome(): string | null uses files, shell {

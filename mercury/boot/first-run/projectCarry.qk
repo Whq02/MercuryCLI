@@ -1,6 +1,8 @@
 const RECEIPT = ".projects-from-1.1"
 const DONE = "complete"
+const SPARE_BYTES = 1073741824
 const TICKET = regex.compile("^[0-9a-f]{16}$", "")
+const PROFILE_SUFFIX = regex.compile("^(?:[2-9]|[1-9][0-9]+|-[a-z0-9][a-z0-9_-]*)$", "")
 const PROJECT = regex.compile("^[A-Za-z0-9_-]+$", "")
 const HASH = regex.compile("-[a-f0-9]{8}$", "")
 
@@ -37,6 +39,50 @@ failure Linked
 
 type Homes = { theirs: files.Stat, ours: files.Stat }
 type Roots = { theirs: string, ours: string, expected: Homes, projects: Homes }
+
+type LegacyHomes = { pair: Homes, link: files.Stat | null }
+
+function overlapsProfile(base: string, link: files.Stat, target: files.Stat, resolved: string): bool uses files fails files.NotFound | files.Denied {
+  const style = filesPath.style()
+  const parent = paths.dirname(style, base)
+  const prefix = paths.basename(style, base).toLowerCase()
+  for (const entry of files.list(parent)) {
+    const name = entry.name.toLowerCase()
+    if (!name.startsWith(prefix)) continue
+    const suffix = name.slice(prefix.length)
+    if (suffix != "" && !regex.test(PROFILE_SUFFIX, suffix)) continue
+    const path = joined(parent, entry.name)
+    const info = inspect(path)
+    if (info == null || sameNode(info, link)) continue
+    const sibling = files.stat(path) catch (e: files.NotFound) { continue }
+    if (sibling.kind != "folder") continue
+    if (sameNode(sibling, target)) return true
+    const root = files.realpath(path)
+    const relative = paths.relative(style, root, resolved)
+    if (relative == null || relative == ".." || relative.startsWith("../") || relative.startsWith("..\\")) continue
+    return true
+  }
+  return false
+}
+
+function legacyHomes(theirs: string, ours: string): LegacyHomes | null uses files, shell fails files.NotFound | files.Denied {
+  const old = inspect(theirs)
+  if (old == null) return null
+  const current = inspect(ours)
+  if (current == null || current.kind != "folder" || sameNode(current, old)) return null
+  if (old.kind == "folder") return { pair: { theirs: old, ours: current }, link: null }
+  if (old.kind != "link" || ours != settings.primaryHome() || theirs != joined(filesPath.homedir(), ".mercury")) return null
+  const resolved = files.realpath(theirs)
+  const target = files.lstat(resolved)
+  if (target.kind != "folder" || target.owner != shell.uid() || old.owner != target.owner) return null
+  if (overlapsProfile(theirs, old, target, resolved) || overlapsProfile(ours, old, target, resolved)) return null
+  return { pair: { theirs: target, ours: current }, link: old }
+}
+
+function sameLegacyHomes(theirs: string, ours: string, expected: LegacyHomes): bool uses files fails files.NotFound | files.Denied {
+  if (expected.link == null) return sameHomes(theirs, ours, expected.pair)
+  return sameNode(expected.link, files.lstat(theirs)) && sameNode(expected.pair.theirs, files.stat(theirs)) && sameNode(expected.pair.ours, files.lstat(ours))
+}
 
 function homes(theirs: string, ours: string): Homes | null uses files fails files.Denied {
   const old = inspect(theirs)
@@ -96,17 +142,36 @@ function inputs(project: string): Input[] uses files fails files.NotFound | file
   return selected
 }
 
+function appended(item: Input, now: files.Stat): bool {
+  return bootCardFacts.isSessionFileName(item.name) && sameNode(item.stat, now) && item.stat.links == now.links && item.stat.size < now.size
+}
+
+function finishRow(path: string, latest: files.Stat) uses files fails files.Denied | files.NotFound | Changed | Unverified {
+  const copy = files.lstat(path)
+  if (copy.kind != "file" || copy.links != 1) fail Unverified
+  if (copy.size == 0 || copy.size > latest.size) fail Changed
+  if (files.part(path, copy.size - 1, 1) == "\n") return
+  const start = max(0, copy.size - chatCarry.ROW_MOST)
+  const end = files.part(path, start, copy.size - start).lastIndexOf("\n")
+  if (end < 0) fail Changed
+  files.truncate(path, start + end + 1)
+  files.setTimes(path, latest.accessed, latest.modified)
+  files.sync(path)
+}
+
 function copyFile(project: string, stage: string, item: Input) uses files fails files.NotFound | files.Denied | Changed | Unverified {
   const source = joined(project, item.name)
   const target = joined(stage, item.name)
   folders.make(paths.dirname(filesPath.style(), target))
   verifyParents(item.parents, parents(project, item.name))
   const opened = files.copy(source, target)
-  if (!unchanged(item.stat, opened)) fail Changed
-  files.chmod(target, 0o600)
-  files.sync(target)
+  if (!unchanged(item.stat, opened) && !appended(item, opened)) fail Changed
   const copied = files.lstat(target)
-  if (copied.kind != "file" || copied.links != 1 || copied.size != opened.size || sameNode(opened, copied)) fail Unverified
+  if (copied.kind != "file" || copied.links != 1 || sameNode(opened, copied)) fail Unverified
+  if (copied.size < opened.size || (copied.size > opened.size && !bootCardFacts.isSessionFileName(item.name))) fail Changed
+  files.chmod(target, 0o600)
+  files.setTimes(target, opened.accessed, opened.modified)
+  files.sync(target)
 }
 
 function stageFiles(roots: Roots, project: string, stage: string, owned: files.Stat, selected: Input[]) uses files fails files.NotFound | files.Denied | Changed | Unverified {
@@ -124,8 +189,14 @@ function stageFiles(roots: Roots, project: string, stage: string, owned: files.S
   }
   if (after.length != selected.length) fail Changed
   for (let i = 0; i < selected.length; i += 1) {
-    if (after[i].name != selected[i].name || !unchanged(after[i].stat, selected[i].stat)) fail Changed
+    if (after[i].name != selected[i].name) fail Changed
     verifyParents(selected[i].parents, after[i].parents)
+    if (!unchanged(after[i].stat, selected[i].stat)) {
+      if (!appended(selected[i], after[i].stat)) fail Changed
+      verifyRoots(roots)
+      if (!sameNode(owned, files.lstat(stage))) fail Unverified
+      finishRow(joined(stage, selected[i].name), after[i].stat)
+    }
   }
 }
 
@@ -165,27 +236,62 @@ function vacant(path: string, found: files.Stat | null): bool uses files fails f
   return found == null || (found.kind == "folder" && files.list(path).length == 0)
 }
 
-function transfer(roots: Roots, name: string, stage: string, hashed: Map<string, string[]>) uses files fails files.NotFound | files.Denied | Changed | Unverified | Linked {
-  verifyRoots(roots)
+failure Occupied
+
+type Project = { name: string, original: files.Stat, prior: files.Stat | null, selected: Input[] }
+type Plan = { projects: Project[], retry: string[], left: int, bytes: int, count: int }
+
+function prepare(roots: Roots, name: string, hashed: Map<string, string[]>): Project | null uses files fails files.NotFound | files.Denied | Changed | Unverified | Linked | Occupied {
   const projects = joined(roots.ours, "projects")
   const source = joined(joined(roots.theirs, "projects"), name)
   const target = joined(projects, name)
   const prior = inspect(target)
-  if (!vacant(target, prior) || shadowed(projects, name, hashed)) return
+  if (!vacant(target, prior) || shadowed(projects, name, hashed)) fail Occupied
   const original = files.lstat(source)
-  if (original.kind != "folder") return
-  const root = files.lstat(projects)
+  if (original.kind != "folder") return null
   const selected = inputs(source)
-  if (selected.length == 0) return
+  if (selected.length == 0) return null
+  return { name, original, prior, selected }
+}
+
+function plan(roots: Roots, names: string[], hashed: Map<string, string[]>): Plan uses files fails files.Denied | Changed | Unverified {
+  let wanted: Plan = { projects: [], retry: [], left: 0, bytes: 0, count: 0 }
+  for (const name of names) {
+    verifyRoots(roots)
+    try {
+      const project = prepare(roots, name, hashed)
+      if (project != null) wanted.projects.push(project)
+    } catch (e: Occupied | Linked) {
+      wanted.left += 1
+    } catch (e: files.NotFound | files.Denied | Changed | Unverified) {
+      wanted.retry.push(name)
+    }
+  }
+  for (const project of wanted.projects) {
+    for (const item of project.selected) {
+      if (item.stat.size < 0 || item.stat.size > 9007199254740991 - wanted.bytes) fail Unverified
+      wanted.bytes += item.stat.size
+      wanted.count += 1
+    }
+  }
+  return wanted
+}
+
+function transfer(roots: Roots, project: Project, stage: string, hashed: Map<string, string[]>) uses files fails files.NotFound | files.Denied | Changed | Unverified | Occupied {
   verifyRoots(roots)
+  const projects = joined(roots.ours, "projects")
+  const source = joined(joined(roots.theirs, "projects"), project.name)
+  const target = joined(projects, project.name)
+  if (!sameNode(project.original, files.lstat(source))) fail Changed
+  const root = files.lstat(projects)
   files.mkdir(stage)
   const owned = files.lstat(stage)
   if (owned.kind != "folder") fail Unverified
   let published = false
   try {
     files.privateDir(stage)
-    stageFiles(roots, source, stage, owned, selected)
-    if (!sameNode(original, files.lstat(source))) fail Changed
+    stageFiles(roots, source, stage, owned, project.selected)
+    if (!sameNode(project.original, files.lstat(source))) fail Changed
     verifyRoots(roots)
     if (!sameNode(owned, files.lstat(stage))) fail Unverified
     files.sync(stage)
@@ -193,10 +299,10 @@ function transfer(roots: Roots, name: string, stage: string, hashed: Map<string,
     if (!sameNode(root, now)) fail Unverified
     const current = unchanged(root, now) ? hashed : hashedStores(projects)
     const standing = inspect(target)
-    if (!vacant(target, standing) || shadowed(projects, name, current)) return
+    if (!vacant(target, standing) || shadowed(projects, project.name, current)) fail Occupied
     verifyRoots(roots)
     if (standing != null) {
-      if (prior == null || !sameNode(prior, standing)) fail Unverified
+      if (project.prior == null || !sameNode(project.prior, standing)) fail Unverified
       if (files.system() == "windows") files.remove(target)
     }
     files.rename(stage, target)
@@ -213,47 +319,99 @@ function transfer(roots: Roots, name: string, stage: string, hashed: Map<string,
   }
 }
 
-function carry(theirs: string, ours: string, expected: Homes, receipt: string): bool uses files, shell, clock, random, screen fails files.NotFound | files.Denied | durablePublish.DurablePublishError | Changed | Unverified {
+function copyProject(roots: Roots, first: Project, stage: string, hashed: Map<string, string[]>) uses files, clock fails files.NotFound | files.Denied | Changed | Unverified | Occupied | Linked {
+  const until = clock.now() + 300
+  let project = first
+  let attempt = 0
+  while (true) {
+    attempt += 1
+    try {
+      transfer(roots, project, stage, hashed)
+      return
+    } catch (e: Changed) {
+      verifyRoots(roots)
+      if (attempt == 3 || clock.now() + 60 >= until) fail Changed
+      clock.sleep(60)
+      const source = joined(joined(roots.theirs, "projects"), first.name)
+      verifyRoots(roots)
+      if (!sameNode(first.original, files.lstat(source))) fail Changed
+      for (const item of first.selected) verifyParents(item.parents, parents(source, item.name))
+      project.selected = inputs(source)
+      if (project.selected.length == 0 || clock.now() >= until) fail Changed
+    }
+  }
+}
+
+function size(bytes: int): string {
+  if (bytes < 1000000) return textFormat.formatFileSize(bytes)
+  if (bytes < 1000000000) return `${(bytes / 1000000.0).toFixed(2)} MB`
+  return `${(bytes / 1000000000.0).toFixed(2)} GB`
+}
+
+function carry(theirs: string, ours: string, expected: Homes, receipt: string): string | null uses files, shell, clock, random, screen fails files.NotFound | files.Denied | durablePublish.DurablePublishError | Changed | Unverified {
   if (!sameHomes(theirs, ours, expected)) fail Changed
   const found = inspect(receipt)
-  if (found != null && (found.kind != "file" || found.links != 1 || found.size > 16)) return false
+  if (found != null && (found.kind != "file" || found.links != 1 || found.size > 1048576)) fail Unverified
   const prior = found == null ? "" : files.read(receipt)
-  if (prior == DONE) return true
-  if (found != null && !regex.test(TICKET, prior)) return false
+  if (prior == DONE) return null
+  const pending = prior.split("\n")
+  if (found != null && !regex.test(TICKET, pending[0])) fail Unverified
   const from = joined(theirs, "projects")
   const to = joined(ours, "projects")
-  if (kind(from) != "folder") return true
+  if (kind(from) != "folder") return null
   if (kind(to) == "") files.privateDir(to)
   const projects = homes(from, to)
-  if (projects == null) return true
+  if (projects == null) return null
+  if (projects.ours.device != expected.ours.device) fail Unverified
   const roots: Roots = { theirs, ours, expected, projects }
   verifyRoots(roots)
-  const ticket = found == null ? durablePublish.hex8() + durablePublish.hex8() : prior
+  const ticket = found == null ? durablePublish.hex8() + durablePublish.hex8() : pending[0]
   const stage = joined(ours, `.project-stage-${ticket}`)
-  if (found == null) {
-    if (kind(stage) != "") return false
-    durablePublish.durableAtomicPublishSync(receipt, ticket, { mode: 0o600, parent: "must-stand" })
-  } else if (kind(stage) != "") {
-    if (kind(stage) != "folder") return false
+  if (kind(stage) != "") {
+    if (found == null || kind(stage) != "folder") fail Unverified
     folders.remove(stage)
   }
   const hashed = hashedStores(to)
-  for (const entry of files.list(from)) {
-    if (entry.kind != "folder" || !regex.test(PROJECT, entry.name)) continue
+  const names = pending.length > 1 ? pending.slice(1) : files.list(from).filter(entry => entry.kind == "folder" && regex.test(PROJECT, entry.name)).map(entry => entry.name)
+  if (names.some(name => !regex.test(PROJECT, name))) fail Unverified
+  let work = plan(roots, names, hashed)
+  verifyRoots(roots)
+  if (work.count > 0) {
+    const available = files.free(to)
+    const need = work.bytes + 4096 * work.count
+    const required = need + min(SPARE_BYTES, need)
+    if (available < required) {
+      return `Mercury left your chats and memory in 1.1. The copy needs ${size(required)}; ${size(available)} is free.`
+    }
+    verifyRoots(roots)
+    if (found == null) durablePublish.durableAtomicPublishSync(receipt, ticket, { mode: 0o600, parent: "must-stand" })
+    screen.error(`Copying 1.1 chats and memory (${size(work.bytes)}).`)
+  }
+  let full = false
+  for (const project of work.projects) {
+    verifyRoots(roots)
     try {
-      transfer(roots, entry.name, stage, hashed)
-    } catch (e: Linked) {
-      screen.error(`Mercury left project ${entry.name} in Mercury 1.1 because a file has an unverified hard link.`)
+      copyProject(roots, project, stage, hashed)
+    } catch (e: Occupied | Linked) {
+      work.left += 1
+    } catch (e: files.NotFound | files.Denied | Changed | Unverified) {
+      if (e.kind == "Denied" && diskRoom.full(e.code)) full = true
+      work.retry.push(project.name)
     }
   }
   verifyRoots(roots)
-  durablePublish.durableAtomicPublishSync(receipt, DONE, { mode: 0o600, parent: "must-stand" })
-  return true
+  const next = work.retry.length == 0 ? DONE : [ticket, ...work.retry].join("\n")
+  if (next.length > 1048576) fail Unverified
+  if (next != prior) durablePublish.durableAtomicPublishSync(receipt, next, { mode: 0o600, parent: "must-stand" })
+  const count = work.left + work.retry.length
+  if (count == 0) return null
+  const why = full ? " The disk is full." : ""
+  return `Chats and memory for ${count} ${count == 1 ? "project" : "projects"} stayed in Mercury 1.1.${why}`
 }
 
 function refusal(code: string): string {
-  const reason = diskRoom.full(code) ? " The disk is full." : code == "" ? "" : ` (${code})`
-  return `Mercury could not finish copying your 1.1 chats and memory.${reason} Your originals are unchanged. Start Mercury again to retry.`
+  const reason = diskRoom.full(code) ? " The disk is full." : ""
+  return `Mercury could not finish copying your chats and memory from 1.1.${reason}`
 }
 
 function takeOver(theirs: string, ours: string, expected: Homes): string | null uses files, shell, clock, random, screen {
@@ -267,9 +425,9 @@ function takeOver(theirs: string, ours: string, expected: Homes): string | null 
     const lockPath = `${receipt}.lock`
     const existing = inspect(lockPath)
     if (existing != null && (existing.kind != "file" || existing.links != 1)) return refusal("")
-    const lock = globalConfig.lockConfigFile(receipt)
+    const lock = files.lock(lockPath)
     try {
-      return carry(theirs, ours, expected, receipt) ? null : refusal("")
+      return carry(theirs, ours, expected, receipt)
     } finally {
       files.unlock(lock)
     }
@@ -279,7 +437,9 @@ function takeOver(theirs: string, ours: string, expected: Homes): string | null 
     return refusal(e.code)
   } catch (e: durablePublish.DurablePublishError) {
     return refusal(e.fsCode)
-  } catch (e: files.NotFound | files.Locked | Unverified) {
+  } catch (e: files.Locked) {
+    return "Another window is copying your 1.1 chats and memory."
+  } catch (e: files.NotFound | Unverified) {
     return refusal("")
   }
 }
