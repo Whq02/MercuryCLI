@@ -257,10 +257,13 @@ function planProjectInstruction(cwd: string, given: string, replaces: string | n
   return { write: true, result: { action: "recorded", path: targetPath, created: false }, path: targetPath, before: currentRaw, after: appendRuleToContent(currentRaw, rule) }
 }
 
-function captureProjectInstruction(cwd: string, rule: string, replaces: string | null): CaptureResult uses files, shell fails NotFound | Denied {
-  const plan = planProjectInstruction(cwd, rule, replaces)
+function captureProjectInstruction(plan: CapturePlan, cleared: toolHooks.Cleared): CaptureResult uses files, shell fails NotFound | Denied {
   if (!plan.write) {
     return plan.result
+  }
+  const lacking = toolHooks.lacking(cleared, [plan.path])
+  if (lacking != null) {
+    return { action: "invalid", reason: lacking }
   }
   folders.make(paths.dirname(fsOperations.style(), plan.path)) catch {}
   files.write(plan.path, plan.after)

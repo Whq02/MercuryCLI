@@ -290,6 +290,43 @@ function uncommittedAnswer(owner: string, plan: changeSetContracts.ChangeSetPlan
   }
 }
 
+function filesOf(t: changeSetContracts.ChangeSetTargetPlan, changes: changeSetContracts.ChangeSetMemberInput[], cwd: string): writtenFiles.File[] uses files, shell {
+  const member = changes.find(change => change.file_path == t.requestedPath)
+  const input = member == null ? null : wirecore.parse(json.stringify(member))
+  const file: writtenFiles.File = { path: filesPath.expandPath(t.requestedPath, cwd), input, lands: t.canonicalPath }
+  const moved = t.newPath
+  if (moved == null) {
+    return [file]
+  }
+  const asked = member?.new_path
+  return [file, { path: asked == null ? moved : filesPath.expandPath(asked, cwd), input, lands: moved }]
+}
+
+function filesWritten(given: json.Value, seat: string): writtenFiles.File[] uses files, shell {
+  const input = json.parse<ChangeSetTool.Input>(json.stringify(given)) catch {
+    return []
+  }
+  if (input.op != "apply") {
+    return []
+  }
+  const cwd = filesCwd.getCwd(seat)
+  const plan = changeSetStore.getChangeSetPlan(seat, input.plan_id ?? "")
+  if (plan != null) {
+    return plan.targets.filter(t => t.changed).flatMap(t => filesOf(t, [], cwd))
+  }
+  let out: writtenFiles.File[] = []
+  for (const change of input.changes ?? []) {
+    const own = wirecore.parse(json.stringify(change))
+    for (const path of [change.file_path, change.new_path ?? change.file_path]) {
+      const full = filesPath.expandPath(path, cwd)
+      if (!out.some(file => file.path == full)) {
+        out.push({ path: full, input: own, lands: full })
+      }
+    }
+  }
+  return out
+}
+
 function commitTargetsOf(changedTargets: changeSetContracts.ChangeSetTargetPlan[], bytes: Map<string, changeSetContracts.ChangeSetTargetBytes>): changeSetCommit.CommitTarget[] {
   let out: changeSetCommit.CommitTarget[] = []
   for (const t of changedTargets) {
@@ -310,7 +347,7 @@ function commitTargetsOf(changedTargets: changeSetContracts.ChangeSetTargetPlan[
   return out
 }
 
-function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, network, clock, shell, screen, random {
+function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, network, clock, shell, screen, random, secrets fails tools.Refused {
   const owner = use.seat
   let plan: changeSetContracts.ChangeSetPlan | null = null
   let bytes: Map<string, changeSetContracts.ChangeSetTargetBytes> = new Map()
@@ -358,12 +395,13 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
   if (denied.length > 0) {
     return { op: "apply", result: resultText.format(changeResultWords.DENIED, [["count", `${denied.length}`], ["paths", `${denied.join("\n")}`]]), failed: true }
   }
+  const cleared = toolHooks.clearance(use, changedTargets.flatMap(t => filesOf(t, input.changes ?? [], cwd)))
   fileHistory.fileHistoryTrackEdits(plan.changedPaths, use.id)
   let startedFrom: Map<string, string | null> = new Map()
   for (const t of changedTargets) {
     startedFrom.set(t.canonicalPath, t.fileOp == "create" ? null : seenLines.fileGeneration(t.canonicalPath))
   }
-  const outcome = changeSetCommit.runTextChangeSetCommit({ ownerKey: owner, source: "changeset", planDigest: plan.digest, targets: commitTargetsOf(changedTargets, bytes) })
+  const outcome = changeSetCommit.runTextChangeSetCommit({ ownerKey: owner, source: "changeset", planDigest: plan.digest, targets: commitTargetsOf(changedTargets, bytes), cleared })
   if (outcome.kind != "committed") {
     return uncommittedAnswer(owner, plan, outcome)
   }

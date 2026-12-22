@@ -107,7 +107,7 @@ let rankedTools: tool.Tool[] | null = null
 door function builtins(): tool.Tool[] {
   const ranked = rankedTools
   if (ranked != null) return ranked
-  const ordered = toolList.TOOLS.sorted((a, b) => toolOrder.rank(a.name) - toolOrder.rank(b.name))
+  const ordered = toolList.all().sorted((a, b) => toolOrder.rank(a.name) - toolOrder.rank(b.name))
   let pool: tool.Tool[] = []
   let taken: Set<string> = new Set()
   join(pool, taken, ordered)

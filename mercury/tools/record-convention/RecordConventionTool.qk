@@ -17,8 +17,7 @@ function settleUnansweredAsk(given: json.Value, ask: permissions.PermissionResul
 
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
   const cwd = filesCwd.getCwd(seat)
-  const replaces = wirecore.at(given, "replaces")
-  const plan = projectInstructionWriter.planProjectInstruction(cwd, wirecore.text(given, "rule"), replaces != null && replaces.kind == "string" ? replaces.string : null)
+  const plan = recordConventionCall.planOf(given, seat)
   const leased = plan.write ? filesystem.leaseDenialForWrite([plan.path], seat) : null
   if (leased != null) {
     return leased

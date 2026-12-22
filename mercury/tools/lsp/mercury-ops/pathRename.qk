@@ -30,7 +30,24 @@ function pathRenamePreviewOf(env: opsTypes.OpEnv, given: workspaceEditApply.File
   return output
 }
 
-function movePath(oldPath: string, newPath: string, isDirectory: bool): string uses files, clock {
+function movedFiles(from: string, to: string): string[] uses files {
+  let out: string[] = []
+  const entries = files.list(from) catch {
+    return out
+  }
+  for (const entry of entries) {
+    const old = paths.join(filesPath.style(), from, entry.name)
+    const next = paths.join(filesPath.style(), to, entry.name)
+    out = out.concat(entry.kind == "folder" ? movedFiles(old, next) : [old, next])
+  }
+  return out
+}
+
+function movePath(oldPath: string, newPath: string, isDirectory: bool, cleared: toolHooks.Cleared): string uses files, clock {
+  const lacking = isDirectory ? null : toolHooks.lacking(cleared, [oldPath, newPath])
+  if (lacking != null) {
+    return lacking
+  }
   folders.make(paths.dirname(filesPath.style(), newPath)) catch {}
   try {
     durablePublish.renameWithWin32RetrySync(oldPath, newPath)
@@ -180,6 +197,12 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
       return moveFailed(filesystem.isLeaseDenial(decision) ? ideResult.verbatim(`LspMoveFile refused: ${decision.message} Nothing moved.`) : ideLspText.lspMoveFileDenied(opsShared.displayPathFor(env.cwd, endpoint)), "endpoint denied \u{2014} nothing moved")
     }
   }
+  const moving = !isDirectory ? [oldPath, newPath] : toolHooks.openCall(env.seat, useId)?.guarded == true ? movedFiles(oldPath, newPath) : []
+  const proof = toolHooks.proofFor(env.seat, useId, moving.concat(given.map(file => opsShared.uriToFilePath(file.uri))))
+  const cleared = proof.cleared
+  if (cleared == null) {
+    return opsTypes.unjudged(proof.unjudged)
+  }
   let editedPaths: string[] = []
   if (given.length > 0) {
     let applied = opsApply.applyPrepared(w, env, "pathRename", given, snapshots, "", useId)
@@ -194,7 +217,7 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
     }
     editedPaths = applied.written
   }
-  const moveFault = movePath(oldPath, newPath, isDirectory)
+  const moveFault = movePath(oldPath, newPath, isDirectory, cleared)
   if (moveFault != "") {
     let stuck = opsTypes.paired(ideLspText.lspMoveFileIndeterminate(moveFault, display), editedPaths.length, editedPaths.length, "indeterminate", "edits landed; move failed")
     stuck.applied = 1

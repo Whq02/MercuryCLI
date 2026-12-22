@@ -223,7 +223,7 @@ function staged(staging: string[]) uses files {
   }
 }
 
-function commitDocuments(product: documentSchema.Product, targets: Destination[]): string[] uses files, shell, random fails documentSchema.DocumentError {
+function commitDocuments(product: documentSchema.Product, targets: Destination[], cleared: toolHooks.Cleared): string[] uses files, shell, random fails documentSchema.DocumentError {
   let names: string[] = []
   for (const file of product.files) {
     if (!names.includes(file.path)) {
@@ -242,6 +242,10 @@ function commitDocuments(product: documentSchema.Product, targets: Destination[]
   }
   if (product.files.length != targets.length || names.length != targets.length || !known) {
     fail documentSchema.DocumentError { message: documentResultWords.DOCUMENT_PATHS_CHANGED.today, modelMessage: documentResultWords.DOCUMENT_PATHS_CHANGED.text }
+  }
+  const lacking = toolHooks.lacking(cleared, names)
+  if (lacking != null) {
+    fail documentSchema.DocumentError { message: lacking }
   }
   let staging: string[] = []
   let moves: string[][] = []

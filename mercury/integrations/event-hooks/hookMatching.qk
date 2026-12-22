@@ -1,6 +1,10 @@
 const LSP_TOOL_NAMES = ["LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest"]
 
-type MatchedHook = { id: string, event: string, entry: hookSchema.HookEntry, source: hookAnswer.HookSource }
+type Written = { path: string, input: json.Value, fresh: bool }
+
+type Met = { file: Written, as: string, by: string }
+
+type MatchedHook = { id: string, event: string, entry: hookSchema.HookEntry, source: hookAnswer.HookSource, met: Met | null }
 
 growing with spentSessionHooks let spent: string[] = []
 
@@ -91,6 +95,36 @@ function matchesPattern(value: string, matcher: string, input: json.Value): bool
   }
 }
 
+function namesFiles(tool: string, matcher: string): bool {
+  const shape = matcherGrammar.matcherShape(matcher)
+  const writes = toolList.writesOf(tool).kind
+  if (shape == "everything" || writes == "unnamed" || writes == "own") {
+    return false
+  }
+  if (shape == "names") {
+    return matcher.split("|").some(name => name == "Edit" || name == "Write")
+  }
+  if (shape == "rules") {
+    return (matcherGrammar.ruleClausesOf(matcher) ?? []).some(clause => clause.toolName == "Edit" || clause.toolName == "Write" || (clause.toolName == tool && clause.ruleContent != null))
+  }
+  try {
+    const pattern = regex.compile(matcher, "")
+    return !regex.test(pattern, tool) && (regex.test(pattern, "Edit") || regex.test(pattern, "Write"))
+  } catch {
+    return false
+  }
+}
+
+function writtenAs(tool: string, matcher: string, file: Written): string uses files, shell, clock, random, screen {
+  const input: json.Value = { kind: "map", map: { file_path: file.path } }
+  for (const name of [file.fresh ? "Write" : "Edit", tool]) {
+    if (matchesPattern(name, matcher, input)) {
+      return name
+    }
+  }
+  return ""
+}
+
 function sourceKey(source: hookAnswer.HookSource): string {
   switch (source.kind) {
     case "settings":
@@ -149,7 +183,7 @@ function dedupeHooks(hooks: hooksConfigSnapshot.LayeredHook[]): MatchedHook[] {
       order = order.filter(seen => seen != identity)
     }
     order.push(identity)
-    byIdentity.set(identity, { id: hookId(hook), event: hook.event, entry: hook.entry, source: hook.source })
+    byIdentity.set(identity, { id: hookId(hook), event: hook.event, entry: hook.entry, source: hook.source, met: null })
   }
   let out: MatchedHook[] = []
   for (const identity of order) {
@@ -162,8 +196,23 @@ function dedupeHooks(hooks: hooksConfigSnapshot.LayeredHook[]): MatchedHook[] {
   return out
 }
 
-function matchHooks(event: string, payload: Map<string, json.Value>, scope: sessionHooks.HookScope, candidates: hooksConfigSnapshot.LayeredHook[]): MatchedHook[] uses files, shell, clock, random, screen {
+function matchFiles(tool: string, candidates: hooksConfigSnapshot.LayeredHook[], written: Written[]): MatchedHook[] uses files, shell, clock, random, screen {
+  const guards = dedupeHooks(candidates.filter(hook => namesFiles(tool, hook.entry.match ?? "")))
+  let out: MatchedHook[] = []
+  for (const file of written) {
+    for (const hook of guards) {
+      const as = writtenAs(tool, hook.entry.match ?? "", file)
+      if (as != "") {
+        out.push({ ...hook, met: { file, as, by: tool } })
+      }
+    }
+  }
+  return out
+}
+
+function matchHooks(event: string, payload: Map<string, json.Value>, scope: sessionHooks.HookScope, candidates: hooksConfigSnapshot.LayeredHook[], written: Written[]): MatchedHook[] uses files, shell, clock, random, screen {
   const value = contract.hookMatchValue(event, payload)
+  const byFile = value == null ? [] : matchFiles(value, candidates, written)
   let input: json.Value = null
   const given = payload.get("input")
   if (given != null) {
@@ -176,9 +225,10 @@ function matchHooks(event: string, payload: Map<string, json.Value>, scope: sess
       kept.push(hook)
       continue
     }
-    if (matchesPattern(value, match, input)) {
+    const id = hookId(hook)
+    if (!byFile.some(met => met.id == id) && matchesPattern(value, match, input)) {
       kept.push(hook)
     }
   }
-  return dedupeHooks(kept).filter(hook => !isHookSpent(hook.id, scope))
+  return dedupeHooks(kept).concat(byFile).filter(hook => !isHookSpent(hook.id, scope))
 }

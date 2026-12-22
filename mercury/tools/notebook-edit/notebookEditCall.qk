@@ -229,7 +229,7 @@ function replaced(target: Map<string, json.Value>, given: Input): Map<string, js
   return cell
 }
 
-function notebookEdit(given: Input, use: tool.Use): Output uses files, shell, clock, random {
+function notebookEdit(given: Input, use: tool.Use): Output uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
   const startedAt = clock.now()
   const resolvedPath = resolveNotebookPath(given.notebook_path, use.seat)
   fileHistory.fileHistoryTrackEdit(resolvedPath, use.id)
@@ -320,6 +320,7 @@ function notebookEdit(given: Input, use: tool.Use): Output uses files, shell, cl
   const edited: json.Value = { kind: "map", map: notebook }
   const plan: notebookText.NotebookEditPlan = { mode: effectiveMode == "delete" ? "delete" : effectiveMode == "insert" ? "insert" : "replace", index: cellIndex }
   const updatedFile = notebookText.notebookTextAfterEdit(content, edited, plan)
+  toolHooks.clearance(use, [writtenFiles.file(resolvedPath)])
   filesFile.writeTextContent(resolvedPath, updatedFile, meta.encoding, meta.lineEndings, false) catch (e: filesFile.AtomicWriteRefusal) {
     return failedCall(given, resolvedPath, startedAt, resultBlock.same(e.message), null)
   }
@@ -330,7 +331,11 @@ function notebookEdit(given: Input, use: tool.Use): Output uses files, shell, cl
   return { text: answer.today, modelText: resultText.changed(answer.today, answer.text), failed: false, result: output(given, resultCellId, language, effectiveMode, "", resolvedPath, content, updatedFile), effect: effectFor("succeeded", startedAt, [resolvedPath], `${effectiveMode} cell in ${given.notebook_path}`) }
 }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
+function filesWritten(given: json.Value, seat: string): writtenFiles.File[] uses files, shell {
+  return [writtenFiles.file(resolveNotebookPath(wirecore.text(given, "notebook_path"), seat))]
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
   const read = input(given)
   try {
     validateInput(read, use.seat)

@@ -7,12 +7,12 @@ const EVIDENCE_MAX_CHARS = 160
 
 type Letter = { tool: string, input: json.Value, seat: string, cwd: string, id: string }
 
-type Answer = { result: string, modelText?: string, outcome: string, output: json.Value, operation: string, evidence: string, changedPaths: string[], details: json.Value }
+type Answer = { result: string, modelText?: string, outcome: string, output: json.Value, operation: string, evidence: string, changedPaths: string[], unjudged: string[], details: json.Value }
 
-type Ran = { modelText?: string, output: Map<string, json.Value>, evidence: string | null, changedPaths: string[], details: json.Value }
+type Ran = { modelText?: string, output: Map<string, json.Value>, evidence: string | null, changedPaths: string[], unjudged: string[], details: json.Value }
 
 function plain(output: Map<string, json.Value>, modelText?: string): Ran {
-  return { output, modelText, evidence: null, changedPaths: [], details: null }
+  return { output, modelText, evidence: null, changedPaths: [], unjudged: [], details: null }
 }
 
 let notedInvalid = ""
@@ -89,7 +89,7 @@ function serve(mut w: lspServerManager.World, owner: string, body: string): stri
   const result = output.get("result") ?? null
   const outcome = output.get("outcome") ?? null
   const said = result != null && result.kind == "string" ? result : ""
-  const answer: Answer = { result: said, modelText: ran.modelText, outcome: outcome != null && outcome.kind == "string" ? outcome : "", output, operation: effectOperation, evidence: (ran.evidence ?? said.split("\n")[0]).slice(0, EVIDENCE_MAX_CHARS), changedPaths: ran.changedPaths, details: ran.details }
+  const answer: Answer = { result: said, modelText: ran.modelText, outcome: outcome != null && outcome.kind == "string" ? outcome : "", output, operation: effectOperation, evidence: (ran.evidence ?? said.split("\n")[0]).slice(0, EVIDENCE_MAX_CHARS), changedPaths: ran.changedPaths, unjudged: ran.unjudged, details: ran.details }
   return json.stringify(answer)
 }
 
@@ -341,7 +341,7 @@ function bridged(mut w: lspServerManager.World, letter: Letter, input: lspSchema
     if (op.plan != "") {
       out.set("plan", op.plan)
     }
-    return { output: out, modelText: model == null ? null : model + suffix, evidence: op.evidence, changedPaths: op.written, details: op.details }
+    return { output: out, modelText: model == null ? null : model + suffix, evidence: op.evidence, changedPaths: op.written, unjudged: op.unjudged, details: op.details }
   } catch (e: lspServerManager.LspError) {
     return operationFailure(w, e, operation, filePath, absolutePath, cwd)
   }

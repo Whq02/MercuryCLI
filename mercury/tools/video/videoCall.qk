@@ -58,13 +58,13 @@ function checkPermissions(given: json.Value, _context: permissions.ToolPermissio
   return { behavior: "ask", message: questionOf(plan, prompt), updatedInput: asked(given, prompt, plan.selection.name) }
 }
 
-function inlined(data: videoShapes.VideoOutput, framePath: string, project: string, model: string, seat: string): videoShapes.VideoOutput uses files, shell, clock, random {
+function inlined(data: videoShapes.VideoOutput, framePath: string, project: string, model: string, seat: string, cleared: toolHooks.Cleared): videoShapes.VideoOutput uses files, shell, clock, random {
   try {
     const image = readImage.readImageWithTokenBudget(framePath, readImage.IMAGE_TOKEN_BUDGET_DEFAULT, [], 1.0, model, seat)
     const shown = image.output
     if (shown.type == "image") {
       const inlinePath = `${framePath}.inline`
-      videoGenerate.saveNewFile(project, inlinePath, image.bytes, seat)
+      videoGenerate.saveNewFile(project, inlinePath, image.bytes, seat, toolHooks.withOwnFile(cleared, inlinePath))
       return { ...data, inlinePath, inlineMediaType: shown.media }
     }
   } catch (e: textLane.Failed | minimaxVideo.Failed) {
@@ -120,10 +120,15 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   const prompt = input.prompt.trim()
   const project = filesCwd.getCwd(use.seat)
   const startedAt = clock.now()
-  let data = videoGenerate.generateVideo({ ...input, prompt }, project, use.seat)
+  const plan = videoGenerate.prepareVideo({ ...input, prompt }, project) catch (e: minimaxVideo.Failed) {
+    fail tools.Refused { why: e.message }
+  }
+  const path = paths.join(filesPath.style(), plan.outputDir, `video-${uuid.randomUUID()}.mp4`)
+  const cleared = toolHooks.clearance(use, [writtenFiles.file(path)])
+  let data = videoGenerate.generateVideo({ ...input, prompt }, project, use.seat, path, cleared)
   const framePath = data.framePath
   if (framePath != null && factsCapabilities.modelReceivesImageBlocks(use.model)) {
-    data = inlined(data, framePath, project, use.model, use.seat)
+    data = inlined(data, framePath, project, use.model, use.seat, cleared)
   }
   let changed: string[] = []
   for (const each of [data.path, data.framePath, data.inlinePath]) {

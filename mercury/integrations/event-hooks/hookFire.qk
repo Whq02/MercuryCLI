@@ -1,10 +1,11 @@
 const CUT_GLANCE_MS = 100
+const FILE_HOOKS_AT_ONCE = 16
 
 type HookFireOptions = { scope: sessionHooks.HookScope, budgetMs: int, permissionMode: string }
 
 type HookFireResult = { event: string, answer: hookAnswer.FoldedAnswer, outcomes: hookAnswer.HookOutcome[] }
 
-type PreparedHooks = { event: string, names: string[], timeoutsS: int[], matched: hookMatching.MatchedHook[], payloadJson: string, options: HookFireOptions }
+type PreparedHooks = { event: string, names: string[], timeoutsS: int[], matched: hookMatching.MatchedHook[], payloads: string[], written: hookMatching.Written[], options: HookFireOptions }
 
 type Running = { match: hookMatching.MatchedHook, hookId: string, name: string, started: commandRunner.Started, blocks: bool, live: bool, done: hookAnswer.HookOutcome | null }
 
@@ -81,26 +82,51 @@ function modelEndToState(event: string, name: string, end: runnerRegistry.ModelH
   }
 }
 
-function prepareHooks(event: string, fields: Map<string, json.Value>, options: HookFireOptions, captured?: hooksConfigSnapshot.HooksSnapshot): PreparedHooks uses files, shell, clock, random, screen {
-  if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))) {
-    return { event, names: [], timeoutsS: [], matched: [], payloadJson: "", options }
+function candidatesFor(event: string, options: HookFireOptions, captured?: hooksConfigSnapshot.HooksSnapshot): hooksConfigSnapshot.LayeredHook[] uses files, shell {
+  return envUtils.isEnvTruthy(shell.env("MERCURY_BARE")) ? [] : hookMatching.hooksFor(event, options.scope, captured)
+}
+
+function payloadFor(payload: Map<string, json.Value>, met: hookMatching.Met | null): string {
+  let own = payload
+  if (met != null) {
+    const given = met.file.input ?? payload.get("input") ?? null
+    let input = given != null && given.kind == "map" ? given.map : new Map()
+    input.set("file_path", met.file.path)
+    own.set("tool", met.as)
+    own.set("input", { kind: "map", map: input })
+    own.set("written_by", met.by)
   }
-  const candidates = hookMatching.hooksFor(event, options.scope, captured)
-  if (candidates.length == 0) {
-    return { event, names: [], timeoutsS: [], matched: [], payloadJson: "", options }
-  }
-  const payload = buildHookPayload(event, fields, options)
-  const matched = hookMatching.matchHooks(event, payload, options.scope, candidates)
-  if (matched.length == 0) {
-    return { event, names: [], timeoutsS: [], matched: [], payloadJson: "", options }
-  }
+  return json.stringify({ kind: "map", map: own })
+}
+
+function preparedFor(event: string, payload: Map<string, json.Value>, matched: hookMatching.MatchedHook[], written: hookMatching.Written[], options: HookFireOptions): PreparedHooks {
   let names: string[] = []
   let timeoutsS: int[] = []
+  let payloads: string[] = []
   for (const match of matched) {
     names.push(hookSchema.hookEntryName(match.entry))
     timeoutsS.push(clockOf(match.entry, options.budgetMs) / 1000)
+    payloads.push(payloadFor(payload, match.met))
   }
-  return { event, names, timeoutsS, matched, payloadJson: json.stringify({ kind: "map", map: payload }), options }
+  return { event, names, timeoutsS, matched, payloads, written, options }
+}
+
+function prepareHooks(event: string, fields: Map<string, json.Value>, options: HookFireOptions, captured?: hooksConfigSnapshot.HooksSnapshot, written: hookMatching.Written[] = []): PreparedHooks uses files, shell, clock, random, screen {
+  const candidates = candidatesFor(event, options, captured)
+  if (candidates.length == 0) {
+    return { event, names: [], timeoutsS: [], matched: [], payloads: [], written, options }
+  }
+  const payload = buildHookPayload(event, fields, options)
+  return preparedFor(event, payload, hookMatching.matchHooks(event, payload, options.scope, candidates, written), written, options)
+}
+
+function prepareFileHooks(event: string, tool: string, fields: Map<string, json.Value>, options: HookFireOptions, written: hookMatching.Written[]): PreparedHooks uses files, shell, clock, random, screen {
+  const matched = hookMatching.matchFiles(tool, candidatesFor(event, options), written).filter(hook => !hookMatching.isHookSpent(hook.id, options.scope))
+  return preparedFor(event, buildHookPayload(event, fields, options), matched, written, options)
+}
+
+function guardsFiles(event: string, tool: string, options: HookFireOptions, captured?: hooksConfigSnapshot.HooksSnapshot): bool uses files, shell {
+  return candidatesFor(event, options, captured).some(hook => hookMatching.namesFiles(tool, hook.entry.match ?? ""))
 }
 
 function outputOf(state: hookAnswer.HookState): string {
@@ -153,14 +179,73 @@ function awaited(started: commandRunner.Started, seat: string): commandRunner.Co
   return commandRunner.finishCommandHook(started)
 }
 
+type Ran = { outcome: hookAnswer.HookOutcome, met: hookMatching.Met | null }
+
+function forFile(ran: Ran, prepared: PreparedHooks, mut conflicts: hookAnswer.Conflict[]): hookAnswer.HookOutcome uses files, shell {
+  const outcome = ran.outcome
+  const met = ran.met
+  if (met == null || outcome.state.kind != "answered") {
+    return outcome
+  }
+  const path = filesPath.toRelativePath(met.file.path, filesCwd.getCwd(prepared.options.scope.crewmateId))
+  let answer = outcome.state.answer
+  const block = answer.block
+  if (block != null && prepared.written.length > 1) {
+    answer.block = `${path}: ${block}`
+  }
+  for (const [field, given] of [["input", answer.input != null], ["output", answer.outputSet]]) {
+    if (given) {
+      conflicts.push({ field, earlier: "", winner: "", words: prompts.hookFieldWithoutEffect(outcome.name, field, path, met.by) })
+    }
+  }
+  answer.input = null
+  answer.outputSet = false
+  answer.permission = null
+  return { ...outcome, state: { ...outcome.state, answer } }
+}
+
+function permissionOf(outcome: hookAnswer.HookOutcome): string | null {
+  return outcome.state.kind == "answered" ? outcome.state.answer.permission : null
+}
+
+function permissionOver(prepared: PreparedHooks, ran: Ran[]): string | null {
+  if (ran.some(each => permissionOf(each.outcome) == "ask")) {
+    return "ask"
+  }
+  const allowed = ran.filter(each => permissionOf(each.outcome) == "allow")
+  const whole = allowed.some(each => each.met == null)
+  const every = allowed.length > 0 && prepared.written.every(file => allowed.some(each => each.met?.file.path == file.path))
+  return whole || every ? "allow" : null
+}
+
+function stops(ran: Ran): bool {
+  return ran.outcome.state.kind == "answered" && (ran.outcome.state.answer.block != null || ran.outcome.state.answer.stop != null)
+}
+
 function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell, clock, random, screen, network, secrets {
   const event = prepared.event
   if (prepared.matched.length == 0) {
     return nothingFired(event)
   }
+  const atOnce = prepared.written.length == 0 ? prepared.matched.length : FILE_HOOKS_AT_ONCE
+  let ran: Ran[] = []
+  for (let from = 0; from < prepared.matched.length && !ran.some(stops); from += atOnce) {
+    ran = ran.concat(runTogether(prepared, from, min(prepared.matched.length, from + atOnce)))
+  }
+  let conflicts: hookAnswer.Conflict[] = []
+  const outcomes = ran.map(each => forFile(each, prepared, conflicts))
+  let answer = hookAnswer.foldAnswers(event, outcomes)
+  answer.permission = permissionOver(prepared, ran)
+  answer.conflicts = answer.conflicts.concat(conflicts)
+  return { event, answer, outcomes }
+}
+
+function runTogether(prepared: PreparedHooks, from: int, to: int): Ran[] uses files, shell, clock, random, screen, network, secrets {
+  const event = prepared.event
   let running: Running[] = []
-  let index = 0
-  for (const match of prepared.matched) {
+  for (let index = from; index < to; index += 1) {
+    const match = prepared.matched[index]
+    const payloadJson = prepared.payloads[index]
     const name = hookSchema.hookEntryName(match.entry)
     const blocks = failsClosed(match.entry, event)
     const live = !match.entry.once || hookMatching.claimOnceHook(match.id, prepared.options.scope)
@@ -178,16 +263,16 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
       done = outcomeOf(match, hookId, name, event, 0, hookAnswer.failedState(failedLine("spawn", 1, `${event} runs ${contract.hookKindsOf(event).join(" and ")} hooks only`, name, event, blocks)), blocks)
     } else if (kind == "question") {
       const timeoutMs = clockOf(match.entry, prepared.options.budgetMs)
-      const run: runnerRegistry.ModelHookRun = { text: match.entry.question ?? "", name, event, payloadJson: prepared.payloadJson, answerSchema: contract.hookAnswerJsonSchema(event), model: match.entry.model, timeoutMs, seat: prepared.options.scope.crewmateId }
+      const run: runnerRegistry.ModelHookRun = { text: match.entry.question ?? "", name, event, payloadJson, answerSchema: contract.hookAnswerJsonSchema(event), model: match.entry.model, timeoutMs, seat: prepared.options.scope.crewmateId }
       const end = questionRunner.runQuestionHook(run)
       done = outcomeOf(match, hookId, name, event, end.durationMs, modelEndToState(event, name, end, timeoutMs, blocks), blocks)
     } else if (kind == "crewmate") {
       const timeoutMs = clockOf(match.entry, prepared.options.budgetMs)
-      const run: runnerRegistry.ModelHookRun = { text: match.entry.crewmate ?? "", name, event, payloadJson: prepared.payloadJson, answerSchema: contract.hookAnswerJsonSchema(event), model: match.entry.model, timeoutMs, seat: prepared.options.scope.crewmateId }
+      const run: runnerRegistry.ModelHookRun = { text: match.entry.crewmate ?? "", name, event, payloadJson, answerSchema: contract.hookAnswerJsonSchema(event), model: match.entry.model, timeoutMs, seat: prepared.options.scope.crewmateId }
       const end = crewmateRunner.runCrewmateHook(run)
       done = outcomeOf(match, hookId, name, event, end.durationMs, modelEndToState(event, name, end, timeoutMs, blocks), blocks)
     } else {
-      const run: commandRunner.CommandHookRun = { command: match.entry.run ?? "", shell: match.entry.shell ?? "bash", name, event, index, payloadJson: prepared.payloadJson, timeoutMs: clockOf(match.entry, prepared.options.budgetMs), source: match.source, cwd: prepared.options.scope.cwd != "" ? prepared.options.scope.cwd : filesCwd.getCwd(prepared.options.scope.crewmateId) }
+      const run: commandRunner.CommandHookRun = { command: match.entry.run ?? "", shell: match.entry.shell ?? "bash", name, event, index, payloadJson, timeoutMs: clockOf(match.entry, prepared.options.budgetMs), source: match.source, cwd: prepared.options.scope.cwd != "" ? prepared.options.scope.cwd : filesCwd.getCwd(prepared.options.scope.crewmateId) }
       if (match.entry.background || match.entry.wake) {
         background.startBackgroundHook({ id: match.id, name, event, source: match.source, wake: match.entry.wake, run, sessionId: prepared.options.scope.sessionId })
         done = { id: match.id, name, event, source: match.source, durationMs: 0, state: hookAnswer.backgroundState() }
@@ -196,22 +281,21 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
       }
     }
     running.push({ match, hookId, name, started, blocks, live, done })
-    index += 1
   }
-  let outcomes: hookAnswer.HookOutcome[] = []
+  let ended: Ran[] = []
   for (const hook of running) {
     if (!hook.live) {
       continue
     }
     const done = hook.done
     if (done != null) {
-      outcomes.push(done)
+      ended.push({ outcome: done, met: hook.match.met })
       continue
     }
     const end = commandRunner.withoutKeys(awaited(hook.started, prepared.options.scope.crewmateId))
-    outcomes.push(outcomeOf(hook.match, hook.hookId, hook.name, event, end.durationMs, endedState(event, hook.name, end, hook.blocks), hook.blocks))
+    ended.push({ outcome: outcomeOf(hook.match, hook.hookId, hook.name, event, end.durationMs, endedState(event, hook.name, end, hook.blocks), hook.blocks), met: hook.match.met })
   }
-  return { event, answer: hookAnswer.foldAnswers(event, outcomes), outcomes }
+  return ended
 }
 
 function fireHooks(event: string, fields: Map<string, json.Value>, options: HookFireOptions): HookFireResult uses files, shell, clock, random, screen, network, secrets {

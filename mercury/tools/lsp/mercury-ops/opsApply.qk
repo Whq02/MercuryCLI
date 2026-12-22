@@ -135,6 +135,11 @@ function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, opera
   if (planRefusal != null) {
     return planRefusal
   }
+  const proof = toolHooks.proofFor(env.seat, useId, planned.map(file => file.abs))
+  const cleared = proof.cleared
+  if (cleared == null) {
+    return opsTypes.unjudged(proof.unjudged)
+  }
   for (const file of planned) {
     fileHistory.fileHistoryTrackEdit(file.abs, useId)
   }
@@ -154,7 +159,7 @@ function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, opera
     targets.push({ canonicalPath: p.abs, originalDigest: hash.sha256Hex(p.create ? "" : p.originalText), plannedDigest: hash.sha256Hex(p.newText), originalBytes: p.create ? "" : p.originalText, plannedBytes: p.newText, kind: p.create ? "create" : "write" })
   }
   const owner = env.seat
-  const commit = changeSetCommit.runTextChangeSetCommit({ ownerKey: owner, source: "lsp", planDigest: changeSetCommit.commitPlanDigest(targets), targets })
+  const commit = changeSetCommit.runTextChangeSetCommit({ ownerKey: owner, source: "lsp", planDigest: changeSetCommit.commitPlanDigest(targets), targets, cleared })
   const failure = commitFailureOf(env, commit, planned)
   if (failure != null) {
     return failure

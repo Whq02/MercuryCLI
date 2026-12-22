@@ -282,7 +282,7 @@ function reviewerOffersTool(t: tool.Tool): bool uses files, shell, clock, random
 function restrictReviewerTools(offered: dialog.Tool[]): dialog.Tool[] uses files, clock, shell, screen, random {
   let kept: dialog.Tool[] = []
   for (const each of offered) {
-    for (const t of toolList.TOOLS) {
+    for (const t of toolList.all()) {
       if (t.name == each.name && reviewerOffersTool(t)) {
         kept.push(each)
       }

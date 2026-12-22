@@ -525,7 +525,7 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
     }
     undoNext = { messageId: undoId, trackedFileBackups: saved, timestamp: now, restoredDigests: digests }
   }
-  const outcome = changeSetCommit.runTextChangeSetCommit({ ownerKey: opts.ownerKey, source: changeSetCommit.OPERATOR_SOURCE, planDigest: changeSetCommit.commitPlanDigest(targets), targets })
+  const outcome = changeSetCommit.runTextChangeSetCommit({ ownerKey: opts.ownerKey, source: changeSetCommit.OPERATOR_SOURCE, planDigest: changeSetCommit.commitPlanDigest(targets), targets, cleared: toolHooks.operatorsOwn(targets.map(t => t.canonicalPath)) })
   switch (outcome.kind) {
     case "committed", "replayed": {
       for (const t of targets) {

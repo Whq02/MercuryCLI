@@ -668,7 +668,7 @@ function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: 
   }
 }
 
-function runOp(op: string, args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, clock, shell, screen, random, network {
+function runOp(op: string, args: Map<string, json.Value>, root: string, owner: string, use: tool.Use): OpAnswer uses files, clock, shell, screen, random, network, secrets fails tools.Refused {
   switch (op) {
     case "status":
       return statusOp(root)
@@ -715,7 +715,8 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
           }
           return failedOp(resultText.data(refused.message))
         }
-        const out = conflictRegions.applyResolution(plan, owner != "main" && crew.halted(owner))
+        const cleared = toolHooks.clearance(use, plan.files.map(file => writtenFiles.file(paths.join(filesPath.style(), root, file.path))))
+        const out = conflictRegions.applyResolution(plan, owner != "main" && crew.halted(owner), toolHooks.withOwnFile(cleared, plan.indexPath))
         return out.ok ? { result: resultText.data(out.detail), outcome: "succeeded" } : failedOp(resultText.data(`resolve refused: ${out.reason}`))
       }
       const path = text(args, "path")
@@ -724,14 +725,30 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
       if (path == "" || (take == "" && content == null)) {
         return failedOp(gitResultWords.RESOLVE)
       }
-      const out = gitPlan.resolveConflict(owner, root, path, take, content != null && content.kind == "string" ? content.string : null)
+      const cleared = toolHooks.clearance(use, [writtenFiles.file(paths.join(filesPath.style(), root, path))])
+      const out = gitPlan.resolveConflict(owner, root, path, take, content != null && content.kind == "string" ? content.string : null, cleared)
       return out.ok ? { result: out.detail, outcome: "succeeded" } : failedOp(gitResult.join(resultText.format(gitResultWords.REFUSED, [["op", "resolve"]]), " ", out.reason))
     }
   }
   return hostOp(op, args, root, owner)
 }
 
-function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, clock, shell, screen, random, network fails tools.Refused {
+function filesWritten(given: json.Value, seat: string): writtenFiles.File[] uses files, shell, random {
+  const args = given != null && given.kind == "map" ? given.map : new Map()
+  if (text(args, "op") != "resolve") {
+    return []
+  }
+  const placed = repoFolder.resolveRepoFolder(folderOf(args, seat))
+  if (placed.state == "refused") {
+    return []
+  }
+  const resolutions = args.get("resolutions") ?? null
+  const plan = resolutions != null && resolutions.kind == "list" ? conflictRegions.prepareResolution(seat == "" ? "main" : seat, placed.root, choicesOf(resolutions.list), json.stringify(resolutions)).plan : null
+  const named = plan == null ? [text(args, "path")].filter(path => path != "") : plan.files.map(file => file.path)
+  return named.map(path => writtenFiles.file(paths.join(filesPath.style(), placed.root, path)))
+}
+
+function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, clock, shell, screen, random, network, secrets fails tools.Refused {
   if (given == null || given.kind != "map") {
     fail tools.Refused { why: prompts.FIELDS }
   }
@@ -745,13 +762,13 @@ function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, cloc
     if (placed.state == "refused") {
       answer = failedOp(placed.note)
     } else {
-      answer = runOp(op, args, placed.root, use.seat == "" ? "main" : use.seat)
+      answer = runOp(op, args, placed.root, use.seat == "" ? "main" : use.seat, use)
       if (placed.via == "below") {
         answer = { ...answer, result: gitResult.join(answer.result, "\n", gitResult.gitRepositoryBelow(placed.root, folder)) }
       }
     }
   } else {
-    answer = runOp(op, args, folder, use.seat == "" ? "main" : use.seat)
+    answer = runOp(op, args, folder, use.seat == "" ? "main" : use.seat, use)
   }
   let out: Map<string, json.Value> = new Map()
   out.set("op", jsonvalue.text(op))

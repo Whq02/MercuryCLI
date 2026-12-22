@@ -4,7 +4,7 @@ function sessionToolNames(): string[] uses files, shell, clock, secrets {
   let names: string[] = []
   if (selected == null && envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))) {
     for (const name of tools.BARE_TOOLS) {
-      const t = toolList.TOOLS.find(one => one.name == name)
+      const t = toolList.all().find(one => one.name == name)
       if (t == null || tools.wholeToolDenyRuleFor(t, context) != null) {
         continue
       }
@@ -12,7 +12,7 @@ function sessionToolNames(): string[] uses files, shell, clock, secrets {
     }
   } else {
     const model = engineModel.getEngineModel()
-    for (const t of toolList.TOOLS) {
+    for (const t of toolList.all()) {
       if (tools.SPECIAL_TOOL_NAMES.includes(t.name) || (selected != null && !selected.includes(t.name)) || tools.wholeToolDenyRuleFor(t, context) != null) {
         continue
       }

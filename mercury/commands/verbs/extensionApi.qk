@@ -61,7 +61,7 @@ function walk(r: redactSecrets.Redactor, value: json.Value): json.Value {
 
 function contextOf(project: string): json.Value uses files, shell {
   let tools: json.Value[] = []
-  for (const tool of toolList.TOOLS) {
+  for (const tool of toolList.all()) {
     let fn: Map<string, json.Value> = new Map()
     fn.set("name", tool.name)
     const hint = tool.searchHint?.text

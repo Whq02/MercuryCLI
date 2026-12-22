@@ -168,6 +168,15 @@ function planFor(input: Input, cwd: string): Planned uses files, shell, random, 
   return { scope, plan }
 }
 
+function filesWritten(given: json.Value, seat: string): writtenFiles.File[] uses files, shell, random, network, clock {
+  const input = catch read(given)
+  if (!input.ok || !input.value.apply) {
+    return []
+  }
+  const planned = catch planFor(input.value, filesCwd.getCwd(seat))
+  return planned.ok && (input.value.plan ?? "").trim() == planned.value.plan.token ? planned.value.plan.files.map(f => writtenFiles.file(f.abs)) : []
+}
+
 function joined(values: int[], sep: string): string {
   let parts: string[] = []
   for (const v of values) {
@@ -323,7 +332,7 @@ function answered(use: tool.Use, input: Input, scope: astScope.AstScope, plan: a
   return { kind: "result", id: use.id, text: tools.cut(body.today), modelText: resultText.changed(tools.cut(body.today), tools.cut(body.text)), failed: false, toolUseResult: { kind: "map", map: out }, effect }
 }
 
-function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random, screen fails tools.Refused {
+function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random, screen, secrets fails tools.Refused {
   const startedAt = clock.now()
   const input = read(given)
   const cwd = filesCwd.getCwd(use.seat)
@@ -365,6 +374,7 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
   if (denied.length > 0) {
     fail ideResult.refusal(ideAstText.astApplyRefused(denied, ruled))
   }
+  const cleared = toolHooks.clearance(use, plan.files.map(f => writtenFiles.file(f.abs)))
   for (const f of plan.files) {
     fileHistory.fileHistoryTrackEdit(f.abs, use.id)
   }
@@ -373,7 +383,7 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
   for (const f of plan.files) {
     commits.push({ canonicalPath: f.abs, originalText: f.before, plannedText: f.after })
   }
-  const outcome = changeSetCommit.runVerbatimTextCommit(owner, "ast-edit", commits)
+  const outcome = changeSetCommit.runVerbatimTextCommit(owner, "ast-edit", commits, cleared)
   if (outcome.kind == "stale") {
     fail ideResult.refusal(ideResult.fill(ideResultWords.astStale, { rels: relsOf(plan, outcome.stalePaths) }))
   }

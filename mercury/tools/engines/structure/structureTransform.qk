@@ -265,7 +265,7 @@ function relative(root: string, path: string): string {
   return structureScanPaths.posixRelative(root, path)
 }
 
-function applyPreview(owner: string, previewId: string): ApplyOutcome uses files, shell, network, clock, random fails ApplyRefused {
+function applyPreview(owner: string, previewId: string, use: tool.Use): ApplyOutcome uses files, shell, network, clock, random, screen, secrets fails ApplyRefused | tools.Refused {
   const preview = structureStore.getPreview(owner, previewId)
   if (preview == null) {
     fail ApplyRefused { code: "absent", reason: ideResult.fill(ideStructureWords.ABSENT, { id: previewId }) }
@@ -313,7 +313,8 @@ function applyPreview(owner: string, previewId: string): ApplyOutcome uses files
     transformed.set(f.file, next)
     commits.push({ canonicalPath: full, originalText: original, plannedText: next })
   }
-  const outcome = changeSetCommit.runVerbatimTextCommit(owner, "structure", commits)
+  const cleared = toolHooks.clearance(use, commits.map(file => writtenFiles.file(file.canonicalPath)))
+  const outcome = changeSetCommit.runVerbatimTextCommit(owner, "structure", commits, cleared)
   if (outcome.kind == "stale") {
     const rels = outcome.stalePaths.map(p => relative(preview.root, p))
     structureStore.setPreviewState(owner, previewId, "stale", `changed since preview: ${rels.join(", ")}`)

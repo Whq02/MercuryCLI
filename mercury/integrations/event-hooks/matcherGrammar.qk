@@ -1,6 +1,5 @@
 const COMMAND_TOOLS = ["Bash", "PowerShell"]
-const PATH_TOOLS = ["Read", "Edit", "Write", "NotebookEdit", "NotebookRead", "Glob", "Grep"]
-const RULE_ARGUMENT_WORDS = "the command of Bash and PowerShell and the path of Read, Edit, Write, NotebookEdit, NotebookRead, Glob and Grep, the domain of WebFetch and the type of Crewmate"
+const READERS = ["Read", "NotebookRead", "Glob", "Grep"]
 
 function word(c: string): bool {
   return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_"
@@ -29,7 +28,7 @@ function ruleArgumentOf(name: string): string {
   if (COMMAND_TOOLS.includes(name)) {
     return "command"
   }
-  if (PATH_TOOLS.includes(name)) {
+  if (READERS.includes(name) || toolList.writesOf(name).kind != "unnamed") {
     return "path"
   }
   if (name == "WebFetch") {
@@ -128,7 +127,7 @@ function matcherArgumentFault(matcher: string | null): string | null {
     if (clause.ruleContent == null || ruleArgumentOf(clause.toolName) != "") {
       continue
     }
-    return `match reads ${RULE_ARGUMENT_WORDS}, not the arguments of ${clause.toolName}: ${json.stringify({ kind: "string", string: matcher })}`
+    return `match reads the arguments of these tools only: ${COMMAND_TOOLS.concat(["WebFetch"], READERS).join(", ")} and the tools that name the files they write. ${clause.toolName} is not one of them: ${json.stringify({ kind: "string", string: matcher })}`
   }
   return null
 }

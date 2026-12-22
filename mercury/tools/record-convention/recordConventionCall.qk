@@ -8,7 +8,17 @@ function pathOf(result: projectInstructionWriter.CaptureResult): string {
   }
 }
 
-function recordConventionCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock fails tools.Refused {
+function planOf(given: json.Value, seat: string): projectInstructionWriter.CapturePlan uses files, shell {
+  const replaces = wirecore.at(given, "replaces")
+  return projectInstructionWriter.planProjectInstruction(filesCwd.getCwd(seat), wirecore.text(given, "rule"), replaces != null && replaces.kind == "string" ? replaces.string : null)
+}
+
+function filesWritten(given: json.Value, seat: string): writtenFiles.File[] uses files, shell {
+  const plan = planOf(given, seat)
+  return plan.write ? [writtenFiles.file(plan.path)] : []
+}
+
+function recordConventionCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
   if (given == null || given.kind != "map") {
     fail tools.Refused { why: prompts.FIELDS }
   }
@@ -23,8 +33,9 @@ function recordConventionCall(given: json.Value, use: tool.Use): dialog.Part use
     said.set("detail", note)
     return { kind: "result", id: use.id, text: note, failed: false, toolUseResult: { kind: "map", map: said }, effect: { outcome: "no-change", operation: "file.convention", changedPaths: [], evidence: note, startedAt, completedAt: clock.now() } }
   }
-  const replaces = given.map.get("replaces")
-  const result = projectInstructionWriter.captureProjectInstruction(filesCwd.getCwd(use.seat), rule, replaces != null && replaces.kind == "string" ? replaces.string : null) catch (e: NotFound | Denied) {
+  const plan = planOf(given, use.seat)
+  const cleared = toolHooks.clearance(use, plan.write ? [writtenFiles.file(plan.path)] : [])
+  const result = projectInstructionWriter.captureProjectInstruction(plan, cleared) catch (e: NotFound | Denied) {
     fail tools.Refused { why: prompts.cannotWrite(e.path) }
   }
   const detail = projectInstructionWriter.describeCaptureResult(result)

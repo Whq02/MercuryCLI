@@ -12,12 +12,17 @@ type OpOutput = {
   omittedEdits: int,
   plan: string,
   written: string[],
+  unjudged: string[],
   evidence: string,
   details: json.Value
 }
 
 function out(result: string, resultCount: int, fileCount: int, outcome: string, evidence: string): OpOutput {
-  return { result, resultCount, fileCount, applied: -1, outcome, changeView: null, edits: null, omittedEdits: 0, plan: "", written: [], evidence, details: null }
+  return { result, resultCount, fileCount, applied: -1, outcome, changeView: null, edits: null, omittedEdits: 0, plan: "", written: [], unjudged: [], evidence, details: null }
+}
+
+function unjudged(paths: string[]): OpOutput {
+  return { ...out("", 0, 0, "failed", ""), unjudged: paths }
 }
 
 function detail(pairs: [string, json.Value][]): json.Value {

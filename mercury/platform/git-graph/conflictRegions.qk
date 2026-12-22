@@ -251,7 +251,7 @@ function held(path: string): string | null uses files {
   }
 }
 
-function applyResolution(plan: ResolutionPlan, cancelled: bool): AppliedResolution uses files, shell, clock, random {
+function applyResolution(plan: ResolutionPlan, cancelled: bool, cleared: toolHooks.Cleared): AppliedResolution uses files, shell, clock, random {
   const root = plan.root
   const style = filesPath.style()
   const lockPath = `${plan.indexPath}.lock`
@@ -277,7 +277,7 @@ function applyResolution(plan: ResolutionPlan, cancelled: bool): AppliedResoluti
     fresh = fresh && held(paths.join(style, root, f.path)) == f.before
   }
   if (fresh) {
-    out = settled(plan, temporary)
+    out = settled(plan, temporary, cleared)
   }
   files.remove(temporary) catch {
   }
@@ -286,7 +286,7 @@ function applyResolution(plan: ResolutionPlan, cancelled: bool): AppliedResoluti
   return out
 }
 
-function settled(plan: ResolutionPlan, temporary: string): AppliedResolution uses files, shell, clock, random {
+function settled(plan: ResolutionPlan, temporary: string, cleared: toolHooks.Cleared): AppliedResolution uses files, shell, clock, random {
   const root = plan.root
   const style = filesPath.style()
   let targets: changeSetCommit.CommitTarget[] = []
@@ -312,7 +312,7 @@ function settled(plan: ResolutionPlan, temporary: string): AppliedResolution use
     }
     targets.push({ canonicalPath: plan.indexPath, originalBytes: plan.index, plannedBytes: planned, originalDigest: hash.sha256Hex(plan.index), plannedDigest: hash.sha256Hex(planned), kind: "write" })
   }
-  const outcome = changeSetCommit.runTextChangeSetCommit({ ownerKey: plan.owner, source: "git.resolve", planDigest: plan.id, targets })
+  const outcome = changeSetCommit.runTextChangeSetCommit({ ownerKey: plan.owner, source: "git.resolve", planDigest: plan.id, targets, cleared })
   if (outcome.kind == "stale") {
     return refusedApply(`${plan.id} is stale — nothing written`)
   }

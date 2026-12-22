@@ -729,7 +729,7 @@ function leadHex(text: string, width: int): string {
   return transactionPlane.hex(text.slice(0, width).bytes())
 }
 
-function resolveConflict(owner: string, root: string, path: string, take: string, content: string | null): IndexOp uses files, shell, clock, random {
+function resolveConflict(owner: string, root: string, path: string, take: string, content: string | null, cleared: toolHooks.Cleared): IndexOp uses files, shell, clock, random {
   const read = observe.gitStatus(root)
   const status = read.status
   if (status == null) {
@@ -757,6 +757,10 @@ function resolveConflict(owner: string, root: string, path: string, take: string
   }
   const env = subprocessEnv.subprocessEnv("own", false)
   const target = paths.join(filesPath.style(), root, path)
+  const lacking = toolHooks.lacking(cleared, [target])
+  if (lacking != null) {
+    return refusedIndex(resultText.data(lacking))
+  }
   let fault = ""
   if (wide) {
     let pieces: string[] = []

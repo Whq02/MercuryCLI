@@ -109,7 +109,7 @@ function describeQueryResult(r: structureContracts.StructureQueryResult): ideRes
   return { today: prefix + ideStructureWords.TRUNCATED.today + tail, text: prefix + ideStructureWords.TRUNCATED.text + tail }
 }
 
-function runOp(input: StructureTool.Input, owner: string, root: string): Ran uses files, shell, network, clock, random {
+function runOp(input: StructureTool.Input, owner: string, root: string, use: tool.Use): Ran uses files, shell, network, clock, random, screen, secrets fails tools.Refused {
   if (input.op == "query") {
     let query: structureContracts.StructureQuery = {}
     const select = input.select
@@ -196,7 +196,7 @@ function runOp(input: StructureTool.Input, owner: string, root: string): Ran use
       return note(ideResultWords.STRUCT_NEEDS_PREVIEW)
     }
     const target = structureStore.getPreview(owner, previewId)
-    const outcome = structureTransform.applyPreview(owner, previewId) catch (e: structureTransform.ApplyRefused) {
+    const outcome = structureTransform.applyPreview(owner, previewId, use) catch (e: structureTransform.ApplyRefused) {
       return note(ideResult.join(ideResult.fill(ideResultWords.STRUCT_APPLY_REFUSED, { code: e.code }), " ", e.reason))
     }
     const applied = ideResult.fill(ideStructureWords.APPLIED, { id: previewId, count: `${outcome.changedPaths.length}` })
@@ -294,6 +294,15 @@ function validateInput(input: StructureTool.Input, offered: string[]): tool.Vali
   return ""
 }
 
+function filesWritten(given: json.Value, seat: string): writtenFiles.File[] uses files, shell, random {
+  const preview = wirecore.text(given, "op") == "apply" ? structureStore.getPreview(resolveOwner.processOwnerForLane(seat == "" ? null : seat), wirecore.text(given, "previewId")) : null
+  if (preview == null) {
+    return []
+  }
+  const root = preview.root
+  return preview.files.map(file => writtenFiles.file(paths.join(filesPath.style(), root, file.file)))
+}
+
 function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
   if (wirecore.text(given, "op") != "apply") {
     return { behavior: "allow", message: "", updatedInput: given }
@@ -318,12 +327,12 @@ function validated(given: json.Value, use: tool.Use): tool.Validation uses shell
   return validateInput(input, use.offered)
 }
 
-function structureCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random fails tools.Refused {
+function structureCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random, screen, secrets fails tools.Refused {
   const input = json.parse<StructureTool.Input>(json.stringify(given)) catch {
     fail tools.Refused { why: prompts.FIELDS }
   }
   const startedAt = clock.now()
-  const op = runOp(input, resolveOwner.processOwnerForLane(use.seat == "" ? null : use.seat), filesCwd.getCwd(use.seat))
+  const op = runOp(input, resolveOwner.processOwnerForLane(use.seat == "" ? null : use.seat), filesCwd.getCwd(use.seat), use)
   let output: Map<string, json.Value> = new Map()
   output.set("op", input.op)
   output.set("result", op.result)

@@ -174,7 +174,11 @@ function frameGrab(path: string, limitMs: int): string uses files, shell fails m
   fail failed(said != "" ? said : prompts.ffmpegNoFrame(done.code))
 }
 
-function saveNewFile(project: string, path: string, bytes: string, seat: string) uses files, shell, clock, random fails minimaxVideo.Failed {
+function saveNewFile(project: string, path: string, bytes: string, seat: string, cleared: toolHooks.Cleared) uses files, shell, clock, random fails minimaxVideo.Failed {
+  const lacking = toolHooks.lacking(cleared, [path])
+  if (lacking != null) {
+    fail failed(lacking)
+  }
   projectVideoPath(project, path)
   const refusal = leaseDoor.leaseRefusalFor(project, [path], seat)
   if (refusal != null) {
@@ -243,7 +247,7 @@ function collapsed(text: string): string {
   return out
 }
 
-function generateVideo(input: videoShapes.VideoInput, project: string, seat: string): videoShapes.VideoOutput uses files, shell, network, clock, random, secrets {
+function generateVideo(input: videoShapes.VideoInput, project: string, seat: string, path: string, cleared: toolHooks.Cleared): videoShapes.VideoOutput uses files, shell, network, clock, random, secrets {
   const deadline = clock.awake() + (input.timeoutSeconds ?? 1200) * 1000
   let jobId = ""
   let submitting = false
@@ -292,8 +296,7 @@ function generateVideo(input: videoShapes.VideoInput, project: string, seat: str
     const bytes = minimaxVideo.fetchVideo(base, task, left(deadline))
     projectVideoPath(project, plan.outputDir)
     tools.parents(plan.outputDir)
-    const path = paths.join(style, plan.outputDir, `video-${uuid.randomUUID()}.mp4`)
-    saveNewFile(project, path, bytes, seat)
+    saveNewFile(project, path, bytes, seat, cleared)
     const duration: json.Value = task.duration != null ? task.duration : plan.duration
     let lines = [prompts.videoSaved(path), prompts.videoDuration(numberText(duration)), prompts.videoJob(jobId)]
     const usage = task.usage
@@ -311,7 +314,7 @@ function generateVideo(input: videoShapes.VideoInput, project: string, seat: str
       const png = frameGrab(path, left(deadline))
       const folder = paths.dirname(style, path)
       framePath = paths.join(style, folder, `${path.slice(folder.length + 1, path.length - 4)}.png`)
-      saveNewFile(project, framePath, png, seat)
+      saveNewFile(project, framePath, png, seat, toolHooks.withOwnFile(cleared, framePath))
       lines.push(prompts.videoFrame(framePath))
     } catch (e: ffmpeg.Missing) {
       framePath = ""

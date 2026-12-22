@@ -940,6 +940,7 @@ function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int
   if (error.today != "") {
     return unwritten(error, use, startedAt)
   }
+  toolHooks.clearance(use, [{ path: draft.file, input: asked, lands: draft.file }])
   const decision = toolExecution.canUseTool(WriteTool.TOOL, asked, use)
   if (decision.behavior != "allow") {
     fail tools.Refused { why: decision.message }

@@ -98,6 +98,14 @@ function validated(given: json.Value, use: tool.Use): tool.Validation uses files
   return ""
 }
 
+function filesWritten(given: json.Value, seat: string): writtenFiles.File[] uses files, shell {
+  try {
+    return documentFiles.documentPaths(documentSchema.readInput(given), filesCwd.getCwd(seat)).writes.map(writtenFiles.file)
+  } catch (e: documentSchema.DocumentError | files.Denied) {
+    return []
+  }
+}
+
 function documentCall(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random, secrets fails tools.Refused {
   const startedAt = clock.now()
   const cwd = filesCwd.getCwd(use.seat)
@@ -123,7 +131,8 @@ function documentCall(given: json.Value, use: tool.Use): dialog.Part uses files,
       if (source == "" || e.message.includes(source)) fail e
       fail documentSchema.DocumentError { message: `${source}: ${e.message}`, modelMessage: `${source}: ${e.modelMessage ?? e.message}` }
     }
-    const changedPaths = documentFiles.commitDocuments(product, targets)
+    const cleared = toolHooks.clearance(use, targets.map(target => writtenFiles.file(target.path)))
+    const changedPaths = documentFiles.commitDocuments(product, targets, cleared)
     let written: json.Value[] = []
     for (const file of product.files) {
       let entry: Map<string, json.Value> = new Map()
