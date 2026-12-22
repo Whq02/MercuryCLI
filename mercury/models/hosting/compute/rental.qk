@@ -93,6 +93,8 @@ const NO_MODAL_TOKEN = "No Modal token is connected, so nothing was rented. In a
 
 const NO_VAST_KEY = "No Vast.ai API key is connected, so nothing was rented. In a Mercury session: /cloud, VAST.AI."
 
+const NO_LONGER_THERE = "Vast.ai no longer has the machine"
+
 const TRIES_AGAIN = "Mercury tries again every 30 seconds until the provider confirms it."
 
 function failed(message: string): computeTransport.ComputeFailed {
@@ -601,6 +603,19 @@ function endVastRental(record: VastEndRecord): string | null uses files, shell, 
     recordUnconfirmedVastRental({ runnerId: record.id, instanceId: instance != null && regex.test(INSTANCE_ID, instance) ? instance : null, pricePerHour: record.pricePerHour, target, startedAt: record.startedAt, deadlineAt: record.expiresAt, reason: cause, recordedAt: dates.iso(clock.now()) })
     fail failed(`${target}${itemGap.GAP}destroy sent; Vast.ai did not confirm (${cause})\n${target}${itemGap.GAP}it may still bill $${record.pricePerHour.toFixed(2)}/hr\n${record.kept == true ? TRIES_AGAIN : `Try again: mercury cloud down ${record.id}${itemGap.GAP}it is also under /llmhost, Machines I\u{2019}m paying for`}`)
   }
+}
+
+function lostVast(instance: string): string uses files, shell, network, clock, secrets {
+  const client = vastClient() catch {
+    return ""
+  }
+  const read = catch vast.stateOf(client, instance)
+  if (!read.ok) {
+    return hostVendors.failureStatus(() => {
+      fail read.failure
+    }) == 404 ? NO_LONGER_THERE : ""
+  }
+  return read.value == "gone" ? NO_LONGER_THERE : read.value == "stopped" ? "Vast.ai stopped the machine" : ""
 }
 
 function endRental(record: runnerLease.RunnerRecord): string | null uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {

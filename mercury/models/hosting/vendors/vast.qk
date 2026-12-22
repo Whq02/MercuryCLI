@@ -676,6 +676,15 @@ function get(client: VastClient, id: string): runpod.HostPod uses clock, network
   return podOf(client, row)
 }
 
+function stateOf(client: VastClient, id: string): "gone" | "stopped" | "" uses clock, network fails hostVendors.VendorFailure {
+  if (!regex.test(NUMERIC_ID, id)) {
+    fail refused("Vast.ai requires a numeric instance ID.")
+  }
+  const row = hostHttp.request(client.api, `/api/v0/instances/${id}/`, "GET", null, false, instanceOne).instances
+  const state = row?.actual_status
+  return row == null ? "gone" : state == "exited" || state == "stopped" ? "stopped" : ""
+}
+
 function chargePage(text: string): ChargePage | null fails json.BadJson | json.Mismatch {
   const read: ChargePage = json.parse(text)
   return read.success && read.next_token != "" && read.results.every(row => (row.items ?? []).every(item => Number.isFinite(item.amount))) ? read : null

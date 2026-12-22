@@ -6,7 +6,7 @@ type MachineAsk = { vendor: "box" | "modal" | "vast", label: string, box: string
 
 type Up = { lease: runnerLease.RunnerLease, hub: runnerSync.Hub, program: string }
 
-type Machine = { id: string, ask: MachineAsk, seats: Map<string, Room>, homes: Map<string, string>, purses: Map<string, float>, doing: string, up: Up | null, over: bool, unended: bool, why: string, sent: string[], replacedUsd: float, lease: string }
+type Machine = { id: string, ask: MachineAsk, seats: Map<string, Room>, homes: Map<string, string>, purses: Map<string, float>, doing: string, up: Up | null, over: bool, unended: bool, unheard: bool, why: string, sent: string[], replacedUsd: float, lease: string }
 
 type Spent = { usd: float, words: string }
 
@@ -30,6 +30,8 @@ const LAST_MS = 30000
 
 const LOOK_MS = 2000
 
+const ASK_EVERY_MS = 5000
+
 const THE_MACHINE_STARTS = "the machine starts"
 const MERCURY_GOES = "Mercury goes to the machine"
 const NOT_DESTROYED = "not destroyed yet, Mercury tries again"
@@ -51,7 +53,7 @@ door function machinesHere(): Machine[] {
 door function keepNew(ask: MachineAsk, seats: Map<string, Room>): string {
   opened += 1
   const id = `machine-${opened}`
-  machines.set(id, { id, ask, seats, homes: new Map(), purses: { [ask.group]: ask.modelUsd }, doing: THE_MACHINE_STARTS, up: null, over: false, unended: false, why: "", sent: [ask.checkout.commit], replacedUsd: 0.0, lease: "" })
+  machines.set(id, { id, ask, seats, homes: new Map(), purses: { [ask.group]: ask.modelUsd }, doing: THE_MACHINE_STARTS, up: null, over: false, unended: false, unheard: false, why: "", sent: [ask.checkout.commit], replacedUsd: 0.0, lease: "" })
   return id
 }
 
@@ -105,6 +107,25 @@ door function over(id: string, why: string) {
   machine.why = why
   machines.set(id, machine)
   runnerRows.factsMoved()
+}
+
+door function noAnswer(id: string) {
+  let machine = machines.get(id)
+  if (machine == null) {
+    return
+  }
+  machine.unheard = true
+  machines.set(id, machine)
+}
+
+door function takeNoAnswer(id: string): bool {
+  let machine = machines.get(id)
+  if (machine == null || !machine.unheard) {
+    return false
+  }
+  machine.unheard = false
+  machines.set(id, machine)
+  return true
 }
 
 door function unended(id: string) {
@@ -332,6 +353,7 @@ function bringUp(id: string): int uses files, shell, network, clock, random, sec
 
 function watching(id: string) uses files, shell, network, clock, random, secrets, screen {
   let lookAt = clock.awake() + BRANCH_EVERY_MS
+  let askAt = clock.awake()
   while (!isOver(id)) {
     const up = machineOf(id)?.up
     if (up == null) {
@@ -343,6 +365,14 @@ function watching(id: string) uses files, shell, network, clock, random, secrets
         over(id, limitWords(machine.ask, runnerLease.stopReason(up.lease.id) ?? ""))
       }
       return
+    }
+    if (clock.awake() >= askAt && takeNoAnswer(id)) {
+      const lost = up.lease.vendor == "vast" ? rental.lostVast(up.lease.resourceId ?? "") : ""
+      if (lost != "") {
+        over(id, lost)
+        return
+      }
+      askAt = clock.awake() + ASK_EVERY_MS
     }
     if (clock.awake() >= lookAt) {
       branchSent(id, up)

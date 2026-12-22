@@ -189,6 +189,7 @@ function following(run: SeatRun, live: Live, began: clock.Mark): int uses files,
         active: () => !crew.halting(name) && !sharedMachine.isOver(run.machine) && leaseRuns(id),
         waiting: (words, waitMs) => {
           note({ runner: id, type: "reconnecting", words, waitMs })
+          sharedMachine.noAnswer(run.machine)
           chat.crewed(crew.change(name, { wait: `no answer from ${run.target}${itemGap.GAP}trying again` }))
         },
         rows: (lines, bytes) => {
