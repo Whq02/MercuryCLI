@@ -3,7 +3,7 @@ const CLAIM_ANSWER_DEADLINE_MS = 10000
 const WARM_BOOT_ALLOWANCE_MS = 45000
 const ONE_GIB = 1073741824
 
-type WarmRunnerEntry = { short: string, workspaceId: string, pid: int | null, spawnedAt: int, lastKeptAt: int, snapshotId: string, kit: sessionKit.SessionKitV1, bypassConsent: bool, startInstant: string | null }
+type WarmRunnerEntry = { short: string, workspaceId: string, pid: int | null, spawned: clock.Mark, lastKept: clock.Mark, snapshotId: string, kit: sessionKit.SessionKitV1, bypassConsent: bool, startInstant: string | null }
 
 type WarmEnsureOutcome = { state: "warmed" | "kept" | "refused", detail: string, short: string | null }
 
@@ -30,12 +30,12 @@ door function dropEntry(workspaceId: string): WarmRunnerEntry | null {
   return entry
 }
 
-door function keptNow(workspaceId: string, now: int) {
+door function keptNow(workspaceId: string) {
   const entry = pool.get(workspaceId)
   if (entry == null) {
     return
   }
-  pool.set(workspaceId, { ...entry, lastKeptAt: now })
+  pool.set(workspaceId, { ...entry, lastKept: clock.mark() })
 }
 
 door function poolNow(): WarmRunnerEntry[] {
@@ -62,8 +62,8 @@ function warmRunnerPoolEnabled(): bool uses shell {
   return flagRegistry.flagEnabled("MERCURY_WARM_RUNNER")
 }
 
-function claimAnswerDeadlineMs(spawnedAt: int, now: int): int {
-  return max(CLAIM_ANSWER_DEADLINE_MS, WARM_BOOT_ALLOWANCE_MS - (now - spawnedAt))
+function claimAnswerDeadlineMs(bootedMs: int): int {
+  return max(CLAIM_ANSWER_DEADLINE_MS, WARM_BOOT_ALLOWANCE_MS - bootedMs)
 }
 
 function refusedWarm(detail: string): WarmEnsureOutcome {
@@ -154,10 +154,10 @@ function retireWarmRunnersWhere(left: (workspaceId: string) => bool uses files, 
 }
 
 function sweepIdleWarmRunners(): int uses files, shell, screen, network, clock, random, secrets {
-  const now = clock.now()
+  const now = clock.mark()
   let retired = 0
   for (const entry of livePoolEntries()) {
-    const idleMs = now - max(entry.spawnedAt, entry.lastKeptAt)
+    const idleMs = now - entry.lastKept
     if (idleMs < WARM_RUNNER_IDLE_RETIRE_MS) {
       continue
     }
@@ -204,7 +204,7 @@ function ensureWarmRunnerFlight(workspaceId: string, carriedKit: sessionKit.Sess
   if (existing != null) {
     if (entryAlive(existing)) {
       if (sameKit(existing.kit, kit) && existing.bypassConsent == bypassConsent) {
-        keptNow(workspaceId, clock.now())
+        keptNow(workspaceId)
         return { state: "kept", detail: existing.short, short: existing.short }
       }
       retireWarmRunner(workspaceId, sameKit(existing.kit, kit) ? "consent drift \u{2014} the launch consent changed since the warm boot" : "kit drift \u{2014} the menu moved since the warm boot")
@@ -252,8 +252,8 @@ function ensureWarmRunnerFlight(workspaceId: string, carriedKit: sessionKit.Sess
   if (!reg.ok) {
     return refusedWarm(reg.error ?? "registerLongLived refused")
   }
-  const now = clock.now()
-  putEntry({ short, workspaceId, pid: reg.pid, spawnedAt: now, lastKeptAt: now, snapshotId, kit, bypassConsent, startInstant: reg.startInstant })
+  const now = clock.mark()
+  putEntry({ short, workspaceId, pid: reg.pid, spawned: now, lastKept: now, snapshotId, kit, bypassConsent, startInstant: reg.startInstant })
   return { state: "warmed", detail: short, short }
 }
 
@@ -314,7 +314,7 @@ function claimWarmRunner(req: WarmClaimRequest): WarmClaimOutcome uses files, sh
   if (catalogue != null) {
     params.set("openai_catalogue", catalogue)
   }
-  const deadlineMs = claimAnswerDeadlineMs(entry.spawnedAt, clock.now())
+  const deadlineMs = claimAnswerDeadlineMs(clock.mark() - entry.spawned)
   try {
     runnerConnection.request(entry.short, sessionVerbs.runnerName("claim"), { kind: "map", map: params }, deadlineMs)
   } catch (e: peer.PeerDeadline) {
