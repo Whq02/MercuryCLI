@@ -59,7 +59,7 @@ function watch(lease: string): string uses files, shell, clock {
   if (!own(lease)) {
     return refused(`${holdOf(lease, "owner")} could not be locked`)
   }
-  const env = flagRegistry.flagPair("MERCURY_CONFIG_DIR", envUtils.getMercuryHome() ?? "")
+  const env = profileCarry.childPin()
   let whole = subprocessEnv.subprocessEnv("own", false)
   for (const [name, value] of env) {
     whole.set(name, value)

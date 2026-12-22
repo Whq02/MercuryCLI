@@ -43,21 +43,76 @@ function legacyBase(): string | null uses files, shell {
   return user + (windows ? "\\.mercury" : "/.mercury")
 }
 
-function prepare(): string | null uses files, shell {
+function childPin(): Map<string, string> uses files, shell {
+  const env: Map<string, string> = { QUICKSILVER_CONFIG_DIR: settings.homePin() ?? settings.primaryHome() ?? "" }
+  return env
+}
+
+function handToOldLauncher(base: string | null, given: string[]): int | null uses files, shell, secrets {
+  if (base == null || theirStore.explicitStore() || shell.env("QUICKSILVER_HANDED_TO_1_1") == "1") return null
+  const program = base + (files.system() == "windows" ? "\\versions\\1.1.11\\mercury.exe" : "/versions/1.1.11/mercury")
+  try {
+    const entry = files.lstat(program)
+    if (entry.kind != "file" || entry.owner != shell.uid()) return null
+    const env = shell.environ()
+    env.set("QUICKSILVER_HANDED_TO_1_1", "1")
+    const ran = shell.run([program, ...given], { inherit: true, env })
+    return ran.code
+  } catch {
+    return null
+  }
+}
+
+function prepare(given: string[]): int | null uses files, shell, screen, secrets {
   const native = shell.env("QUICKSILVER_CONFIG_DIR") ?? ""
   const windows = files.system() == "windows"
   if (native != "" && suffix(settings.primaryHome(), native, windows) == null) {
     const base = windows ? "%LOCALAPPDATA%\\Quicksilver" : "$HOME/.quicksilver"
-    return `Set QUICKSILVER_CONFIG_DIR to ${base}, ${base}2 or ${base}-work, or unset it.`
+    screen.error(`Set QUICKSILVER_CONFIG_DIR to ${base}, ${base}2 or ${base}-work, or unset it.`)
+    return 1
   }
-  const previous = shell.env("MERCURY_CONFIG_DIR")
-  const pin = settings.homePin()
+  const previous = shell.env("MERCURY_CONFIG_DIR") ?? ""
+  const alias = shell.env("MERCURY_HOME") ?? ""
+  const selected = previous != "" ? previous : alias
+  const old = selected != "" ? legacyBase() : null
+  const prior = suffix(old, selected, windows)
+  const unsupported = prior == null || previous == "" && prior != ""
+  const own = native == "" && selected != "" ? suffix(settings.primaryHome(), selected, windows) : null
+  if (native == "" && selected != "" && unsupported && own == null) {
+    const first = given.at(0) ?? ""
+    const child = first.startsWith("--mercury-")
+    const reviewer = previous == shell.env("HOME") && (first == "--version" || first == "--help")
+    if (child || reviewer) {
+      shell.setenv("MERCURY_CONFIG_DIR", null)
+      shell.setenv("MERCURY_HOME", null)
+      shell.setenv("MERCURY_VERSIONS_DIR", null)
+      return null
+    }
+    const code = handToOldLauncher(old, given)
+    if (code != null) return code
+    const base = windows ? "%USERPROFILE%\\.mercury" : "$HOME/.mercury"
+    if (previous != "") {
+      screen.error(`Set MERCURY_CONFIG_DIR to ${base}, ${base}2 or ${base}-work, or unset it.`)
+    } else {
+      screen.error(`Set MERCURY_HOME to ${base} or unset it.`)
+    }
+    return 1
+  }
+  const pin = own == null ? settings.homePin() : selected
   if (pin == null) return null
-  if (previous != null && suffix(legacyBase(), previous, windows) != null) {
+  if (selected != "") {
     shell.setenv("MERCURY_VERSIONS_DIR", null)
     shell.setenv("MERCURY_CONFIG_DIR", null)
+    shell.setenv("MERCURY_HOME", null)
   }
   if (pin != native) shell.setenv("QUICKSILVER_CONFIG_DIR", pin)
+  if (own != null && own != "" && !theirStore.explicitStore()) {
+    const ran = shell.run([shell.program(), ...given], { inherit: true, env: shell.environ() }) catch {
+      screen.error("Mercury could not start this profile.")
+      return 1
+    }
+    return ran.code
+  }
   return null
 }
 

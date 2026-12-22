@@ -59,12 +59,12 @@ function sandboxEnvironment(home: string, scratch: string): string[] uses files,
   const style = gitRoot.style()
   let pairs: string[] = []
   for (const [name, value] of subprocessEnv.languageServerEnv("window")) {
-    if (name == "HOME" || name == "TMPDIR" || name == "MERCURY_CONFIG_DIR" || name == "XDG_CACHE_HOME" || regex.test(SIGN_IN_NAME, name)) {
+    if (["HOME", "TMPDIR", "XDG_CACHE_HOME", "MERCURY_CONFIG_DIR", "MERCURY_HOME", "MERCURY_CLOUD_HOME", "QUICKSILVER_CONFIG_DIR", "QUICKSILVER_WRITES_HOME"].includes(name) || regex.test(SIGN_IN_NAME, name)) {
       continue
     }
     pairs.push(`${name}=${value}`)
   }
-  return pairs.concat([`HOME=${home}`, `TMPDIR=${scratch}`, `MERCURY_CONFIG_DIR=${home}`, `XDG_CACHE_HOME=${paths.join(style, scratch, "cache")}`])
+  return pairs.concat([`HOME=${home}`, `TMPDIR=${scratch}`, `QUICKSILVER_CONFIG_DIR=${paths.join(style, home, ".quicksilver")}`, `XDG_CACHE_HOME=${paths.join(style, scratch, "cache")}`])
 }
 
 function sandboxedCommand(command: string, worktree: string, receipt: string, scratch: string): string uses files, shell fails tools.Refused | FileError {

@@ -143,11 +143,8 @@ function configureHttp() uses shell {
 const CHECKED_RECURSION = true
 
 function main(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
-  const profileRefused = profileCarry.prepare()
-  if (profileRefused != null) {
-    screen.error(profileRefused)
-    return 1
-  }
+  const profileExit = profileCarry.prepare(given)
+  if (profileExit != null) return profileExit
   const code = launched(given)
   syncExit.runSyncExit(code)
   return code
