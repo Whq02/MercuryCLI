@@ -27,7 +27,7 @@ function validateLocalModel(trimmed: string): validateModelResult.ValidateModelR
     localDiscovery.refreshLocalDiscovery(true, clock.now())
   }
   if (localCatalogue.localRecordFor(trimmed) == null) {
-    return validateModelResult.refused(capitalised(localCallModel.undiscoveredLocalHint(trimmed)))
+    return validateModelResult.refused(capitalised(localCallModel.undiscoveredLocalHint(trimmed, false)))
   }
   return validateModelResult.valid()
 }

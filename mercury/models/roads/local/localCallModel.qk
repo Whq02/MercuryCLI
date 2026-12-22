@@ -1,4 +1,5 @@
 const MERCURY_ENGINE_OUTPUT_CEILING = 32768
+const ANSWER_MS = 1000
 const CREDENTIAL_HINT = "the local server is not reachable."
 const AUTH_REMEDY = "the server rejected the request credential \u{2014} set MERCURY_LOCAL_API_KEY to the key the server was started with (its --api-key), or start it keyless."
 
@@ -31,10 +32,14 @@ function mercuryEngineOutputCeiling(record: localDiscovery.LocalModelRecord): in
   return window == null ? MERCURY_ENGINE_OUTPUT_CEILING : Math.max(1, Math.min(MERCURY_ENGINE_OUTPUT_CEILING, window / 2))
 }
 
-function undiscoveredLocalHint(modelId: string): string {
+function undiscoveredLocalHint(modelId: string, ended: bool): string {
   const wire = localCatalogue.localWireId(modelId)
+  const lead = ended ? "the server of this model is not running" : "no local server lists this model"
   if (localCatalogue.enginesOwnLocalModel(modelId)) {
-    return `no local server lists this model \u{2014} /model serves it on ${localEngineIdentity.ENGINE_WORDS}.`
+    return `${lead} \u{2014} /model serves it on ${localEngineIdentity.ENGINE_WORDS}.`
+  }
+  if (ended) {
+    return `${lead} \u{2014} /localsetup serves it, /model picks another.`
   }
   const shared = localCatalogue.localSharedNameWords(wire)
   if (shared != null) {
@@ -52,8 +57,8 @@ function undiscoveredLocalHint(modelId: string): string {
   return "no local server lists this model \u{2014} /localsetup serves it, /model picks another."
 }
 
-function undiscoveredWords(model: string): string {
-  return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${undiscoveredLocalHint(model)} Model '${engineModel.normalizeModelStringForAPI(model)}' cannot run.`
+function undiscoveredWords(model: string, ended: bool): string {
+  return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${undiscoveredLocalHint(model, ended)} Model '${engineModel.normalizeModelStringForAPI(model)}' cannot run.`
 }
 
 function goneWords(target: route.Target, now: int): string | null uses files, shell, network, clock, random, screen, secrets {
@@ -61,7 +66,22 @@ function goneWords(target: route.Target, now: int): string | null uses files, sh
     return null
   }
   localDiscovery.refreshLocalDiscovery(true, now)
-  return recordOf(target) == null ? undiscoveredWords(nameOf(target)) : null
+  return recordOf(target) == null ? undiscoveredWords(nameOf(target), true) : null
+}
+
+function refuses(record: localDiscovery.LocalModelRecord): bool uses network {
+  const at = route.address(record.baseUrl)
+  if (at == null || !tunnel.loopback(at.host)) {
+    return false
+  }
+  try {
+    network.close(tunnel.open(at.host, at.port, ANSWER_MS))
+  } catch (e: network.Unreachable) {
+    return reconnectLadder.outageIsRefusal(e.code)
+  } catch (e: network.TimedOut) {
+    return false
+  }
+  return false
 }
 
 function ollamaChatUrl(baseUrl: string): string {
@@ -226,7 +246,8 @@ function settleWindow(record: localDiscovery.LocalModelRecord, request: dialog.R
 function admit(target: route.Target, request: dialog.Request, now: int, show: bool): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
   const model = nameOf(target)
   let record = localCatalogue.localRecordFor(model)
-  if (record == null) {
+  const ended = record != null && refuses(record)
+  if (record == null || ended) {
     localDiscovery.refreshLocalDiscovery(true, now)
     record = localCatalogue.localRecordFor(model)
   }
@@ -257,7 +278,7 @@ function admit(target: route.Target, request: dialog.Request, now: int, show: bo
     record = localCatalogue.localRecordFor(model)
   }
   if (record == null) {
-    return { refusal: undiscoveredWords(model), kind: "auth", target }
+    return { refusal: undiscoveredWords(model, ended), kind: "auth", target }
   }
   localWindow.readLocalWindowSettings()
   const settled = settleWindow(record, request, now)
