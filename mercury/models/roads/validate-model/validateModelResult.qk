@@ -17,19 +17,6 @@ function admitted(lane: string, model: string): ValidateModelResult uses files, 
   return refusal == "" ? valid() : refused(refusal)
 }
 
-function emptyList(fetchedAtMs: int, models: int): bool {
-  return catalogueBody.catalogueState(fetchedAtMs, models) == "empty"
-}
-
-function laneEmpty(snapshot: compatRoadCatalogue.Snapshot | null): bool {
-  return snapshot != null && emptyList(snapshot.fetchedAtMs, snapshot.models.length)
-}
-
 function credentialRefused(lastError: string | null): bool {
   return (lastError ?? "").includes("refused the credential")
-}
-
-function listedIn(snapshot: compatRoadCatalogue.Snapshot | null, id: string): bool {
-  const wanted = id.trim().toLowerCase()
-  return snapshot != null && snapshot.models.some(row => row.id.toLowerCase() == wanted)
 }

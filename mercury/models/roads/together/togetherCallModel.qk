@@ -23,17 +23,14 @@ function togetherAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | n
   for (const row of snapshot?.models ?? []) {
     live.push(row.id.toLowerCase())
   }
-  if (compatChatCallModel.empty(snapshot)) {
-    return { refusal: catalogueBody.EMPTY_CATALOGUE, kind, model: wire }
-  }
   if (refused) {
     return { refusal: `${lastError} \u{2014} /logins together replaces the key.`, kind, model: wire }
   }
   if (wire == "") {
     return { refusal: `'together/' names no model inside the together/ namespace \u{2014} /model lists the live Together AI rows.`, kind, model: wire }
   }
-  if (live.length > 0 && !live.includes(wire.toLowerCase())) {
-    return { refusal: compatChatCallModel.notOffered("together", wire, live), kind, model: wire }
+  if (compatChatCallModel.empty(snapshot) || (live.length > 0 && !live.includes(wire.toLowerCase()))) {
+    return compatChatCallModel.unlisted(wire)
   }
   return { refusal: "", kind: "", model: wire, notes: compatChatCallModel.namedNote("Together AI", wire, snapshot, false, "gateway") }
 }

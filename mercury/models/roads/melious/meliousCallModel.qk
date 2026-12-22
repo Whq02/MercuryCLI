@@ -17,7 +17,7 @@ function buildMeliousExtras(args: compatWire.LaneExtrasArgs): Map<string, json.V
 function meliousAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets {
   const lastError = snapshot?.lastError ?? ""
   if (snapshot != null && snapshot.fetchedAtMs > 0 && lastError == "" && compatRoadCatalogue.listedModel("melious", snapshot, asked) == null) {
-    return { refusal: compatChatCallModel.notOffered("melious", asked, snapshot.models.map(row => row.id)), kind: "bad_request", model: asked }
+    return compatChatCallModel.unlisted(asked)
   }
   return { refusal: "", kind: "", model: asked }
 }

@@ -44,9 +44,9 @@ function refused(words: string, kind: string, target: route.Target): compatChatC
   return { refusal: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${words}`, kind, target }
 }
 
-type Judged = { refusal: string, kind: string, model: string | null, unread: bool }
+type Judged = { refusal: string, kind: string, model: string | null, unread: bool, unlisted: bool }
 
-function judged(asked: string, label: string, snapshot: qwenCatalogue.Snapshot | null): Judged uses files, shell, clock, random, screen, secrets {
+function judged(asked: string, snapshot: qwenCatalogue.Snapshot | null): Judged uses files, shell, clock, random, screen, secrets {
   const chosen = asked.trim().toLowerCase() == "qwen" ? qwenCatalogue.newestQwenModel() : asked
   const pin = chosen == null ? null : qwenPins.qwenDisplayPin(chosen)
   const model = chosen == null ? null : qwenCatalogue.qwenListedModel(snapshot, chosen)?.id ?? qwenCatalogue.qwenWireId(chosen)
@@ -55,39 +55,43 @@ function judged(asked: string, label: string, snapshot: qwenCatalogue.Snapshot |
   const credentialRefused = lastError.includes("refused the credential")
   const key = qwenAccounts.resolveQwenApiKey()?.key ?? ""
   let refusal = ""
+  let unlisted = false
   if ((snapshot?.needsBinding ?? false) || (qwenAccounts.qwenBoundBase() == null && qwenAccounts.qwenKeyIsCodingPlan(key))) {
     refusal = qwenCatalogue.QWEN_BINDING_NOTICE
   } else if (credentialRefused) {
     refusal = `${lastError} \u{2014} /logins qwen re-binds the key.`
-  } else if (scope != "coding-plan" && snapshot != null && catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length) == "empty") {
-    refusal = catalogueBody.EMPTY_CATALOGUE
   } else if (model == null || chosen == null) {
     refusal = "Qwen cannot resolve 'qwen' until the account's list serves a text model; /model refreshes the list."
   } else if (!qwenPins.isQwenTextModelId(chosen)) {
     refusal = `Qwen model '${chosen}' is not on the text road; the speech, image, video, embedding and rerank lines are not supported here.`
   } else if (scope != "coding-plan" && snapshot != null && snapshot.fetchedAtMs > 0 && qwenCatalogue.qwenListedModel(snapshot, chosen) == null && !(scope == "token-plan" && (pin?.codingPlanOnly ?? false))) {
-    refusal = catalogueAdmission.modelNotOfferedByCatalogue(model, label, snapshot.models.map(row => row.id))
+    unlisted = true
   }
-  return { refusal, kind: credentialRefused ? "auth" : "bad_request", model, unread: (snapshot?.fetchedAtMs ?? 0) <= 0 }
+  return { refusal, kind: credentialRefused ? "auth" : "bad_request", model, unread: (snapshot?.fetchedAtMs ?? 0) <= 0, unlisted }
 }
 
-function settled(asked: string, label: string, now: int): Judged uses files, shell, network, clock, random, screen, secrets {
-  const first = judged(asked, label, qwenCatalogue.getCachedQwenCatalogue() ?? qwenCatalogue.refreshQwenCatalogue(false, now))
-  return first.refusal == "" ? first : judged(asked, label, qwenCatalogue.readForRefusal(now))
+function settled(asked: string, now: int): Judged uses files, shell, network, clock, random, screen, secrets {
+  const first = judged(asked, qwenCatalogue.getCachedQwenCatalogue() ?? qwenCatalogue.refreshQwenCatalogue(false, now))
+  return first.refusal == "" ? first : judged(asked, qwenCatalogue.readForRefusal(now))
+}
+
+function readBehind(now: int) uses files, shell, network, clock, random, screen, secrets {
+  qwenCatalogue.readForRefusal(now)
+  compatChatCallModel.endBehind("qwen")
 }
 
 function modelRefusal(model: string, now: int): string uses files, shell, network, clock, random, screen, secrets {
   const account = qwenAccounts.resolveQwenAccount()
-  return account == null ? "" : settled(engineModel.normalizeModelStringForAPI(model), account.label, now).refusal
+  return account == null ? "" : settled(engineModel.normalizeModelStringForAPI(model), now).refusal
 }
 
-function admit(target: route.Target, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+door function admit(target: route.Target, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
   const asked = engineModel.normalizeModelStringForAPI(target.model)
   const account = qwenAccounts.resolveQwenAccount()
   if (account == null) {
     return refused(`${credentialHint()} Model '${asked}' cannot run.`, "auth", target)
   }
-  const verdict = settled(asked, account.label, now)
+  const verdict = settled(asked, now)
   const model = verdict.model
   if (verdict.refusal != "" || model == null) {
     return refused(verdict.refusal, verdict.kind, target)
@@ -103,7 +107,15 @@ function admit(target: route.Target, now: int): compatChatCallModel.Admitted use
   if (qwenPins.qwenPreservesThinking(model)) {
     words.push("replay")
   }
-  const notes = !verdict.unread ? null : [`Qwen model list unavailable \u{2014} the named id '${model}' is sent for ${qwenAccounts.qwenConsoleWords(qwenAccounts.qwenBoundConsole())} to decide.`]
+  let notes: string[] | null = !verdict.unread ? null : [`Qwen model list unavailable \u{2014} the named id '${model}' is sent for ${qwenAccounts.qwenConsoleWords(qwenAccounts.qwenBoundConsole())} to decide.`]
+  if (verdict.unlisted) {
+    if (!qwenCatalogue.stale(qwenCatalogue.getCachedQwenCatalogue(), now)) {
+      const note = compatChatCallModel.unlistedNote("Qwen", model)
+      notes = note == null ? null : [note]
+    } else if (compatChatCallModel.beginBehind("qwen")) {
+      jobs.kept(spawn readBehind(now))
+    }
+  }
   return { refusal: "", kind: "", target: { family: "qwen", wire: "completions", host: at.host, port: at.port, path: at.path, model, auth: "bearer", variant: words.join("+"), plain: at.plain, endpoint: "qwen" }, notes }
 }
 

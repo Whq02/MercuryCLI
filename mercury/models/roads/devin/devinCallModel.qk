@@ -2,7 +2,7 @@ const DEVIN_OUTPUT_TOKENS = cataloguePins.DEVIN_OUTPUT_TOKENS.value
 
 const DEVIN_AUTH_REMEDY = "sign in again with /logins devin, or set a valid WINDSURF_API_KEY."
 
-type Judged = { refusal: string, kind: string, model: string, unread: bool }
+type Judged = { refusal: string, kind: string, model: string, unread: bool, unlisted?: bool }
 
 function judged(model: string, account: devinAccounts.DevinAccountRef, snapshot: devinCatalogue.DevinCatalogueSnapshot | null): Judged uses files, shell, clock, random, screen, secrets {
   const wire = devinPins.devinWireId(model)
@@ -16,7 +16,7 @@ function judged(model: string, account: devinAccounts.DevinAccountRef, snapshot:
     return { refusal: `'${model.trim()}' names no model inside the devin/ namespace \u{2014} /model lists the live Devin rows.`, kind: "bad_request", model: wire, unread: false }
   }
   if (snapshot != null && snapshot.fetchedAtMs > 0 && listed == null) {
-    return { refusal: catalogueAdmission.modelNotOfferedByCatalogue(wire, account.label, snapshot.models.map(row => row.uid)), kind: "bad_request", model: wire, unread: false }
+    return { refusal: "", kind: "", model: wire, unread: false, unlisted: true }
   }
   return { refusal: "", kind: "", model: listed?.uid ?? wire, unread: snapshot == null || snapshot.fetchedAtMs == 0 }
 }
@@ -27,12 +27,17 @@ function settled(model: string, account: devinAccounts.DevinAccountRef, now: int
   return first.refusal == "" ? first : judged(model, account, devinCatalogue.readForRefusal(now))
 }
 
+function readBehind(now: int) uses files, shell, network, clock, random, screen, secrets {
+  devinCatalogue.readForRefusal(now)
+  compatChatCallModel.endBehind("devin")
+}
+
 function modelRefusal(model: string, now: int): string uses files, shell, network, clock, random, screen, secrets {
   const account = devinAccounts.resolveDevinAccount()
   return account == null ? "" : settled(model, account, now).refusal
 }
 
-function admit(target: route.Target, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+door function admit(target: route.Target, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
   const account = devinAccounts.resolveDevinAccount()
   if (account == null) {
     return { refusal: "", kind: "", target }
@@ -41,7 +46,16 @@ function admit(target: route.Target, now: int): compatChatCallModel.Admitted use
   if (verdict.refusal != "") {
     return { refusal: verdict.refusal, kind: verdict.kind, target }
   }
-  return { refusal: "", kind: "", target: { ...target, model: verdict.model }, notes: verdict.unread ? [`Devin model list unavailable \u{2014} the named id '${verdict.model}' is sent for Devin to decide.`] : null }
+  let notes: string[] | null = verdict.unread ? [`Devin model list unavailable \u{2014} the named id '${verdict.model}' is sent for Devin to decide.`] : null
+  if (verdict.unlisted == true) {
+    if (!devinCatalogue.stale(devinCatalogue.getCachedDevinCatalogue(), now)) {
+      const note = compatChatCallModel.unlistedNote("Devin", verdict.model)
+      notes = note == null ? null : [note]
+    } else if (compatChatCallModel.beginBehind("devin")) {
+      jobs.kept(spawn readBehind(now))
+    }
+  }
+  return { refusal: "", kind: "", target: { ...target, model: verdict.model }, notes }
 }
 
 function prepared(target: route.Target, request: dialog.Request): dialog.Request uses shell, random {

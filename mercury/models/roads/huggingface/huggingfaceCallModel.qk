@@ -29,5 +29,5 @@ function huggingfaceToolRefusal(model: string): string {
 }
 
 function huggingfaceAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict {
-  return compatChatCallModel.empty(snapshot) ? { refusal: catalogueBody.EMPTY_CATALOGUE, kind: "bad_request", model: asked } : { refusal: "", kind: "", model: asked }
+  return compatChatCallModel.empty(snapshot) ? compatChatCallModel.unlisted(asked) : { refusal: "", kind: "", model: asked }
 }

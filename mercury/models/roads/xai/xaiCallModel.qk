@@ -38,8 +38,7 @@ function xaiAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null):
     return { refusal: `${lastError} \u{2014} /logins xai replaces the key.`, kind: "auth", model }
   }
   if (snapshot != null && snapshot.fetchedAtMs > 0 && compatRoadCatalogue.listedModel("xai", snapshot, model) == null) {
-    const offered = snapshot.models.map(row => row.id)
-    return { refusal: xaiOauth.subscribed() ? catalogueAdmission.modelNotOfferedByCatalogue(model, xaiAccounts.GROK_SUBSCRIPTION_LABEL, offered) : compatChatCallModel.notOffered("xai", model, offered), kind: "bad_request", model }
+    return compatChatCallModel.unlisted(model)
   }
   return { refusal: "", kind: "", model: model, notes: compatChatCallModel.namedNote("xAI", model, snapshot, true, "provider") }
 }

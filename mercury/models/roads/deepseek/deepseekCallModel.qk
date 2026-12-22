@@ -17,8 +17,5 @@ function buildDeepseekExtras(args: compatWire.LaneExtrasArgs): Map<string, json.
 }
 
 function deepseekAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict {
-  if (compatChatCallModel.empty(snapshot)) {
-    return { refusal: catalogueBody.EMPTY_CATALOGUE, kind: "bad_request", model: asked }
-  }
-  return { refusal: "", kind: "", model: asked }
+  return compatChatCallModel.empty(snapshot) ? compatChatCallModel.unlisted(asked) : { refusal: "", kind: "", model: asked }
 }

@@ -21,9 +21,6 @@ function cohereAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | nul
   const lastError = snapshot?.lastError ?? ""
   const refused = lastError.includes("refused the credential")
   const kind = refused ? "auth" : "bad_request"
-  if (compatChatCallModel.empty(snapshot)) {
-    return { refusal: catalogueBody.EMPTY_CATALOGUE, kind, model: asked }
-  }
   if (refused) {
     return { refusal: `${lastError} \u{2014} /logins cohere replaces the key.`, kind, model: asked }
   }
@@ -33,8 +30,8 @@ function cohereAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | nul
   if (!coherePins.isCohereChatModelId(model)) {
     return { refusal: `Cohere model '${model}' is not on the chat-completions road; the embed, rerank and classify endpoints are not supported here.`, kind, model }
   }
-  if (snapshot != null && snapshot.models.length > 0 && compatRoadCatalogue.listedModel("cohere", snapshot, model) == null) {
-    return { refusal: compatChatCallModel.notOffered("cohere", model, snapshot.models.map(row => row.id)), kind, model }
+  if (compatChatCallModel.empty(snapshot) || (snapshot != null && snapshot.models.length > 0 && compatRoadCatalogue.listedModel("cohere", snapshot, model) == null)) {
+    return compatChatCallModel.unlisted(model)
   }
   return { refusal: "", kind: "", model: model, notes: compatChatCallModel.namedNote("Cohere", model, snapshot, false, "provider") }
 }
