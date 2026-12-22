@@ -43,10 +43,11 @@ function urlTarget(url: string): string[] {
   return [host.toLowerCase(), `${host.toLowerCase()}:${port}`, port]
 }
 
-const NOT_CARRIED = "which cannot carry the word"
+const NOT_CARRIED = "starts through cmd.exe, which cannot carry"
 
 function wordNotCarried(command: string, word: string): string {
-  return `${command} starts through cmd.exe, ${NOT_CARRIED} ${json.stringify(word)} unchanged (a double quote, or a percent pattern it would expand) — start the server by its .exe (node, python), or take that character out of the word`
+  const what = word.includes("\"") ? "a double quote" : word.includes("\n") || word.includes("\r") ? "a line break" : "two percent signs with no letter or digit between them"
+  return `${command} ${NOT_CARRIED} ${what} — start the server by its .exe (node, python), or change the word ${json.stringify(word)}`
 }
 
 function describeMcpConnectFailure(message: string, transport: string, command: string, url: string, stderrTail: string): string {
