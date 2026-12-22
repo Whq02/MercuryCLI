@@ -380,14 +380,17 @@ function llamaCppTurn(target: route.Target, request: dialog.Request, fault: dial
   const root = record.baseUrl.endsWith("/v1") ? record.baseUrl.slice(0, record.baseUrl.length - 3) : record.baseUrl
   const compute = ggufFault.isComputeError(fault.said ?? fault.message)
   const outage = reconnectLadder.outageCauseOf(fault)
-  const deadPid = record.server == "mercury" && outage != null && reconnectLadder.outageIsRefusal(outage.code) ? record.enginePid : null
-  if (!compute && (deadPid == null || replayed)) {
+  const refused = outage != null && reconnectLadder.outageIsRefusal(outage.code)
+  const deadPid = record.server == "mercury" && refused ? record.enginePid : null
+  const gone = record.server == "llamacpp" && refused ? ggufRecover.goneServiceOf(root) : null
+  const died = deadPid != null || gone != null
+  if (!compute && (!died || replayed)) {
     return null
   }
   if (replayed) {
     return { again: false, suffix: ggufFault.ggufStillFailingWords(root, record.server == "mercury" ? "/model" : "/localsetup") }
   }
-  const service = ggufRecover.startedServiceOf(root, deadPid)
+  const service = gone ?? ggufRecover.startedServiceOf(root, deadPid)
   if (service == null) {
     return compute ? { again: false, suffix: ggufFault.ggufForeignComputeErrorWords(root) } : null
   }
@@ -395,7 +398,7 @@ function llamaCppTurn(target: route.Target, request: dialog.Request, fault: dial
     const words = ggufFault.ggufTurnRestartWords(root, ggufRecover.ggufGpuMemorySaid(service))
     withRetry.notice({ ...fault, message: words }, 0, 1, 1, show, request)
   }
-  const restart = ggufRecover.restartGgufServer(service, root, deadPid != null, () => withRetry.stopped(request))
+  const restart = ggufRecover.restartGgufServer(service, root, died, () => withRetry.stopped(request))
   if (!restart.ok || withRetry.stopped(request)) {
     return { again: false, suffix: restart.words == "" ? "" : ` ${restart.words}` }
   }

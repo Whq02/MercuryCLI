@@ -27,6 +27,15 @@ function startedServiceOf(root: string, deadPid: int | null): StartedService | n
   return found
 }
 
+function goneServiceOf(root: string): StartedService | null uses files, shell, clock, random, screen {
+  const gguf = ggufServers.ggufServiceOf(root)
+  const record = gguf == null ? null : serviceManager.reconcileRecord(gguf.cwd, gguf.name)
+  if (record == null || record.explicitStop || engineServe.LIVE_STATES.includes(record.state)) {
+    return null
+  }
+  return startedServiceOf(root, null)
+}
+
 function knownServiceOf(model: string): KnownService | null uses files, shell, clock, random, screen {
   for (const root of ggufServers.ggufServerRoots()) {
     const service = startedServiceOf(root, null)
