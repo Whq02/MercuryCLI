@@ -24,10 +24,3 @@ function unwritableFolder(record: string): string uses files {
   }
   return folder
 }
-
-function atBoot(record: string, resuming: bool): bool uses files, clock, screen {
-  const refused = take(record)
-  if (refused == null) return true
-  screen.error(resuming ? `Failed to resume session: ${refused.words}` : refused.words)
-  return false
-}

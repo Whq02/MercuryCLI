@@ -89,6 +89,7 @@ function parse(options: Option[], commands: string[], args: string[]): Parsed {
   let given: Map<string, string[]> = new Map()
   let operands: string[] = []
   let unknown: string[] = []
+  let faulted = ""
   let lost = false
   let open: Option | null = null
   let pending = ""
@@ -115,9 +116,7 @@ function parse(options: Option[], commands: string[], args: string[]): Parsed {
     }
     if (open != null && !maybe(arg)) {
       const fault = take(given, open, arg)
-      if (fault != "") {
-        return { given, operands, unknown, fault }
-      }
+      faulted = faulted == "" ? fault : faulted
       continue
     }
     open = null
@@ -127,7 +126,7 @@ function parse(options: Option[], commands: string[], args: string[]): Parsed {
       let fault = ""
       if (s.required) {
         if (i >= args.length) {
-          return { given, operands, unknown, fault: `error: option '${known.flags}' argument missing` }
+          return { given, operands, unknown, fault: faulted == "" ? `error: option '${known.flags}' argument missing` : faulted }
         }
         fault = take(given, known, args[i])
         i += 1
@@ -137,9 +136,7 @@ function parse(options: Option[], commands: string[], args: string[]): Parsed {
       } else {
         given.set(s.key, s.negate ? ["false"] : [])
       }
-      if (fault != "") {
-        return { given, operands, unknown, fault }
-      }
+      faulted = faulted == "" ? fault : faulted
       open = s.variadic ? known : null
       continue
     }
@@ -148,9 +145,7 @@ function parse(options: Option[], commands: string[], args: string[]): Parsed {
       const s = shape(combined)
       if (s.required || s.optional) {
         const fault = take(given, combined, arg.slice(2))
-        if (fault != "") {
-          return { given, operands, unknown, fault }
-        }
+        faulted = faulted == "" ? fault : faulted
       } else {
         given.set(s.key, [])
         pending = `-${arg.slice(2)}`
@@ -161,9 +156,7 @@ function parse(options: Option[], commands: string[], args: string[]): Parsed {
     const assigned = cut > 2 ? find(options, arg.slice(0, cut)) : null
     if (assigned != null && (shape(assigned).required || shape(assigned).optional)) {
       const fault = take(given, assigned, arg.slice(cut + 1))
-      if (fault != "") {
-        return { given, operands, unknown, fault }
-      }
+      faulted = faulted == "" ? fault : faulted
       continue
     }
     if (maybe(arg)) {
@@ -182,7 +175,7 @@ function parse(options: Option[], commands: string[], args: string[]): Parsed {
       operands.push(arg)
     }
   }
-  return { given, operands, unknown, fault: "" }
+  return { given, operands, unknown, fault: faulted }
 }
 
 function on(given: Map<string, string[]>, key: string): bool {

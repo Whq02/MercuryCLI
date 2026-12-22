@@ -28,7 +28,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   }
   for (const refusal of [commandLine.on(opts, "multiplex") && !opts.has("worktree") ? "--multiplex requires --worktree" : "", bootFlags.refuseResumeClashes(opts, runMode), bootFlags.refuseModelAndBriefClashes(opts), bootFlags.readRunFormats(opts, runMode), bootFlags.refuseSchemaFlag(opts, runMode), turnPrompt.readBriefFlags(opts)]) {
     if (refusal != "") {
-      screen.error(refusal)
+      sessionDoors.refuse(runMode ? opts : new Map(), refusal, "option")
       return 2
     }
   }
@@ -40,7 +40,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   }
   const clash = bootFlags.refuseSessionIdClash(opts)
   if (clash != "") {
-    screen.error(clash)
+    sessionDoors.refuse(runMode ? opts : new Map(), clash, "option")
     return clash.startsWith("Session id already exists") ? 1 : 2
   }
   for (const each of rootOptions.OPTIONS) {
@@ -59,7 +59,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   if (named != null && named != "default") {
     const start = startModel.read(named)
     if (start.refusal != "" && headless) {
-      screen.error(start.refusal)
+      sessionDoors.refuse(runMode ? opts : new Map(), start.refusal, "option")
       return 1
     }
     if (start.refusal != "") {
@@ -79,11 +79,11 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     const model = engineModel.parseUserSpecifiedModel(named)
     if (model.toLowerCase().startsWith(idSpaces.COMPAT_MODEL_PREFIX)) {
       const refusal = compatAccounts.compatModelRefusal(model) catch (e: compatEndpoints.CompatSettingsError) {
-        screen.error(e.message)
+        sessionDoors.refuse(opts, e.message, "option")
         return 1
       }
       if (refusal != null) {
-        screen.error(refusal)
+        sessionDoors.refuse(opts, refusal, "option")
         return 1
       }
     }
@@ -97,7 +97,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     const collected = runPrompt.readStdinWithPeek(!runMode ? 3000 : prompt == null ? -1 : 1000)
     if (collected == null && prompt == null) {
       if (runMode) {
-        screen.error(`${product.binaryName()} run could not read its prompt from stdin`)
+        sessionDoors.refuse(opts, `${product.binaryName()} run could not read its prompt from stdin`, "load")
         return 1
       }
       screen.error("No stdin data arrived within 3s; proceeding without piped input. Redirect from the null device to skip the wait, or keep the pipe open longer to include its data.")
@@ -108,7 +108,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   }
   let resumed = resumedRecord(opts, runMode, headless)
   if (resumed.refusal != "") {
-    screen.error(resumed.refusal)
+    sessionDoors.refuse(runMode ? opts : new Map(), resumed.refusal, "load")
     return resumed.status
   }
   const chooser = resumed.chooser
@@ -123,14 +123,14 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   if (commandLine.on(opts, "fork") && !processState.isSessionPersistenceDisabled() && resumed.record != "") {
     const forked = transcriptsWriter.forkRecord(resumed.record, commandLine.text(opts, "sessionId") ?? oauthLifecycle.uuid(random.bytes(16)))
     if (forked == null) {
-      screen.error(`cannot fork the record ${resumed.record}`)
+      sessionDoors.refuse(runMode ? opts : new Map(), `cannot fork the record ${resumed.record}`, "load")
       return 1
     }
     resumed = { ...resumed, record: forked }
   }
   const refused = sessionChoices.resolvePermissions(opts, runMode)
   if (refused != "") {
-    screen.error(refused)
+    sessionDoors.refuse(runMode ? opts : new Map(), refused, "option")
     return 1
   }
   const bootMode = permissionDoor.toolPermissionContext().mode
@@ -144,7 +144,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     if (worktreeAsk.enabled) {
       const entered = sessionSetup.enterSessionWorktree(filesCwd.getOriginalCwd(), worktreeAsk, true)
       if (entered.refusal != "") {
-        screen.error(entered.refusal)
+        sessionDoors.refuse(runMode ? opts : new Map(), entered.refusal, "load")
         return 1
       }
     }
@@ -154,12 +154,12 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
       record = sessionId != "" ? transcriptsPaths.getTranscriptPathForSession(sessionId) : transcriptsPaths.begin()
     }
     if (record == null) {
-      screen.error("Cannot keep this session: no home folder is set.")
+      sessionDoors.refuse(runMode ? opts : new Map(), "Cannot keep this session: no home folder is set.", "load")
       return 1
     }
     const rowsRefused = mcpConfigs.resolveMcpConfigs(opts)
     if (rowsRefused != null) {
-      screen.error(rowsRefused.message)
+      sessionDoors.refuse(runMode ? opts : new Map(), rowsRefused.message, "option")
       return rowsRefused.code
     }
     startupProfiler.profileCheckpoint("run_options_ready")
@@ -187,11 +187,11 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   if (prompt == null) {
     const swallowed = bootFlags.refuseSwallowedPrompt(opts, argv.at(-1) ?? "")
     if (swallowed != "") {
-      screen.error(swallowed)
+      sessionDoors.refuse(runMode ? opts : new Map(), swallowed, "option")
       return 2
     }
   }
-  screen.error(runMode ? runPrompt.refuseEmptyRunPrompt(opts) : "No prompt reached run: give one as the argument or on stdin")
+  sessionDoors.refuse(runMode ? opts : new Map(), runMode ? runPrompt.refuseEmptyRunPrompt(opts) : "No prompt reached run: give one as the argument or on stdin", "option")
   return runMode ? 2 : 1
 }
 

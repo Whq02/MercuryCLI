@@ -23,12 +23,12 @@ function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses f
   }
   const refused = sessionChoices.resolvePermissions(given, true)
   if (refused != "") {
-    screen.error(refused)
+    sessionDoors.refuse(given, refused, "option")
     return 1
   }
   const briefRefusal = turnPrompt.readBriefFlags(given)
   if (briefRefusal != "") {
-    screen.error(briefRefusal)
+    sessionDoors.refuse(given, briefRefusal, "option")
     return 2
   }
   const preview = commandLine.list(given, "providerPreview")
@@ -49,7 +49,7 @@ function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses f
   }
   const unheld = concurrentSessions.jobRefusal()
   if (unheld != null) {
-    screen.error(unheld)
+    sessionDoors.refuse(given, unheld, "load")
     return 1
   }
   concurrentSessions.registerSession("headless")
@@ -121,7 +121,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   startupProfiler.profileCheckpoint("run_session_open")
   const bad = badOptions(given, prompt)
   if (bad != "") {
-    screen.error(bad)
+    sessionDoors.refuse(given, bad, "option")
     return 1
   }
   if (retentionSweep.transcriptWritingOff()) {
@@ -141,12 +141,12 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   }
   const claimless = claimlessRowsDoor(given)
   if (claimless != "") {
-    screen.error(claimless)
+    sessionDoors.refuse(given, claimless, "option")
     return 2
   }
   runtimePosture.markSessionPosture("run")
   const sid = transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId()
-  if (!takeSessionWriter.atBoot(record, resumeOf != null)) return 1
+  if (!seatTaken(given, record, resumeOf != null)) return 1
   processState.switchSession(sid)
   warnAtBoot.warnAtBoot(false)
   startupProfiler.profileCheckpoint("run_session_ready")
@@ -160,8 +160,9 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
     runnerPorts.resumed(resumeOf)
     runnerRows.resumedAt(claimSession.priorTurnCount(history))
     const unusable = restoreRecordedModel.restoreRecordedModel(history, false)
-    if (unusable != 0) {
-      return unusable
+    if (unusable != "") {
+      sessionDoors.refuse(given, unusable, "load")
+      return 1
     }
     const restoring = commandLine.text(given, "restoreFiles")
     if (restoring != null) {
@@ -209,6 +210,13 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
     return structuredIO.writeDocument(status)
   }
   return status == 0 && !runnerRows.completed() ? 1 : status
+}
+
+function seatTaken(given: Map<string, string[]>, record: string, resuming: bool): bool uses files, clock, screen, random {
+  const refused = takeSessionWriter.take(record)
+  if (refused == null) return true
+  sessionDoors.refuse(given, resuming ? `Failed to resume session: ${refused.words}` : refused.words, "load")
+  return false
 }
 
 function titled(given: Map<string, string[]>, record: string): string uses files, shell, clock, random, screen {
@@ -259,7 +267,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
       screen.error("Cannot keep this session: no home folder is set.")
       return 1
     }
-    if (!takeSessionWriter.atBoot(record, commandLine.text(given, "resume") != null)) return 1
+    if (!seatTaken(given, record, commandLine.text(given, "resume") != null)) return 1
     processState.switchSession(pinned)
     if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1") {
       crewIdentity.bootCrewIdentity(pinned, filesCwd.getCwd(""))
@@ -284,7 +292,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
       screen.error("Cannot keep this session: no home folder is set.")
       return 1
     }
-    if (!takeSessionWriter.atBoot(record, false)) return 1
+    if (!seatTaken(given, record, false)) return 1
     runnerPorts.seated(born, record, titled(given, record))
     startSessionServices()
     sessionStart.runSessionStartHooks("new", born, runnerPorts.state().selector)
