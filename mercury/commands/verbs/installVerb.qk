@@ -96,7 +96,7 @@ function commandConflict(roots: installLayout.LayoutRoots, command: string, path
     return refusedInstall("command", reason, `move it aside or run \`${command} install --force\` from the release archive`)
   }
   const force = roots.isWindows ? "PowerShell: $old = $env:MERCURY_INSTALL_ARGS; try { $env:MERCURY_INSTALL_ARGS = '--force'; irm https://mercury-cli.ai/install.ps1 | iex } finally { $env:MERCURY_INSTALL_ARGS = $old }\n  cmd: powershell.exe -NoProfile -Command \"$env:MERCURY_INSTALL_ARGS='--force'; irm https://mercury-cli.ai/install.ps1 | iex\" && set \"PATH=%LOCALAPPDATA%\\Quicksilver\\bin;%PATH%\"" : "curl -fsSL https://mercury-cli.ai/install | env MERCURY_INSTALL_ARGS=--force sh"
-  return refusedInstall("command", reason, `For Mercury 1.1, run \`${command} update\`. The next time you start 1.1.11 it asks whether to move to 2.0.\n  To install 2.0 directly and replace a command at ${roots.shimPath}, run:\n  ${force}\n  Then open a new terminal.`)
+  return refusedInstall("command", reason, `For Mercury 1.1, run \`${command} update\`. When you first start 1.1.11, it looks for 2.0 in the background. If it finds 2.0, it asks whether to move when you start it again. To move now, run \`${command} update\` again from your terminal.\n  To install 2.0 directly and replace a command at ${roots.shimPath}, run:\n  ${force}\n  Then open a new terminal.`)
 }
 
 function installTransaction(roots: installLayout.LayoutRoots, command: string, progress: updateService.Progress, force: bool, program: string, verdict: artifactVerify.SignatureVerdict): InstallOutcome uses files, shell, clock, random, screen {
