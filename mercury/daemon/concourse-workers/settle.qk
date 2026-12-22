@@ -1,6 +1,6 @@
 type ConcoursePauseOutcome = { outcome: "applied" | "noop" | "refused", reason: "" | "already-paused" | "not-paused" | "unknown-worker" | "terminal-immutable" | "not-pausable-yet" }
 
-type ConcourseReconcileReceipt = { settled: string[], live: string[], newbornsReleased: string[], parked: string[] }
+type ConcourseReconcileReceipt = { settled: string[], live: string[], newbornsReleased: string[], parked: string[], left: string[] }
 
 const CRASHED_WORDS = "crashed \u{2014} ended unexpectedly; enter to resume, or x x releases it"
 
@@ -106,9 +106,10 @@ function settleConcourseWorker(runnerId: string): bool uses files, shell, clock,
   return true
 }
 
-function reconcileConcourseWorkers(rosterLiveShorts: string[]): ConcourseReconcileReceipt uses files, shell, clock, random, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
-  let receipt: ConcourseReconcileReceipt = { settled: [], live: [], newbornsReleased: [], parked: [] }
+function reconcileConcourseWorkers(rosterLiveShorts: string[], afterDeath: bool): ConcourseReconcileReceipt uses files, shell, clock, random, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let receipt: ConcourseReconcileReceipt = { settled: [], live: [], newbornsReleased: [], parked: [], left: [] }
   const now = clock.now()
+  const windows = afterDeath ? concourseWindowHold.openWindows(null) : []
   concourseStore.updateConcourseWorkers(held => {
     let workers = held
     for (const standing of workers.values()) {
@@ -161,16 +162,21 @@ function reconcileConcourseWorkers(rosterLiveShorts: string[]): ConcourseReconci
         continue
       }
       const crash = rec.crash
-      if (crash != null) {
-        if (crash.respawning) {
-          receipt.settled.push(rec.runnerId)
-          rec.crash = { at: crash.at, reason: CRASHED_WORDS, respawning: false }
-          workers.set(rec.runnerId, rec)
-        }
+      if (crash != null && !crash.respawning) {
         continue
       }
       const ownTree = artifactIdentity.runningBuildTree()
       const before = rec.buildTree
+      if (afterDeath && (before == null || ownTree == null || before == ownTree) && concourseWindowHold.heldByAWindow(rec, windows, null, "")) {
+        receipt.left.push(rec.sessionId)
+        continue
+      }
+      if (crash != null) {
+        receipt.settled.push(rec.runnerId)
+        rec.crash = { at: crash.at, reason: CRASHED_WORDS, respawning: false }
+        workers.set(rec.runnerId, rec)
+        continue
+      }
       if (before != null && ownTree != null && before != ownTree) {
         rec.crash = { at: now, reason: `ended around an update to ${ownTree} \u{2014} enter to resume, or x x releases it`, respawning: false }
         rec.restartReason = "ended"

@@ -56,6 +56,8 @@ type AnswerSent = { id: string, askId: string, answer: connectorTypes.AskAnswerV
 growing(seats, seats[].tail.landings) with connectedSessions let seats: Map<string, Seat> = new Map()
 let latestHop = -1
 let latestHopSession = ""
+let deadDaemon = 0
+let returnedFor = 0
 let answerChain: AnswerSent[] = []
 let answerChaining = false
 
@@ -807,13 +809,14 @@ door function recordTaken(sessionId: string, reading: daemonTranscript.Reading |
 }
 
 door function verdictTaken(sessionId: string, verdict: carrier.Verdict, now: int) {
+  deadDaemon = verdict.kind == "died" ? verdict.pid : 0
   const found = seats.get(sessionId)
   if (found == null) {
     return
   }
   let seat = found
   let carrierPart452 = seat.carrier
-  const held452 = carrier.probed(carrierPart452, verdict, seat.facts.facts?.atMs ?? 0)
+  const held452 = carrier.probed(carrierPart452, verdict, seat.live.effective.inFlight, seat.facts.facts?.atMs ?? 0, now)
   seat.carrier = carrierPart452
   if (held452) {
     seat.facts.busy = false
@@ -825,11 +828,50 @@ door function verdictTaken(sessionId: string, verdict: carrier.Verdict, now: int
     seat.work = workPart455
     followCrew(seat)
     recomputeSeat(seat, now)
-    let transcriptPart457 = seat.transcript
-    daemonTranscript.addDisplayRow(transcriptPart457, { kind: "seat_receipt", content: carrier.CARRIER_GONE_WORDS, level: "warning", previous: "", applied: "", atMs: now })
-    seat.transcript = transcriptPart457
+    let carrierPart456 = seat.carrier
+    const words = carrier.goneWords(carrierPart456, verdict)
+    seat.carrier = carrierPart456
+    if (words != null) {
+      let transcriptPart457 = seat.transcript
+      daemonTranscript.addDisplayRow(transcriptPart457, { kind: "seat_receipt", content: words, level: "warning", previous: "", applied: "", atMs: now })
+      seat.transcript = transcriptPart457
+    }
     paintSeat(seat)
   }
+  seats.set(sessionId, seat)
+}
+
+door function returnDaemon() uses files, shell, network, clock, random, secrets, screen {
+  if (deadDaemon == 0 || deadDaemon == returnedFor) {
+    return
+  }
+  returnedFor = deadDaemon
+  jobs.kept(spawn returned())
+}
+
+function returned(): int uses files, shell, network, clock, random, secrets, screen {
+  const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)
+  const now = clock.now()
+  for (const id of attachedSessionIds()) {
+    if (ensured.ok) {
+      announce(id)
+    } else {
+      returnRefused(id, ensured.reason, now)
+    }
+  }
+  return 0
+}
+
+door function returnRefused(sessionId: string, why: string, now: int) {
+  const found = seats.get(sessionId)
+  if (found == null) {
+    return
+  }
+  let seat = found
+  let transcriptPart = seat.transcript
+  daemonTranscript.addDisplayRow(transcriptPart, { kind: "seat_receipt", content: why, level: "warning", previous: "", applied: "", atMs: now })
+  seat.transcript = transcriptPart
+  paintSeat(seat)
   seats.set(sessionId, seat)
 }
 
