@@ -52,14 +52,28 @@ function waitFor(detector: Detector): int uses clock {
   return pending == null ? STALE_MS : max(1, pending - clock.awake())
 }
 
-function waiter(era: int, index: int, watched: watchRoot.WatchedRoot): int uses files, clock {
+function onTheWay(root: string, sought: string[], name: string): bool uses files {
+  const path = loadSkillsDir.joined(root, name)
+  return name == "" || sought.some(dir => dir == path || dir.startsWith(path + "/") || dir.startsWith(path + "\\"))
+}
+
+function told(changes: rt_fileops.Change[], root: string, sought: string[] | null): rt_fileops.Change[] uses files {
+  if (sought == null) {
+    return changes.filter(change => change.name == "" || change.event == "rename" || change.name.toLowerCase().endsWith("skill.md"))
+  }
+  const wanted = sought
+  return changes.filter(change => onTheWay(root, wanted, change.name))
+}
+
+function waiter(era: int, index: int, watched: watchRoot.WatchedRoot, sought: string[] | null): int uses files, clock {
   while (current(era)) {
     const read = watchRoot.readWatch(watched, STALE_MS) catch {
       hear(era, index, true, [])
       return 0
     }
-    if (read.gone || read.changes.length > 0) {
-      hear(era, index, read.gone, read.changes)
+    const changes = told(read.changes, watched.root, sought)
+    if (read.gone || changes.length > 0) {
+      hear(era, index, read.gone, changes)
     }
     if (read.gone) {
       return 0
@@ -69,8 +83,8 @@ function waiter(era: int, index: int, watched: watchRoot.WatchedRoot): int uses 
   return 0
 }
 
-door function follow(era: int, index: int, watched: watchRoot.WatchedRoot) uses files, clock {
-  jobs.kept(spawn waiter(era, index, watched))
+door function follow(era: int, index: int, watched: watchRoot.WatchedRoot, sought: string[] | null) uses files, clock {
+  jobs.kept(spawn waiter(era, index, watched, sought))
 }
 
 function roots(cwd: string): string[] uses files, shell {
@@ -84,19 +98,26 @@ function roots(cwd: string): string[] uses files, shell {
   return unique
 }
 
-function arm(era: int, dirs: string[]): Arm[] uses files, clock {
-  let active: Arm[] = []
+function planned(dirs: string[]): Arm[] uses files {
+  let wanted: Arm[] = []
   for (const dir of dirs) {
     const recursive = folders.exists(dir)
     const root = recursive ? dir : nearestExistingAncestor(dir)
-    if (active.some(entry => entry.root == root && entry.recursive == recursive)) {
+    if (!wanted.some(entry => entry.root == root && entry.recursive == recursive)) {
+      wanted.push({ root, recursive })
+    }
+  }
+  return wanted
+}
+
+function arm(era: int, dirs: string[]): Arm[] uses files, clock {
+  let active: Arm[] = []
+  for (const entry of planned(dirs)) {
+    const watched = (entry.recursive ? watchRoot.watchDirectory(entry.root, true) : watchRoot.watchArrival(entry.root)) catch {
       continue
     }
-    const watched = (recursive ? watchRoot.watchDirectory(root, true) : watchRoot.watchArrival(root)) catch {
-      continue
-    }
-    follow(era, active.length, watched)
-    active.push({ root, recursive })
+    follow(era, active.length, watched, entry.recursive ? null : dirs)
+    active.push(entry)
   }
   return active
 }
@@ -115,6 +136,7 @@ function close(detector: Detector) uses files, shell {
 
 function changed(mut detector: Detector): bool uses files, shell, clock {
   let rearm = false
+  let arrived = false
   for (const read of taken(detector.era)) {
     const entry = detector.arms[read.arm]
     if (read.gone || read.changes.length > 0 && !folders.exists(entry.root)) {
@@ -123,11 +145,8 @@ function changed(mut detector: Detector): bool uses files, shell, clock {
     }
     for (const change of read.changes) {
       if (!entry.recursive) {
-        const path = loadSkillsDir.joined(entry.root, change.name)
-        if (change.name == "" || detector.roots.some(root => root == path || root.startsWith(path + "/") || root.startsWith(path + "\\"))) {
-          rearm = true
-        }
-      } else if (change.name == "" || change.event == "rename" || change.name.toLowerCase().endsWith("skill.md")) {
+        arrived = true
+      } else {
         if (change.name == "") {
           rearm = true
         }
@@ -136,10 +155,16 @@ function changed(mut detector: Detector): bool uses files, shell, clock {
     }
   }
   const pending = detector.pendingAt
-  if (!rearm && (pending == null || clock.awake() < pending)) {
+  if (!rearm && !arrived && (pending == null || clock.awake() < pending)) {
     return false
   }
   const dirs = roots(detector.cwd)
+  if (arrived && planned(dirs) != detector.arms) {
+    rearm = true
+  }
+  if (!rearm && (pending == null || clock.awake() < pending)) {
+    return false
+  }
   const print = loadSkillsDir.fingerprint(dirs)
   const different = detector.print != print
   if (rearm || dirs != detector.roots || different && detector.arms.some(entry => !entry.recursive)) {
