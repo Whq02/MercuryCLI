@@ -408,8 +408,8 @@ function followRemoteLog(spec: FollowSpec, hooks: FollowHooks, stopped: () => bo
     if (clock.now() - started > STEADY_MS) {
       ladder = null
     }
-    let climbing = ladder ?? reconnectLadder.openReconnectLadder(clock.now(), down, reconnectLadder.reconnectBudgetMs())
-    const wait = reconnectLadder.nextReconnect(climbing, down, clock.now())
+    let climbing = ladder ?? reconnectLadder.openReconnectLadder(down, reconnectLadder.reconnectBudgetMs())
+    const wait = reconnectLadder.nextReconnect(climbing, down)
     ladder = climbing
     if (wait.waitMs <= 0) {
       fail RunnerLost { message: `${reconnectLadder.outageCauseWords(down)} after ${climbing.reconnects} reconnects (${said != "" ? lastLine(said) : "no words from ssh"})` }

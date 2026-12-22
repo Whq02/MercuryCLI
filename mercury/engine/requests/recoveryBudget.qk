@@ -12,7 +12,7 @@ const QUIET_WORDS = regex.compile("watchdog|no stream events|went quiet|silen", 
 
 type RecoveryWaitClass = "throttle" | "fault" | "recovery" | "outage"
 
-type OutageWaitFacts = { cause: string, code: string, reconnect: int, of: int, waitMs: int, rungMs: int, capMs: int, leftMs: int, spent: bool, sinceMs: int }
+type OutageWaitFacts = { cause: string, code: string, reconnect: int, of: int, waitMs: int, rungMs: int, capMs: int, leftMs: int, spent: bool }
 
 type RecoveryBudget = { capMs: int, spentMs: int, waits: int, refusals: int, faults: int, recoveries: int, lastStatus: int | null, lastCause: string | null, outage: OutageWaitFacts | null }
 

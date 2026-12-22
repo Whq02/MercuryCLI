@@ -21,7 +21,7 @@ const OUTAGE_WORDS: [string, string][] = [
 
 type OutageCause = { code: string, words: string }
 
-type ReconnectLadder = { capMs: int, startedAtMs: int, firstWaitMs: int, ceilingMs: int, reconnects: int, spent: bool, cause: OutageCause }
+type ReconnectLadder = { capMs: int, began: clock.Awake, firstWaitMs: int, ceilingMs: int, reconnects: int, spent: bool, cause: OutageCause }
 
 function reconnectBudgetMs(): int uses files, shell {
   return recoveryBudget.recoveryBudgetMs()
@@ -71,8 +71,8 @@ function outageIsRefusal(code: string): bool {
   return outageWordsOf(code) == "connection refused"
 }
 
-function openReconnectLadder(nowMs: int, cause: OutageCause, capMs: int): ReconnectLadder {
-  return { capMs, startedAtMs: nowMs, firstWaitMs: RECONNECT_FIRST_WAIT_MS, ceilingMs: RECONNECT_WAIT_CEILING_MS, reconnects: 0, spent: false, cause }
+function openReconnectLadder(cause: OutageCause, capMs: int): ReconnectLadder uses clock {
+  return { capMs, began: clock.awake(), firstWaitMs: RECONNECT_FIRST_WAIT_MS, ceilingMs: RECONNECT_WAIT_CEILING_MS, reconnects: 0, spent: false, cause }
 }
 
 function reconnectRungMs(ladder: ReconnectLadder, reconnect: int): int {
@@ -100,13 +100,13 @@ function reconnectsWithin(ladder: ReconnectLadder, fromReconnect: int, leftMs: i
   return count
 }
 
-function nextReconnect(mut ladder: ReconnectLadder, cause: OutageCause, nowMs: int): recoveryBudget.OutageWaitFacts {
+function nextReconnect(mut ladder: ReconnectLadder, cause: OutageCause): recoveryBudget.OutageWaitFacts uses clock {
   ladder.cause = cause
   const words = outageCauseWords(cause)
-  const left = ladder.spent ? 0 : ladder.capMs - max(0, nowMs - ladder.startedAtMs)
+  const left = ladder.spent ? 0 : ladder.capMs - (clock.awake() - ladder.began)
   if (left <= 0) {
     ladder.spent = true
-    return { cause: words, code: cause.code, reconnect: ladder.reconnects, of: ladder.reconnects, waitMs: 0, rungMs: reconnectRungMs(ladder, ladder.reconnects + 1), capMs: ladder.capMs, leftMs: 0, spent: true, sinceMs: ladder.startedAtMs }
+    return { cause: words, code: cause.code, reconnect: ladder.reconnects, of: ladder.reconnects, waitMs: 0, rungMs: reconnectRungMs(ladder, ladder.reconnects + 1), capMs: ladder.capMs, leftMs: 0, spent: true }
   }
   const reconnect = ladder.reconnects + 1
   const rungMs = reconnectRungMs(ladder, reconnect)
@@ -115,9 +115,9 @@ function nextReconnect(mut ladder: ReconnectLadder, cause: OutageCause, nowMs: i
   ladder.reconnects = reconnect
   ladder.spent = leftMs <= 0
   const of = ladder.capMs >= recoveryBudget.UNBOUNDED ? reconnect : reconnect + reconnectsWithin(ladder, reconnect + 1, leftMs)
-  return { cause: words, code: cause.code, reconnect, of, waitMs, rungMs, capMs: ladder.capMs, leftMs, spent: leftMs <= 0, sinceMs: ladder.startedAtMs }
+  return { cause: words, code: cause.code, reconnect, of, waitMs, rungMs, capMs: ladder.capMs, leftMs, spent: leftMs <= 0 }
 }
 
-function reconnectBudgetSpentWords(ladder: ReconnectLadder, nowMs: int): string {
-  return recoveryBudget.outageSpentLine(outageCauseWords(ladder.cause), ladder.reconnects, ladder.capMs, max(0, nowMs - ladder.startedAtMs), "turn")
+function reconnectBudgetSpentWords(ladder: ReconnectLadder): string uses clock {
+  return recoveryBudget.outageSpentLine(outageCauseWords(ladder.cause), ladder.reconnects, ladder.capMs, clock.awake() - ladder.began, "turn")
 }

@@ -513,7 +513,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
   let afterHeaders: streamFaultPolicy.StreamCutLadder | null = null
   let hadInvisible = false
   let reconnect: reconnectLadder.ReconnectLadder | null = null
-  let waitStartedAtMs = -1
+  let waitBegan: clock.Awake | null = null
   let contractHealed = false
   let lastContractHeal: clientContractLearned.ClientContractHeal | null = null
   const startedAtMs = clock.now()
@@ -558,6 +558,8 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     if (policy.disposition == "billing") {
       return reply
     }
+    const budgetBegan = waitBegan ?? clock.awake()
+    waitBegan = budgetBegan
     const outage = maxRetries != 0 ? reconnectLadder.outageCauseOf(fault) : null
     if (outage != null) {
       const dead = target.family == "openai-compat" ? compatCallModel.deadEngineOf(target) : target.family == "local" && (reconnect?.reconnects ?? 0) >= LOCAL_RECONNECTS ? localCallModel.goneWords(target, clock.now()) : null
@@ -565,18 +567,14 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
         reply.fault = { ...fault, kind: "server_error", code: null, message: dead, said: dead, retryable: false, retryMs: -1, error: "server_error" }
         return reply
       }
-      const now = clock.now()
-      if (waitStartedAtMs < 0) {
-        waitStartedAtMs = now
-      }
       const capMs = recoveryBudget.recoveryBudgetMs()
-      let ladder = reconnect ?? reconnectLadder.openReconnectLadder(now, outage, capMs < recoveryBudget.UNBOUNDED ? capMs - (now - waitStartedAtMs) : capMs)
-      const step = reconnectLadder.nextReconnect(ladder, outage, now)
+      let ladder = reconnect ?? reconnectLadder.openReconnectLadder(outage, capMs < recoveryBudget.UNBOUNDED ? capMs - (clock.awake() - budgetBegan) : capMs)
+      const step = reconnectLadder.nextReconnect(ladder, outage)
       reconnect = ladder
       notice(fault, step.waitMs, step.reconnect, step.of, show, request, recoveryBudget.outageWaitWords(target.family == "openai-compat" ? { ...step, cause: compatCallModel.machineCause(target, step.cause) } : step))
       if (step.waitMs <= 0) {
         fault.kind = "outage"
-        fault.message = reconnectLadder.reconnectBudgetSpentWords(ladder, now)
+        fault.message = reconnectLadder.reconnectBudgetSpentWords(ladder)
         reply.fault = fault
         return reply
       }
@@ -584,9 +582,6 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
         return reply
       }
       continue
-    }
-    if (waitStartedAtMs < 0) {
-      waitStartedAtMs = clock.now()
     }
     if ((fault.status ?? 0) > 0) {
       reconnect = null
@@ -604,7 +599,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
         let ladder = afterHeaders ?? streamFaultPolicy.openAfterHeadersCutLadder()
         const capMs = recoveryBudget.recoveryBudgetMs()
         const bounded = capMs < recoveryBudget.UNBOUNDED
-        const step = streamFaultPolicy.nextStreamCutStep(ladder, bounded ? capMs - (clock.now() - waitStartedAtMs) : capMs, bounded, spread())
+        const step = streamFaultPolicy.nextStreamCutStep(ladder, bounded ? capMs - (clock.awake() - budgetBegan) : capMs, bounded, spread())
         afterHeaders = ladder
         if (step == null) {
           fault.message = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${streamIdleBudget.streamReconnectSpentLine(provider, silentMs)}`
@@ -785,7 +780,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     }
     const capMs = recoveryBudget.recoveryBudgetMs()
     const rawDelayMs = getRetryDelay(attempt, policy.askedMs)
-    const delayMs = capMs < recoveryBudget.UNBOUNDED ? min(rawDelayMs, max(0, capMs - (clock.now() - waitStartedAtMs))) : rawDelayMs
+    const delayMs = capMs < recoveryBudget.UNBOUNDED ? min(rawDelayMs, max(0, capMs - (clock.awake() - budgetBegan))) : rawDelayMs
     if (delayMs <= 0) {
       return reply
     }

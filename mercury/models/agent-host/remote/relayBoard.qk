@@ -150,9 +150,8 @@ function sendBoardOp(path: string, payload: json.Value): BoardReply uses files, 
       return relayStatus(answered.status)
     }
     const cause: reconnectLadder.OutageCause = { code: answered.down, words: BOARD_TUNNEL_DOWN }
-    const now = clock.now()
-    let climbing = ladder ?? reconnectLadder.openReconnectLadder(now, cause, reconnectLadder.reconnectBudgetMs())
-    const wait = reconnectLadder.nextReconnect(climbing, cause, now)
+    let climbing = ladder ?? reconnectLadder.openReconnectLadder(cause, reconnectLadder.reconnectBudgetMs())
+    const wait = reconnectLadder.nextReconnect(climbing, cause)
     ladder = climbing
     if (wait.waitMs <= 0) {
       return refusedOp(cloudBoardWords.TIMEOUT)
