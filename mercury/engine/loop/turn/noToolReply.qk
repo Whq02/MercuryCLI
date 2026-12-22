@@ -227,12 +227,12 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       state.stopHookActive = false
       return AGAIN
     }
-    noted(request, session, "warning", `Tool call refused before execution (${names}) \u{2014} the model was asked to correct it ${state.toolCallRefusalRecoveryCount} times and could not; the turn ends without an answer.`)
+    const failure = `Tool call refused before execution (${names}) \u{2014} the model was asked to correct it ${state.toolCallRefusalRecoveryCount} times and could not; the turn ends without an answer.`
     const lost = toolCallGate.memoryWriteRefusals(refused)
     if (lost.length > 0) {
       noted(request, session, "warning", toolCallGate.memoryWriteLostNotice(lost))
     }
-    return { kind: "end", status: 1 }
+    return { kind: "end", status: 1, failure }
   }
 
   if (chant != null) {
