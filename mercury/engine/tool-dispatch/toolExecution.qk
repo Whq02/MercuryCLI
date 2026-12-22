@@ -181,7 +181,7 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
     const message = unknownToolWords(part.name, offered, history, seat)
     return dialog.result(part.id, prompts.toolUseError(message.today), true, prompts.toolUseError(message.text))
   }
-  if (WRITERS.includes(named.name) && storedKeys.marked(part.text)) {
+  if (WRITERS.includes(named.name) && storedKeys.marked(part.text, history)) {
     return dialog.result(part.id, prompts.toolUseError(prompts.STORED_KEY_NOT_WRITTEN), true)
   }
   const started = clock.now()
