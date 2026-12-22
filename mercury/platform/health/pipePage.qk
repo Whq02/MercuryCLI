@@ -18,36 +18,18 @@ function pipePageDue(platform: string, page: int | null, console: bool): bool {
   return platform == "win32" && console && page != null && page != UTF8_CODEPAGE
 }
 
-function parseChcpCodepage(output: string | null): int | null {
-  if (output == null) {
-    return null
-  }
-  const text = output.trim()
-  let end = text.length
-  while (end > 0 && (text.charCodeAt(end - 1) < 48 || text.charCodeAt(end - 1) > 57)) {
-    end -= 1
-  }
-  let start = end
-  while (start > 0 && text.charCodeAt(start - 1) >= 48 && text.charCodeAt(start - 1) <= 57) {
-    start -= 1
-  }
-  const cp = start == end ? null : int(text.slice(start, end))
-  return cp != null && cp > 0 ? cp : null
-}
-
 function consolePageFound(): int | null uses shell {
-  const handed = parseChcpCodepage(flagRegistry.flagEnv("MERCURY_WIN32_CONSOLE_PAGE"))
+  const handed = int(flagRegistry.flagEnv("MERCURY_WIN32_CONSOLE_PAGE") ?? "")
   if (handed != null) {
     return handed
   }
   if (flagRegistry.flagEnv("MERCURY_WIN32_UTF8_PRESET") == "1") {
     return null
   }
-  try {
-    return parseChcpCodepage(shell.run(["chcp.com"], { timeout: 5000, env: shell.environ() }).stdout)
-  } catch (e: shell.TimedOut | shell.NotStarted) {
+  const page = windowsJobs.kernel("GetConsoleOutputCP", ">u", []) catch {
     return null
   }
+  return page == 0 ? null : page
 }
 
 function notePipePage() uses files, shell, screen {
