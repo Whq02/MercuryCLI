@@ -124,9 +124,25 @@ function anthropicListReadForRefusal(now: int): bool uses files, shell, network,
   return true
 }
 
+function openaiListReadForRefusal(now: int): bool uses files, shell, network, clock, random, screen, secrets {
+  const allowed = catalogueGate.catalogueTrafficVerdict("openai").allowed
+  const account = openaiCatalogue.resolveOpenaiAccount()
+  if (account == null) {
+    return true
+  }
+  if (allowed) {
+    openaiCatalogue.refreshOpenaiCatalogue(account.kind, false, now)
+  }
+  const read = openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
+  return read != null && read.lastError == null && read.models.length > 0 && !catalogueKeep.due(read.lastAttemptAtMs ?? read.fetchedAtMs, now)
+}
+
 function readCatalogueForRefusal(family: string, now: int): bool uses files, shell, network, clock, random, screen, secrets {
   if (family == "anthropic") {
     return anthropicListReadForRefusal(now)
+  }
+  if (family == "openai") {
+    return openaiListReadForRefusal(now)
   }
   if (family == "qwen") {
     return qwenAccounts.resolveQwenAccount() == null || qwenCatalogue.readForRefusal(now) != null
