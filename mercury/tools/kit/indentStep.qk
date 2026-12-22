@@ -1,0 +1,31 @@
+const LINES_READ = 2000
+
+function stepOf(text: string, usual: int): { tabSize: int, insertSpaces: bool } {
+  let tabs = 0
+  let spaced = 0
+  let steps: int[] = repeat(0, 9)
+  let last = 0
+  for (const line of text.split("\n", LINES_READ)) {
+    if (line.trim() == "") continue
+    if (line.startsWith("\t")) {
+      tabs += 1
+      continue
+    }
+    let depth = 0
+    while (line[depth] == " ") depth += 1
+    if (depth > 0) spaced += 1
+    if (depth - last > 1 && depth - last < steps.length) steps[depth - last] += 1
+    last = depth
+  }
+  if (tabs > spaced) return { tabSize: 4, insertSpaces: false }
+  let size = 0
+  for (let step = 2; step < steps.length; step += 1) {
+    if (steps[step] > steps[size]) size = step
+  }
+  return { tabSize: size == 0 ? usual : size, insertSpaces: true }
+}
+
+function unitOf(text: string): string {
+  const step = stepOf(text, 0)
+  return step.insertSpaces ? " ".repeat(step.tabSize) : "\t"
+}

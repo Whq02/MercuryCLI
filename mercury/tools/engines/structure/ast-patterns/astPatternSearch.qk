@@ -179,7 +179,7 @@ function searchWith(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
     }
     const own = opts.recoveredApart && broken
     const spent = own && total >= cap
-    const found = structurePattern.findPatternMatches(pattern, parsed.tree, source, own ? math.max(1, cap - total) : cap - (total - apart), opts.countOnly == true)
+    const found = structurePattern.findPatternMatches(pattern, parsed.tree, source, own ? math.max(1, cap - total) : cap - (total - apart), opts.retainSource, opts.countOnly == true)
     total += found.count
     if (found.count > 0) {
       if (opts.countOnly == true) counts.set(file.rel, (counts.get(file.rel) ?? 0) + found.count)

@@ -50,7 +50,7 @@ type CaptureSpan = { key: string, startIndex: int, endIndex: int, text: string }
 
 type MatchTerm = { capture: MetavarInfo | null, kids: int[], tokens: Map<int, string[]> | null }
 
-type MatchState = { captures: Map<string, CaptureSpan>, terms: MatchTerm[] }
+type MatchState = { captures: Map<string, CaptureSpan>, terms: MatchTerm[], strict: bool }
 
 type PatternMatch = { node: int, end: int, captures: CaptureSpan[] }
 
@@ -150,6 +150,10 @@ const ALSO_FOUND: Map<string, Map<string, string[]>> = {
 
 function nodeText(tree: treesitter.Tree, i: int): string {
   return tree.text.slice(tree.nodes[i].start, tree.nodes[i].end)
+}
+
+function passedOver(n: treesitter.Node): bool {
+  return n.extra || COMMENT_TYPES.includes(n.type)
 }
 
 function namedChildren(tree: treesitter.Tree, i: int): int[] {
@@ -637,7 +641,7 @@ function significantChildren(tree: treesitter.Tree, node: int): int[] {
   const kids = tree.nodes[node].children
   for (const child of tokens ? kids.slice(1, kids.length - 1) : kids) {
     const c = tree.nodes[child]
-    if (COMMENT_TYPES.includes(c.type)) {
+    if (passedOver(c)) {
       continue
     }
     if (tokens || c.named || c.field != "") {
@@ -662,14 +666,11 @@ function writtenTokens(tree: treesitter.Tree, node: int): Map<int, string[]> | n
   let gap = 0
   for (const child of tree.nodes[node].children) {
     const c = tree.nodes[child]
-    if (COMMENT_TYPES.includes(c.type)) {
+    if (passedOver(c)) {
       continue
     }
     if (c.named || c.field != "") {
       gap += 1
-      continue
-    }
-    if (c.extra) {
       continue
     }
     const text = nodeText(tree, child)
@@ -737,7 +738,10 @@ function step(pt: treesitter.Tree, pats: int[], ct: treesitter.Tree, codes: int[
   }
   const mv = state.terms[pats[pi]].capture
   if (mv != null && mv.kind == "multi") {
+    const held = pt.nodes[pats[pi]]
+    const slot = state.strict && held.children.length > 0 ? held.field : ""
     for (let take = 0; ci + take <= codes.length; take += 1) {
+      if (take > 0 && slot != "" && !["", slot].includes(ct.nodes[codes[ci + take - 1]].field)) break
       const snapshot = state.captures
       let ok = true
       if (mv.name != "") {
@@ -815,7 +819,7 @@ function candidateTypes(pattern: CompiledPattern): string[] {
   return [root.type, ...pattern.also]
 }
 
-function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourceText: string, cap: int, countOnly: bool = false): Found {
+function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourceText: string, cap: int, strict: bool, countOnly: bool = false): Found {
   let matches: PatternMatch[] = []
   let count = 0
   let capped = false
@@ -838,7 +842,7 @@ function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourc
       if (ct.nodes[kids[i]].named) stack.push(kids[i])
     }
     if (kinds.length > 0 && !kinds.includes(ct.nodes[node].type)) continue
-    let state: MatchState = { captures: new Map(), terms }
+    let state: MatchState = { captures: new Map(), terms, strict }
     if (matchNodePair(pattern.tree, pattern.root, ct, node, state) || (pattern.also.includes(ct.nodes[node].type) && matchChildren(pattern.tree, pattern.root, ct, node, state))) {
       count += 1
       if (countOnly) continue
@@ -860,7 +864,9 @@ function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourc
             endIndex = next + 1
           }
         }
-        captures.push({ ...c, endIndex, text: sourceText.slice(c.startIndex, endIndex) })
+        let startIndex = c.startIndex
+        while (startIndex + 1 < endIndex && [" ", "\t"].includes(charAt(sourceText, startIndex))) startIndex += 1
+        captures.push({ ...c, startIndex, endIndex, text: sourceText.slice(startIndex, endIndex) })
       }
       matches.push({ node, end: pattern.leavesTerminator && charAt(sourceText, end) == ";" ? end + 1 : end, captures })
     }
