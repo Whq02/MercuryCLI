@@ -42,7 +42,11 @@ function endedOnRoadNote(reply: dialog.Reply): bool {
     return false
   }
   const said = replyTextOf(reply.parts)
-  return roadNotesOf(reply.parts).length > 0 && (said.trim() == "" || said == prompts.NO_CONTENT_MESSAGE)
+  return roadNotesOf(reply.parts).length > 0 && wordless(said)
+}
+
+function wordless(said: string): bool {
+  return said.trim() == "" || said == prompts.NO_CONTENT_MESSAGE
 }
 
 function endedWithoutWords(reply: dialog.Reply): bool {
@@ -134,8 +138,9 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
   const seat = request.seat ?? ""
   const said = replyTextOf(reply.parts)
   const chant = chantGuard.takeStreamChant(seat) ?? chantGuard.detectChant(said)
-  const reasoningOnly = chant == null && refused.length == 0 ? reasoningOnlyTurnOf(reply) : null
-  const silentAlone = chant == null && reasoningOnly == null && state.emptyReplyRecoveryCount < judgements.EMPTY_REPLY_RECOVERY_LIMIT && endedWithoutWords(reply) && runLeftAlone(seat)
+  const valueGiven = seat == "" && refused.length == 0 && reply.stop != "max_tokens" && wordless(said) && structuredOutputCall.turnResult() != null
+  const reasoningOnly = chant == null && refused.length == 0 && !valueGiven ? reasoningOnlyTurnOf(reply) : null
+  const silentAlone = chant == null && reasoningOnly == null && !valueGiven && state.emptyReplyRecoveryCount < judgements.EMPTY_REPLY_RECOVERY_LIMIT && endedWithoutWords(reply) && runLeftAlone(seat)
 
   if (reply.stop == "pause_turn" && reply.parts.length > 0) {
     const paused = judgements.decidePauseTurnContinuation(state.pauseTurnContinuations)
@@ -207,7 +212,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     noted(request, session, "warning", emptyReply.emptyReplyEndedLine(state.emptyReplyRecoveryCount))
   }
 
-  if (refused.length == 0 && endedOnRoadNote(reply)) {
+  if (refused.length == 0 && !valueGiven && endedOnRoadNote(reply)) {
     return { kind: "end", status: 1, failure: apiErrorRows.noWordsErrorLine(), detail: roadNotesOf(reply.parts) }
   }
 
