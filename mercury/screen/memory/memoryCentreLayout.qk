@@ -217,7 +217,7 @@ function factsRow(facts: OverviewFacts, zone: localtime.Zone): OverviewRow {
     count: `${facts.entryCount} current${recent}`,
     newest: humanStamp(zone, facts.newestFact),
     state: "on",
-    detail: `facts live in topic pages${itemGap.GAP}${facts.historyCount} in history${facts.recent > 0 ? `${itemGap.GAP}${facts.recent} recent, consolidated at the next pass` : ""}${itemGap.GAP}corrections keep history`,
+    detail: `facts live in topic pages; ${facts.historyCount} in history${facts.recent > 0 ? `; ${facts.recent} recent, consolidated at the next pass` : ""}; corrections keep history`,
     action: facts.entryCount + facts.recent > 0 ? "list the facts" : null
   }
 }
